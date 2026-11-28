@@ -12,6 +12,12 @@ from scripts.common.player_matching import (
 # ---- canonical_normalize tests ----
 
 class TestCanonicalNormalize:
+    def test_turkish_dotless_i_folds_to_i(self):
+        """NFKD leaves 'ı' whole and the ASCII encode used to drop it."""
+        assert canonical_normalize("Ferdi Kadıoğlu") == "ferdi kadioglu"
+        assert canonical_normalize("Altay Bayındır") == "altay bayindir"
+        assert canonical_normalize("İlkay Gündoğan") == "ilkay gundogan"
+
     def test_basic_ascii(self):
         assert canonical_normalize("Bruno Fernandes") == "bruno fernandes"
 

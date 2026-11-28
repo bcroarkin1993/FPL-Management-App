@@ -592,6 +592,7 @@ def canonical_normalize(name: str) -> str:
         "Heung-Min Son" -> "heungmin son"
         "N'Golo Kanté" -> "ngolo kante"
         "Rasmus Højlund" -> "rasmus hojlund"
+        "Ferdi Kadıoğlu" -> "ferdi kadioglu"
 
     Args:
         name: Player name to normalize
@@ -614,6 +615,11 @@ def canonical_normalize(name: str) -> str:
         'ł': 'l', 'Ł': 'L',
         'đ': 'd', 'Đ': 'D',
         'ß': 'ss',
+        # Turkish dotless/dotted i. NFKD leaves 'ı' (U+0131) whole and the
+        # ASCII encode then *drops* it, so "Kadıoğlu" became "kadoglu" and
+        # never met a source writing "Kadioglu" -- which cost Brighton its
+        # complete projected XI, and with it the per-club benching gate.
+        'ı': 'i', 'İ': 'I',
     }
     for char, replacement in special_chars.items():
         s = s.replace(char, replacement)

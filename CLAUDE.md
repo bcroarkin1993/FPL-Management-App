@@ -202,8 +202,8 @@ and the engine finds `Player_ID` already present. It calls
 `projection_engine.resolve_player_ids` — the existing `_resolve_ids` body, made
 public and frame-based — so this is a *relocation*, not a fourth matcher.
 Measured live: **219 of 220 rows, zero id/name disagreements, 1.93s cold**
-inside a 3600s cache. The one miss is "Chema", the Brighton nickname that is
-absent from the FPL name.
+inside a 3600s cache. The one miss was "Chema", the Brighton nickname absent
+from the FPL name; `name_matching.NICKNAME_ALIASES` now maps it (220 of 220).
 
 **Identity must survive every coercion, and twice it did not.**
 `merge_fpl_players_and_projections` took *all* a matched row's fields from the
@@ -846,11 +846,28 @@ degrade his projection but **invert** it. Hence:
 - No lineup page, no gameweek, no team labels: no override, and the engine
   reads the article exactly as it did before this existed.
 
-Live at GW8 that is 19 of 20 clubs complete. Brighton falls short on two names
-the two sources genuinely spell differently — `Ferdi Kadıoğlu` against
-"F. Kadioglu" (the dotless Turkish ı does not fold to "i" under NFKD) and
-"Chema" for José María Andrés Baixauli, a nickname absent from the FPL name —
-so nine Brighton starters are promoted and none is benched.
+Live at GW8 that was 19 of 20 clubs complete, Brighton falling short for weeks
+on two names: `Ferdi Kadıoğlu` against "F. Kadioglu" and "Chema" for José María
+Andrés Baixauli. Both are fixed at the matcher, so every name-only source
+benefits:
+
+- **`canonical_normalize` folds `ı`/`İ` to `i`.** NFKD leaves the dotless ı
+  whole and the ASCII encode *dropped* it ("kadoglu"), so the name never met a
+  source that writes "Kadioglu". Bayındır had the same latent miss.
+- **`NICKNAME_ALIASES` is keyed on `(club, normalised name)`** and maps to the
+  FPL full name, which is then matched normally, so a stale entry resolves to
+  nothing rather than to someone else. It works in **both directions**: a
+  query on the nickname (the lineup resolver, `resolve_player_ids`) and a
+  reference row carrying it (the pool-side merges, which query the legal name
+  against Rotowire's rows; that direction is what let the article's price
+  reach the blend). Club-scoped because a nickname is only unambiguous in one
+  squad. Not for transliterations: "Yarmolyuk"/"Yarmoliuk" is the fuzzy
+  tier's job and still leaves Brentford 10/11.
+
+Live at GW12 Brighton went 9/11 → 11/11 (28 `Start_XI__rotowire` values NaN →
+stated) and the article 219 → 220 of 220. Only one number moved, Chema's `Proj`
+3.35 → 3.41 as Rotowire's points joined FFP's, because revision 5's article
+vote had already been filling the abstention with the same answer.
 
 **The cross-position retry now prefers the stronger tier instead of
 abstaining.** `resolve_lineup_name()` retries across all four positions because

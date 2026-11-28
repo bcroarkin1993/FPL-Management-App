@@ -41,6 +41,25 @@ from scripts.common.text_helpers import canonical_normalize, _to_short_team_code
 # Ambiguity always resolves to "no match" rather than an arbitrary pick.
 
 
+#: Names a source publishes that share no token with the player's FPL name,
+#: keyed on ``(club short code, normalised source name)`` and mapping to the
+#: FPL full name, which is then matched like any other query -- so an entry
+#: gone stale (the player has left) resolves to nothing rather than to
+#: somebody else.
+#:
+#: **Club-scoped on purpose**: a nickname is only unambiguous inside one squad,
+#: and a league-wide alias is the bare-surname key every loose tier here was
+#: written to get rid of. For genuine nicknames only -- a transliteration a few
+#: letters off ("Yarmolyuk"/"Yarmoliuk") is the fuzzy tier's job, and the
+#: matcher is deliberately not loosened for it.
+NICKNAME_ALIASES: Dict[tuple, str] = {
+    # Spanish hypocorism of "José María". FPL publishes the legal name and
+    # web_name "Andrés"; Rotowire's article and its lineups page both print
+    # "Chema", so he missed on both and left Brighton's XI one short of eleven.
+    ("BHA", "chema"): "José María Andrés Baixauli",
+}
+
+
 def _hyphen_split_normalize(name) -> str:
     """canonical_normalize, but hyphens/apostrophes become word breaks.
 
@@ -126,6 +145,13 @@ class ReferenceMatcher:
             norm = _hyphen_split_normalize(row[name_col])
             if norm:
                 self._exact.setdefault((norm, team), []).append(idx)
+                # The other direction: a *reference* publishing the nickname
+                # must answer a query on the legal name, which is how the
+                # pool-side merges read Rotowire.
+                alias = NICKNAME_ALIASES.get((team, norm))
+                if alias:
+                    self._exact.setdefault(
+                        (_hyphen_split_normalize(alias), team), []).append(idx)
 
             web_norm = ""
             if has_web:
@@ -173,6 +199,9 @@ class ReferenceMatcher:
         if not norm:
             return None, None
         team_code = _to_short_team_code(team) if team is not None else ""
+        alias = NICKNAME_ALIASES.get((team_code, norm))
+        if alias:
+            name, norm = alias, _hyphen_split_normalize(alias)
 
         hit = self._sole(self._exact.get((norm, team_code)))
         if hit is not None:

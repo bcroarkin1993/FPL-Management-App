@@ -132,6 +132,67 @@ class TestTierAwareRetry:
         assert rl.resolve_lineup_name(matcher, "Thomas", "COV", "F") is None
 
 
+class TestBrightonNames:
+    """The two names that kept Brighton's XI two short of eleven for weeks.
+
+    A partial club can bench nobody, so each of these silently switched the
+    Rotowire XI off for a whole club rather than costing one player.
+    """
+
+    @staticmethod
+    def _pool():
+        pool = pd.DataFrame({
+            "Player_ID": [113, 639, 123],
+            "Player": ["Ferdi Kadıoğlu", "José María Andrés Baixauli",
+                       "Jack Hinshelwood"],
+            "Web_Name": ["F.Kadıoğlu", "Andrés", "Hinshelwood"],
+            "Team": ["BHA", "BHA", "BHA"],
+            "Position": ["D", "M", "M"],
+        })
+        return ReferenceMatcher(pool, name_col="Player", web_name_col="Web_Name",
+                                team_col="Team", position_col="Position"), pool
+
+    def test_the_dotless_i_folds(self):
+        matcher, pool = self._pool()
+        hit = rl.resolve_lineup_name(matcher, "F. Kadioglu", "BHA", "D")
+        assert hit is not None and pool.loc[hit, "Player_ID"] == 113
+
+    def test_a_nickname_resolves_through_the_alias(self):
+        matcher, pool = self._pool()
+        hit = rl.resolve_lineup_name(matcher, "Chema", "BHA", "M")
+        assert hit is not None and pool.loc[hit, "Player_ID"] == 639
+
+    def test_a_nickname_in_the_reference_answers_the_legal_name(self):
+        """The pool-side merges query the FPL legal name against Rotowire's
+        rows, so the alias has to work with the nickname on the reference side
+        too -- otherwise the article's price for him never reaches the blend."""
+        ref = pd.DataFrame({"Player": ["Chema", "Jack Hinshelwood"],
+                            "Team": ["BHA", "BHA"], "Position": ["M", "M"]})
+        matcher = ReferenceMatcher(ref, name_col="Player", web_name_col=None,
+                                   team_col="Team", position_col="Position")
+        assert matcher.match("José María Andrés Baixauli", "BHA", "M") == 0
+
+    def test_an_alias_is_scoped_to_its_club(self):
+        """A nickname is only unambiguous inside one squad: "Chema" at another
+        club must not borrow Brighton's mapping."""
+        pool = pd.DataFrame({
+            "Player_ID": [1], "Player": ["José María Andrés Baixauli"],
+            "Web_Name": ["Andrés"], "Team": ["ARS"], "Position": ["M"],
+        })
+        matcher = ReferenceMatcher(pool, name_col="Player", web_name_col="Web_Name",
+                                   team_col="Team", position_col="Position")
+        assert rl.resolve_lineup_name(matcher, "Chema", "ARS", "M") is None
+
+    def test_every_alias_targets_a_name_not_an_id(self):
+        """Aliases map to a name that is then *matched*, so an entry gone stale
+        (the player has left) resolves to nothing rather than somebody else."""
+        from scripts.common import name_matching as nm
+        for (club, key), target in nm.NICKNAME_ALIASES.items():
+            assert len(club) == 3 and club.isupper()
+            assert key == nm._hyphen_split_normalize(key)
+            assert isinstance(target, str) and " " in target
+
+
 class TestStarterOverride:
     """The tri-state the engine consumes."""
 

@@ -512,11 +512,11 @@ def lineup_starters(players: pd.DataFrame, pool: pd.DataFrame,
     resolved can bench anybody, and a club that falls short still promotes the
     starters it did resolve.
 
-    Live at GW8 that is 18 clubs resolving fully; Brighton falls short on two
-    names FPL and Rotowire genuinely spell differently (``Ferdi Kadıoğlu``
-    against "F. Kadioglu" -- the dotless Turkish ı does not fold to "i" -- and
-    "Chema" for José María Andrés Baixauli, a nickname that appears nowhere in
-    the FPL name). Nine Brighton starters are still promoted; none is benched.
+    A club that falls short promotes its resolved starters and benches nobody.
+    Brighton used to, on two names: ``Ferdi Kadıoğlu`` against "F. Kadioglu"
+    (fixed in ``canonical_normalize``, which now folds the dotless ı) and
+    "Chema" for José María Andrés Baixauli (fixed by
+    ``name_matching.NICKNAME_ALIASES``).
 
     Returns clubs as FPL short codes, so the engine's ``Team`` column matches
     without further mapping.
