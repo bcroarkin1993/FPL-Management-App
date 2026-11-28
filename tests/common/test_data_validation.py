@@ -2521,3 +2521,20 @@ class TestCheckReturnWatch:
         issues = check_return_watch(board, current_gw=11)
         assert any(i.severity == "warning" and "prior_season rung" in i.message
                    for i in issues)
+
+
+class TestElementIdNamesHonoursNicknames:
+    """A nickname alias is a legitimate name for exactly one player."""
+
+    def test_an_aliased_nickname_passes(self):
+        from scripts.common.data_validation import check_element_id_names
+        df = pd.DataFrame({"Player_ID": [639], "Player": ["Chema"]})
+        issues = check_element_id_names(
+            df, {639: ["José María Andrés Baixauli", "Andrés"]})
+        assert not [i for i in issues if i.severity == "error"]
+
+    def test_the_alias_cannot_excuse_a_different_player(self):
+        from scripts.common.data_validation import check_element_id_names
+        df = pd.DataFrame({"Player_ID": [123], "Player": ["Chema"]})
+        issues = check_element_id_names(df, {123: ["Jack Hinshelwood"]})
+        assert [i for i in issues if i.severity == "error"]

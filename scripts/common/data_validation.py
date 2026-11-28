@@ -1527,7 +1527,19 @@ def check_element_id_names(
 
     Rows whose id is absent from the reference are skipped, not failed -- a new
     signing the bootstrap has not caught up with is not a mismatch.
+
+    A row named by an entry in ``name_matching.NICKNAME_ALIASES`` passes when
+    the id's reference names include that alias's target: "Chema" shares no
+    token with "José María Andrés Baixauli" by definition, which is the whole
+    reason the alias exists. Only the exact target counts, so the alias cannot
+    excuse an id that landed on anyone else.
     """
+    from scripts.common.name_matching import NICKNAME_ALIASES
+    alias_targets: Dict[str, set] = {}
+    for (_club, key), target in NICKNAME_ALIASES.items():
+        alias_targets.setdefault(canonical_normalize(key), set()).add(
+            canonical_normalize(target))
+
     issues: List[Issue] = []
     label = f"{source}: " if source else ""
 
@@ -1581,6 +1593,11 @@ def check_element_id_names(
             (row_tokens & ref) or row_tokens <= ref or ref <= row_tokens
             for _name, ref in ref_tokens
         )
+        if not ok:
+            targets = alias_targets.get(" ".join(sorted(row_tokens))) or \
+                alias_targets.get(canonical_normalize(str(df.at[idx, name_col])))
+            ok = bool(targets) and any(
+                canonical_normalize(name) in targets for name, _ref in ref_tokens)
         if not ok:
             bad.append((pid, str(df.at[idx, name_col]), ref_tokens[0][0]))
 
