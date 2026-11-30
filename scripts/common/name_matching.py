@@ -50,8 +50,7 @@ from scripts.common.text_helpers import canonical_normalize, _to_short_team_code
 #: **Club-scoped on purpose**: a nickname is only unambiguous inside one squad,
 #: and a league-wide alias is the bare-surname key every loose tier here was
 #: written to get rid of. For genuine nicknames only -- a transliteration a few
-#: letters off ("Yarmolyuk"/"Yarmoliuk") is the fuzzy tier's job, and the
-#: matcher is deliberately not loosened for it.
+#: letters off ("Yarmolyuk"/"Yarmoliuk") is tier 5's job.
 NICKNAME_ALIASES: Dict[tuple, str] = {
     # Spanish hypocorism of "José María". FPL publishes the legal name and
     # web_name "Andrés"; Rotowire's article and its lineups page both print
@@ -89,7 +88,8 @@ class ReferenceMatcher:
       4. token subset in either direction, scoped to (team, position)
          -- token sets are unordered, so this also covers reversed name order
             ("Kaoru Mitoma" vs "Mitoma Kaoru")
-      5. difflib ratio >= fuzzy_threshold, scoped to (team, position)
+      5. difflib ratio >= fuzzy_threshold, scoped to (team, position); or a
+         forename initial plus a near-identical surname ("Y. Yarmolyuk")
       6. exact name + position, team ignored -- opt-in only
 
     Tier 6 exists because two sources disagree about a club for weeks after a
@@ -167,6 +167,33 @@ class ReferenceMatcher:
                 if allow_cross_team_exact and norm:
                     self._cross_team.setdefault((norm, pos), []).append(idx)
 
+    #: Surname-only similarity needed by the initial-plus-surname rule. Live
+    #: cases score 0.889 (yarmolyuk/yarmoliuk) and 0.941 (lindeloef/lindelof).
+    SURNAME_FUZZY_THRESHOLD = 0.85
+    #: ...and the margin it must win by, so two similar team-mates abstain.
+    SURNAME_FUZZY_MARGIN = 0.05
+
+    @classmethod
+    def _initial_and_surname(cls, norm, group):
+        parts = norm.split()
+        if len(parts) < 2 or len(parts[0]) != 1:
+            return None
+        initial, surname = parts[0], parts[-1]
+        scored = []
+        for g in group:
+            ref = (g[1] or "").split()
+            if len(ref) < 2 or not any(f[0] == initial for f in ref[:-1]):
+                continue
+            scored.append((difflib.SequenceMatcher(None, surname, ref[-1]).ratio(), g[0]))
+        if not scored:
+            return None
+        scored.sort(key=lambda t: t[0], reverse=True)
+        best, idx = scored[0]
+        runner = scored[1][0] if len(scored) > 1 else 0.0
+        if best >= cls.SURNAME_FUZZY_THRESHOLD and best - runner >= cls.SURNAME_FUZZY_MARGIN:
+            return idx
+        return None
+
     @staticmethod
     def _sole(hits) -> Optional[object]:
         """Unique hit, or None. Ambiguity is treated as no match."""
@@ -243,8 +270,8 @@ class ReferenceMatcher:
         # Character-level similarity alone is not enough: "Harrison" scores 0.79
         # against team-mate "Harry Wilson" while sharing no token, and quietly
         # hands one player another's projection. The real variants this tier
-        # exists for -- "Yarmoliuk"/"Yarmolyuk", "Kadoglu"/"Kadioglu" -- all
-        # share a full token and score above 0.93.
+        # exists for share a full token when the forename is spelled out
+        # ("Yehor Yarmolyuk"); an initial-only form is handled just below.
         best_idx, best_score, runner_up = None, 0.0, 0.0
         for g in group:
             if not (tokens & g[3] or tokens & g[4]):
@@ -261,6 +288,22 @@ class ReferenceMatcher:
         if best_score >= self.fuzzy_threshold and best_score > runner_up:
             self.tier_counts["fuzzy"] = self.tier_counts.get("fuzzy", 0) + 1
             return best_idx, 5
+
+        # Still tier 5: an initial and a surname spelled a letter or two
+        # differently. A source that prints only the forename initial leaves
+        # the surname as its one complete word, so the shared-token rule above
+        # can never fire on exactly the names that need it -- "Y. Yarmolyuk"
+        # against Yehor Yarmoliuk, "V. Nilsson Lindeloef" (German oe for ö)
+        # against Victor Lindelöf. Both left a club's XI one short of eleven.
+        # The initial must be a forename's first letter, the surnames must be
+        # near-identical on their own, and the winner must be clear: three
+        # corroborating signals inside one (club, position) group, where the
+        # plain fuzzy tier asks for two.
+        hit = self._initial_and_surname(norm, group)
+        if hit is not None:
+            self.tier_counts["initial_surname"] = (
+                self.tier_counts.get("initial_surname", 0) + 1)
+            return hit, 5
 
         # Tier 6: the same player, filed under a club he has already left.
         if not cross_team:

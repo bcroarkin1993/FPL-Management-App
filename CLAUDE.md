@@ -861,8 +861,19 @@ benefits:
   reference row carrying it (the pool-side merges, which query the legal name
   against Rotowire's rows; that direction is what let the article's price
   reach the blend). Club-scoped because a nickname is only unambiguous in one
-  squad. Not for transliterations: "Yarmolyuk"/"Yarmoliuk" is the fuzzy
-  tier's job and still leaves Brentford 10/11.
+  squad. Not for transliterations, which have their own rule (next item).
+- **An initial plus a near-identical surname is a tier-5 match.** "Y. Yarmolyuk"
+  (Yehor Yarmoliuk) and Sportsgambler's "V. Nilsson Lindeloef" (German *oe* for
+  Victor Lindelöf's ö) each left a club one short. The fuzzy tier demands a
+  shared complete word so that "Harrison" cannot take "Harry Wilson", but a
+  source that prints only an initial leaves the surname as its one word, and
+  that is the word spelled differently. So inside one (club, position) group
+  the initial must begin one of the player's forenames, the surnames alone must
+  score ≥ 0.85 (live: 0.889 and 0.941), and the winner must clear the runner-up
+  by 0.05. Applied to the whole live pool it fired on exactly one name, with no
+  season or article merge changing. Villa's Sportsgambler XI went 10/11 →
+  11/11, which turned four Rotowire-only starters into splits that defer to FFP
+  (Mbaye 0.86 → 0.20, Mings 0.75 → 0.10, Cash, Goretzka).
 
 Live at GW12 Brighton went 9/11 → 11/11 (28 `Start_XI__rotowire` values NaN →
 stated) and the article 219 → 220 of 220. Only one number moved, Chema's `Proj`
@@ -2818,9 +2829,10 @@ network I/O, so tests that only exercise *matching* stub
 `_attach_engine_start_pct` -- leaving it live cost two seconds per test.
 
 An unmatched player gets `{}` and falls back to the 80% default rather than a
-wrong number: Rotowire's transliterations do not always agree with FPL's
-("Yarmolyuk" vs "Yarmoliuk"), and the matcher is deliberately not loosened to
-close that gap.
+wrong number. Transliterations ("Yarmolyuk" vs "Yarmoliuk") resolve through
+the matcher's initial-plus-surname rule, which needs a matching forename
+initial and a clear winner at the club and position, not through any
+loosening of the shared-token requirement.
 
 **Player stats on the lineup cards go through `ReferenceMatcher`, scoped to the
 club.** `build_player_index()` builds the FPL pool once and `PlayerIndex.lookup(

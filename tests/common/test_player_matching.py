@@ -231,3 +231,43 @@ class TestCrossTeamExactTier:
         m = self._matcher(allow_cross_team_exact=True)
         assert m.match_with_tier("Nicolas Jackson", "AVL", "F")[1] == 6
         assert m.match_with_tier("Nicolas Jackson", "CHE", "F")[1] == 1
+
+
+class TestInitialPlusSurname:
+    """A source printing only a forename initial leaves the surname as its one
+    complete word, so a surname spelled a letter differently shared no token
+    with the FPL name and missed -- "Y. Yarmolyuk", "V. Nilsson Lindeloef"."""
+
+    @staticmethod
+    def _matcher(rows):
+        from scripts.common.name_matching import ReferenceMatcher
+        df = pd.DataFrame(rows, columns=["Player", "Team", "Position"])
+        return ReferenceMatcher(df, name_col="Player", web_name_col=None,
+                                team_col="Team", position_col="Position")
+
+    def test_transliterated_surname_with_initial_resolves(self):
+        m = self._matcher([("Yehor Yarmoliuk", "BRE", "M"),
+                           ("Mikkel Damsgaard", "BRE", "M")])
+        assert m.match_with_tier("Y. Yarmolyuk", "BRE", "M") == (0, 5)
+
+    def test_german_oe_for_umlaut_resolves(self):
+        m = self._matcher([("Victor Lindelöf", "AVL", "D"),
+                           ("Tyrone Mings", "AVL", "D")])
+        assert m.match("V. Nilsson Lindeloef", "AVL", "D") == 0
+
+    def test_the_initial_must_agree(self):
+        m = self._matcher([("Yehor Yarmoliuk", "BRE", "M")])
+        assert m.match("K. Yarmolyuk", "BRE", "M") is None
+
+    def test_a_dissimilar_surname_does_not_match(self):
+        """The Harrison/Harry Wilson shape: an agreeing initial is not enough."""
+        m = self._matcher([("Harry Wilson", "FUL", "M")])
+        assert m.match("H. Harrison", "FUL", "M") is None
+
+    def test_two_close_team_mates_abstain(self):
+        m = self._matcher([("Jan Novak", "BRE", "M"), ("Jiri Novák", "BRE", "M")])
+        assert m.match("J. Novac", "BRE", "M") is None
+
+    def test_it_never_leaves_the_club(self):
+        m = self._matcher([("Yehor Yarmoliuk", "BRE", "M")])
+        assert m.match("Y. Yarmolyuk", "FUL", "M") is None
