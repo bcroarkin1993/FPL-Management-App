@@ -439,6 +439,43 @@ class TestSourceHealthLine:
             )
 
 
+class TestRotowireNotPublishedYet:
+    """Rotowire publishes GW N+1's article a day or two after GW N's deadline.
+    That is the normal state for part of every week, so it must read as
+    waiting rather than as an outage -- a red light that is on every week gets
+    ignored, and then it is ignored on the week the scraper really breaks."""
+
+    def _rows(self, note):
+        import pandas as pd
+        from unittest.mock import patch
+        from scripts.fpl import player_projections as pp
+        import config
+        blended = pd.DataFrame({"Proj_Src": ["FFP"], "Proj": [1.0]})
+        feed = type("F", (), {"ok": True, "gameweek": 13, "updated": None,
+                              "provenance": "site", "df": pd.DataFrame({"a": [1]}),
+                              "is_stale": lambda self, gw: False})()
+        with patch.object(config, "rotowire_article_note", return_value=note), \
+             patch.object(pp, "_lineup_xis", return_value={}, create=True):
+            return pp._source_rows(pd.DataFrame(), feed, blended, 13)
+
+    def test_waiting_is_yellow_and_not_down(self):
+        from scripts.fpl import player_projections as pp
+        rows = [_src_row(short="FFP", weight=0.8),
+                dict(_src_row(short="Rotowire", ok=False, rows=0,
+                              note="not published for GW13 yet"), waiting=True)]
+        line = pp._source_health_line(rows)
+        assert "down" not in line and "unavailable" not in line
+        assert "Rotowire not published yet" in line
+
+    def test_the_rotowire_row_is_waiting_only_when_discovery_says_so(self):
+        rows = self._rows("Rotowire has not published its GW13 rankings yet (latest is GW12).")
+        rw = [r for r in rows if r["short"] == "Rotowire"][0]
+        assert rw["waiting"] and rw["status"].startswith("\U0001F7E1")
+        assert "GW13" in rw["note"]
+        rw = [r for r in self._rows("") if r["short"] == "Rotowire"][0]
+        assert not rw["waiting"] and "Unavailable" in rw["status"]
+
+
 class TestInsightTiles:
     """Three tiles above the board, each of which must be able to say it does
     not know.

@@ -2084,7 +2084,13 @@ useless:**
   agree, because the resolver rolls forward once a gameweek finishes, but that
   is a coincidence of timing rather than a guarantee; if it ever failed, the
   collector would pair one gameweek's Rotowire article with another's FFP table
-  and store the result as a projection.
+  and store the result as a projection. **It nearly did**, by a different door:
+  discovery fell back to the *nearest* gameweek's article, so asking for GW13
+  before Rotowire published returned GW12's. Discovery is now exact-only, and
+  `rotowire_source(gameweek=...)` additionally votes the article's matchups
+  against the fixtures and records the proven gameweek in the snapshot's
+  `sources`. Audited by content over GW4–GW12: every archived snapshot carries
+  its own week's article, so no fit was affected.
 
 **A write that changes nothing is skipped.** The job runs hourly and commits, so
 an unchanged rewrite would produce an hourly commit and bury the real changes.
@@ -2706,6 +2712,52 @@ Three details:
 reads as being in the future or more than 60 days old — the shapes a year or
 offset misparse produces. Asserted against the site payload rather than the
 feed, because the archive and spreadsheet paths legitimately carry no stamp.
+
+### Last week's Rotowire article is not this week's projection
+
+`config._discover_rotowire_article` (exact gameweek only),
+`config.rotowire_article_note()` / `rotowire_unavailable_message()`,
+`projection_sources.rotowire_article_matches_gameweek()`.
+
+**Rotowire publishes GW N+1's rankings a day or two after GW N's deadline, and
+discovery filled that gap with the nearest article.** Reported from the app as
+Rio Ngumoha ranked as a top available midfielder labelled `RW+FFP` while
+Rotowire did not start him. Measured 2026-11-30 with the app scoring GW13: the
+URL resolved to the **GW12** article, all ten of whose matchups were GW12
+fixtures and none GW13's ("LIV at EVE" where Liverpool host Sunderland). It
+priced 211 players, 27 of the top 30, and nothing checked, because every value
+was a plausible projection, just for another match. FFP had a gameweek gate for
+exactly this; Rotowire had none. The Hub's own Rotowire *tab* already refused a
+stale URL (`is_rotowire_url_stale`), so the one surface showing Rotowire alone
+was right while every blend was wrong.
+
+(Rio himself was not the article's doing. Rotowire's XI benched him and
+Sportsgambler's started him, so the split rule took FFP's 80%; without the
+article he moves #35 → #31.)
+
+Four parts:
+
+- **Discovery is exact-only.** No article for the gameweek is the answer "",
+  and the scraping-side twin (`get_rotowire_rankings_url`, which had its own
+  fetch, patterns and nearest fallback) now delegates to it.
+- **An empty answer is retried** every `_RW_EMPTY_RETRY_SECONDS` (600) rather
+  than cached for the whole gameweek, which would otherwise keep Rotowire out of
+  the app long after it published.
+- **"Not published yet" is not "discovery is broken".** Both return "", and the
+  reason is recorded so the pages say the first when it is true. The Hub shows
+  it as a yellow *waiting* row, not a red outage, since it is on for part of
+  every week and a light that is always red gets ignored.
+- **The matchups are the proof, not the URL.** `rotowire_article_matches_gameweek`
+  votes the article's ordered `(home, away)` pairs against the fixture list, the
+  technique that already proves FFP's and both XIs' gameweek. GW12's article
+  scores 1.0 for GW12 and 0.0 for GW13. It gates `blended_pool` (for a
+  hand-pinned `ROTOWIRE_URL`) and `rotowire_source` (the snapshot collector).
+  Unknown is not wrong: no matchups or no fixture list does not gate.
+
+Live effect at GW13: 211 `Proj` and 219 `Proj_Start` values change, all to
+FFP's; `Start_Pct` is byte-identical, since both XIs were complete; no
+validation errors. The cost is visible and accepted: for a day or two a week
+the board runs on FFP plus the projected XIs, and says so.
 
 ### Source Freshness
 

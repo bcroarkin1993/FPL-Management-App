@@ -460,7 +460,63 @@ def _as_series(value, index) -> pd.Series:
 # names alone; the engine resolves it through ReferenceMatcher.
 
 
-def rotowire_source(url, limit=None) -> SourceResult:
+#: Rotowire's article writes each fixture from both sides: "EVE v. LIV" (home)
+#: and "LIV at EVE" (away).
+_ARTICLE_MATCHUP_RE = re.compile(
+    r"^\s*([A-Za-z]{2,4})\s+(v\.?|vs\.?|at|@)\s+([A-Za-z]{2,4})\s*$")
+
+#: Share of the article's fixtures that must be the target gameweek's. A real
+#: article scores 1.0 and last week's scores 0.0 (measured at GW13), so the line
+#: only has to sit clear of both; it leaves room for a postponed fixture.
+ARTICLE_GAMEWEEK_MIN_SHARE = 0.6
+
+
+def article_fixture_pairs(df) -> set:
+    """``{(home, away)}`` as FPL short codes, from an article's Matchup column."""
+    from scripts.common.text_helpers import _to_short_team_code
+    pairs = set()
+    if df is None or getattr(df, "empty", True) or "Matchup" not in df.columns:
+        return pairs
+    for raw in df["Matchup"].dropna().astype(str).unique():
+        m = _ARTICLE_MATCHUP_RE.match(raw)
+        if not m:
+            continue
+        a = _to_short_team_code(m.group(1).upper()) or m.group(1).upper()
+        b = _to_short_team_code(m.group(3).upper()) or m.group(3).upper()
+        home_first = m.group(2).lower().startswith("v")
+        pairs.add((a, b) if home_first else (b, a))
+    return pairs
+
+
+def rotowire_article_matches_gameweek(df, gameweek, fixture_pairs=None) -> Optional[bool]:
+    """Does this article describe ``gameweek``'s fixtures? None if it cannot tell.
+
+    A URL's gameweek number is a claim; the matchups are the evidence, and the
+    same ordered-pair vote already proves the gameweek of FFP's feed and of both
+    projected XIs. This is the backstop behind exact-gameweek discovery, for a
+    hand-pinned ``ROTOWIRE_URL`` and for the snapshot collector, which must
+    never archive one week's article as another's projection.
+
+    **Unknown is not wrong**, the same rule as ``ffp_gameweek_matches``: no
+    matchup column, nothing parseable, or an unreadable fixture list all return
+    None and do not gate, since refusing to blend on "we could not tell" would
+    remove Rotowire whenever the fixture endpoint hiccups.
+    """
+    if gameweek is None:
+        return None
+    pairs = article_fixture_pairs(df)
+    if not pairs:
+        return None
+    if fixture_pairs is None:
+        from scripts.common.rotowire_lineups import _gameweek_fixture_pairs
+        fixture_pairs = _gameweek_fixture_pairs(int(gameweek))
+    if not fixture_pairs:
+        return None
+    share = len(pairs & set(fixture_pairs)) / len(pairs)
+    return share >= ARTICLE_GAMEWEEK_MIN_SHARE
+
+
+def rotowire_source(url, limit=None, gameweek=None) -> SourceResult:
     """Rotowire's weekly rankings table.
 
     Basis is **conditional**: Rotowire projects what a player scores if he
@@ -472,6 +528,11 @@ def rotowire_source(url, limit=None) -> SourceResult:
 
     Rotowire publishes no start percentage at all, so ``Start_Pct`` is absent
     here and comes from FFP or the FPL bootstrap.
+
+    Pass ``gameweek`` to have the article's own matchups checked against it:
+    an article proven to describe another week is refused, and one proven to
+    describe this week records it, so a snapshot says which week its Rotowire
+    numbers are for.
     """
     if not url:
         return SourceResult("rotowire", None, BASIS_CONDITIONAL, COVERS_STARTERS,
@@ -481,10 +542,17 @@ def rotowire_source(url, limit=None) -> SourceResult:
         return SourceResult("rotowire", None, BASIS_CONDITIONAL, COVERS_STARTERS,
                             note="Rotowire returned no rows (unreachable, or the "
                                  "article is not a single-gameweek table).")
+    verdict = rotowire_article_matches_gameweek(df, gameweek)
+    if verdict is False:
+        return SourceResult(
+            "rotowire", None, BASIS_CONDITIONAL, COVERS_STARTERS,
+            note="Rotowire's article describes another gameweek's fixtures, "
+                 "not GW%s; not used." % gameweek)
     out = df[["Player", "Team", "Position", "Points"]].copy()
     out = out.rename(columns={"Points": "Proj_Start"})
     out["Proj_Start"] = pd.to_numeric(out["Proj_Start"], errors="coerce")
-    return SourceResult("rotowire", out, BASIS_CONDITIONAL, COVERS_STARTERS)
+    return SourceResult("rotowire", out, BASIS_CONDITIONAL, COVERS_STARTERS,
+                        gameweek=int(gameweek) if verdict else None)
 
 
 def fetch_ffp_table(timeout: int = ffp_feed.DEFAULT_TIMEOUT, gameweek=None):

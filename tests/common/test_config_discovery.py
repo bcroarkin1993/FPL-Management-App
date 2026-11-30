@@ -88,6 +88,59 @@ class TestRotowireArticleDiscovery:
         assert _discover("<html><body><a href='/soccer/news/whatever'>x</a></body></html>", 1) == ""
 
 
+IN_SEASON_INDEX_HTML = """
+<html><body>
+<a href="/soccer/article/fpl-gameweek-1-best-players-captain-picks-2026-27-rankings-gw1-127487">GW1</a>
+<a href="/soccer/article/fpl-gameweek-11-rankings-best-players-captain-picks-gw11-146001">GW11</a>
+<a href="/soccer/article/fpl-gameweek-12-rankings-best-players-captain-picks-gw12-147867">GW12</a>
+</body></html>
+"""
+
+
+class TestOnlyThisGameweeksArticle:
+    """Rotowire publishes GW N+1's article a day or two after GW N's deadline.
+    In that window the nearest-gameweek fallback served last week's article as
+    this week's -- 211 players priced off GW12 fixtures while the app scored
+    GW13, and the snapshot collector resolving through the same function."""
+
+    def test_an_exact_match_is_still_found(self):
+        assert _discover(IN_SEASON_INDEX_HTML, 12).endswith("gw12-147867")
+
+    def test_last_weeks_article_is_not_used_for_this_week(self):
+        assert _discover(IN_SEASON_INDEX_HTML, 13) == ""
+
+    def test_the_reason_says_not_published_yet(self):
+        _discover(IN_SEASON_INDEX_HTML, 13)
+        note = config.rotowire_article_note()
+        assert "GW13" in note and "GW12" in note
+        assert "not published" in config.rotowire_unavailable_message()
+
+    def test_a_found_article_clears_the_reason(self):
+        _discover(IN_SEASON_INDEX_HTML, 13)
+        _discover(IN_SEASON_INDEX_HTML, 12)
+        assert config.rotowire_article_note() == ""
+
+    def test_a_broken_index_still_reads_as_a_discovery_failure(self):
+        """"Not published yet" and "discovery is broken" both return "" and mean
+        opposite things; the page must not say the first when the second is true."""
+        _discover("<html><body></body></html>", 13)
+        assert "could not discover" in config.rotowire_unavailable_message()
+
+    def test_an_empty_answer_is_retried_not_pinned_for_the_gameweek(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(config, "_discover_rotowire_article",
+                            lambda gw: calls.append(gw) or "")
+        monkeypatch.setattr(config, "_GW_CACHE", (13, __import__("time").time()))
+        monkeypatch.setattr(config, "_RW_URL_CACHE", None)
+        assert config.ROTOWIRE_URL == ""
+        assert config.ROTOWIRE_URL == ""
+        assert len(calls) == 1          # within the retry window: cached
+        monkeypatch.setattr(config, "_RW_URL_CACHE",
+                            ("", 13, config._RW_URL_CACHE[2] - config._RW_EMPTY_RETRY_SECONDS - 1))
+        assert config.ROTOWIRE_URL == ""
+        assert len(calls) == 2          # past it: asked again
+
+
 class TestLeagueIdEnvFallback:
     """The env fallback used when league_settings.json is absent or unlocked.
 

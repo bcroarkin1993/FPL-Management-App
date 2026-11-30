@@ -10,6 +10,8 @@ Not Streamlit-free: ``blended_pool`` owns the cache. Pure consumers (such as
 ``mini_league``) take the frame as an argument rather than importing this.
 """
 
+import logging
+
 import pandas as pd
 import streamlit as st
 
@@ -18,10 +20,13 @@ from scripts.common.analytics import (
     blend_projections_onto,
     merge_season_projections,
 )
+from scripts.common import projection_sources
 from scripts.common.fpl_classic_api import get_classic_bootstrap_static
 from scripts.common.scraping import get_ffp_feed
 from scripts.common.text_helpers import to_display_name
 from scripts.common.utils import get_rotowire_player_projections
+
+_logger = logging.getLogger(__name__)
 
 
 def build_pool(bootstrap) -> pd.DataFrame:
@@ -113,6 +118,15 @@ def blended_pool(current_gw: int, rotowire_url: str):
     rotowire_df = pd.DataFrame()
     if rotowire_url:
         rotowire_df = get_rotowire_player_projections(rotowire_url)
+        # Discovery only returns this gameweek's article, but a hand-pinned
+        # ROTOWIRE_URL is not checked there -- and last week's article is not
+        # a weaker estimate of this week, it prices other fixtures.
+        if projection_sources.rotowire_article_matches_gameweek(
+                rotowire_df, current_gw) is False:
+            _logger.warning("Rotowire article %s describes another gameweek's "
+                            "fixtures, not GW%s; leaving it out of the blend",
+                            rotowire_url, current_gw)
+            rotowire_df = pd.DataFrame()
     feed = get_ffp_feed()
 
     # Rotowire values land on the pool by name (merge_season_projections is the

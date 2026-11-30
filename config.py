@@ -649,7 +649,13 @@ _GW_CACHE_TTL = 300
 
 # Cache storage: (value, timestamp) tuples for TTL-based expiration
 _GW_CACHE = None        # type: ignore  # (gameweek: int, cached_at: float)
-_RW_URL_CACHE = None    # type: ignore  # (url: str, for_gw: int)
+_RW_URL_CACHE = None    # type: ignore  # (url: str, for_gw: int, resolved_at: float)
+#: An empty answer is usually "Rotowire has not published this gameweek yet",
+#: which changes within hours. Caching it for the whole gameweek would keep
+#: Rotowire out of the app long after the article appeared.
+_RW_EMPTY_RETRY_SECONDS = 600
+#: Why the last discovery returned what it did -- see `rotowire_article_note()`.
+_RW_DISCOVERY_NOTE = ""
 
 # League/team ID settings loaded once per process; cleared by refresh_league_settings()
 _LEAGUE_SETTINGS_CACHE = None  # type: ignore  # dict from league_config.load_settings()
@@ -841,9 +847,43 @@ def _extract_season_from_href(href: str):
     return f"{m.group(1)}-{m.group(2)}" if m else None
 
 
+def rotowire_article_note() -> str:
+    """Why the last article discovery returned what it did, for the UI.
+
+    Empty when an article was found. "Not published yet" and "discovery is
+    broken" both produce an empty URL and mean opposite things -- one is the
+    normal state for a day or two every week, the other a defect -- so a page
+    must not say the second when the first is true.
+    """
+    return _RW_DISCOVERY_NOTE
+
+
+def rotowire_unavailable_message(gw=None) -> str:
+    """The line a page shows when there is no Rotowire article to read."""
+    note = rotowire_article_note()
+    if note:
+        return note + " Projections use FFP and the projected XIs until it does."
+    return ("Rotowire player projections are unavailable -- the app could not "
+            "discover the current rankings article URL. Rotowire may have "
+            "changed their URL format. To fix immediately, add "
+            "`ROTOWIRE_URL=<article URL>` to your `.env` file and restart the app.")
+
+
 def _discover_rotowire_article(gw: int):
-    """Find the best Rotowire rankings article for the given GW from ARTICLES_INDEX."""
+    """The Rotowire rankings article **for exactly this gameweek**, or "".
+
+    There used to be a nearest-gameweek fallback, and it was the bug: Rotowire
+    publishes GW N+1's article a day or two after GW N's deadline, so for that
+    window the "nearest" article was last week's, and nothing downstream checked.
+    Measured 2026-11-30 with the app scoring GW13: the GW12 article (all ten of
+    its matchups GW12 fixtures, none GW13) priced 211 players, 27 of the top 30,
+    labelled "RW" -- and the snapshot collector, which resolves through here,
+    would have archived it as Rotowire's GW13 projection. Last week's points are
+    not a degraded estimate of this week's; they price a different fixture.
+    """
+    global _RW_DISCOVERY_NOTE
     _logger = logging.getLogger("fpl_app.config")
+    _RW_DISCOVERY_NOTE = ""
 
     # If explicitly pinned in env, use that
     pinned = os.getenv("ROTOWIRE_URL", "").strip()
@@ -975,14 +1015,13 @@ def _discover_rotowire_article(gw: int):
             _logger.debug("Rotowire: Exact GW match found: %s", result)
             return result
 
-        # nearest GW, tie-break by newest article id
-        result = min(candidates, key=lambda x: (abs(x[0] - int(gw)), -x[1]))[2]
-        closest_gw = min(candidates, key=lambda x: abs(x[0] - int(gw)))[0]
-        _logger.info(
-            "Rotowire: No exact match for GW %d, using closest GW %d: %s",
-            gw, closest_gw, result
-        )
-        return result
+        latest = max(c[0] for c in candidates)
+        _RW_DISCOVERY_NOTE = (
+            "Rotowire has not published its GW%d rankings yet (latest is GW%d)."
+            % (int(gw), latest))
+        _logger.info("Rotowire: no GW%d article yet (latest GW%d); not using "
+                     "another gameweek's", int(gw), latest)
+        return ""
     except Exception:
         _logger.warning(
             "Failed to discover Rotowire article for GW %s, returning empty URL", gw, exc_info=True
@@ -1023,9 +1062,11 @@ def __getattr__(name):  # PEP 562: module-level getattr
         current_gw = __getattr__("CURRENT_GAMEWEEK")
 
         # Check if we have a cached URL for the current gameweek
-        if _RW_URL_CACHE is None or _RW_URL_CACHE[1] != current_gw:
+        if (_RW_URL_CACHE is None or _RW_URL_CACHE[1] != current_gw
+                or (not _RW_URL_CACHE[0]
+                    and time.time() - _RW_URL_CACHE[2] > _RW_EMPTY_RETRY_SECONDS)):
             url = _discover_rotowire_article(current_gw)
-            _RW_URL_CACHE = (url, current_gw)
+            _RW_URL_CACHE = (url, current_gw, time.time())
         return _RW_URL_CACHE[0]
 
     if name == "FPL_DRAFT_LEAGUE_ID":

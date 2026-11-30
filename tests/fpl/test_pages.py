@@ -339,6 +339,40 @@ class TestHorizonTab:
         assert {"Player_ID", "Proj", "Proj_Next3"} <= set(pool.columns)
         assert pool["Proj"].notna().any()
 
+    def _rotowire_reaching_the_merge(self, verdict):
+        article = pd.DataFrame({"Player": ["First1 Last1"], "Team": ["ARS"],
+                                "Position": ["M"], "Points": [5.0],
+                                "Matchup": ["ARS v. MCI"]})
+        seen = []
+
+        def _merge(pool, rw, **kw):
+            seen.append(rw)
+            return pool
+
+        with patch("scripts.common.player_pool.get_ffp_feed",
+                   return_value=_empty_ffp_feed()), \
+             patch("scripts.common.player_pool.get_rotowire_player_projections",
+                   return_value=article), \
+             patch("scripts.common.player_pool.get_classic_bootstrap_static",
+                   return_value=self._bootstrap()), \
+             patch("scripts.common.player_pool.merge_season_projections",
+                   side_effect=_merge), \
+             patch("scripts.common.projection_sources.rotowire_article_matches_gameweek",
+                   return_value=verdict):
+            from scripts.common.player_pool import blended_pool
+            blended_pool(7, "https://example.invalid/rotowire")
+        return seen[0]
+
+    def test_another_gameweeks_article_never_reaches_the_blend(self, mock_all_utils):
+        """Last week's article prices last week's fixtures. Discovery no longer
+        returns one, but a hand-pinned ROTOWIRE_URL bypasses discovery."""
+        assert self._rotowire_reaching_the_merge(False).empty
+
+    def test_an_unverifiable_article_is_still_used(self, mock_all_utils):
+        """Unknown is not wrong -- an unreadable fixture list must not drop Rotowire."""
+        assert len(self._rotowire_reaching_the_merge(None)) == 1
+        assert len(self._rotowire_reaching_the_merge(True)) == 1
+
     def _render_grid(self, search=""):
         """Render the Horizon tab and hand back the frame it tabled."""
         captured = []

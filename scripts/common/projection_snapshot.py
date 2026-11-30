@@ -167,7 +167,7 @@ def collect_pre(gameweek: int, bootstrap, deadline=None,
         _logger.error("Bootstrap carried no players; nothing to snapshot")
         return False
 
-    rw = rotowire_source(_rotowire_url(gameweek))
+    rw = rotowire_source(_rotowire_url(gameweek), gameweek=gameweek)
     ffp_df, ffp_gw, ffp_updated, ffp_prov, ffp_note = fetch_ffp_table(gameweek=gameweek)
     ffp = ffp_source(ffp_df, ffp_gw, ffp_updated, ffp_note)
     ep = fpl_ep_source(bootstrap=bootstrap, gameweek=gameweek)

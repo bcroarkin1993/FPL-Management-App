@@ -2475,11 +2475,7 @@ def build_waiver_board(league_id, team_id, current_gw=None, *, entry_id=None,
     if rotowire_url is None:
         rotowire_url = config.ROTOWIRE_URL
     if not rotowire_url:
-        _note(notes,
-              "\u26a0\ufe0f Rotowire player projections are unavailable \u2014 the app could not "
-              "discover the current rankings article URL. Rotowire may have changed "
-              "their URL format. To fix immediately, add `ROTOWIRE_URL=<article URL>` "
-              "to your `.env` file and restart the app.")
+        _note(notes, "\u26a0\ufe0f " + config.rotowire_unavailable_message())
     projections_raw = get_rotowire_player_projections(rotowire_url)
     fpl_stats_raw = pull_fpl_player_stats()
 

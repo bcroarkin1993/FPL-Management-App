@@ -243,7 +243,8 @@ def rotowire_url_selector():
         if auto_url:
             st.success(f"Auto-detected: {auto_url}")
         else:
-            st.warning("Could not auto-detect this week's rankings article.")
+            st.warning(config.rotowire_article_note()
+                       or "Could not auto-detect this week's rankings article.")
 
         manual_url = st.text_input(
             "Override URL (optional)",
@@ -297,7 +298,8 @@ def render_rotowire_projections():
     )
 
     if not url:
-        st.info("No Rotowire URL available. Please configure one above.")
+        st.info(config.rotowire_article_note()
+                or "No Rotowire URL available. Please configure one above.")
         return
 
     current_gw = config.CURRENT_GAMEWEEK
@@ -1273,13 +1275,17 @@ def _source_rows(rotowire_df, feed, blended, current_gw):
     """
     weights = getattr(config, "PROJECTION_SOURCE_WEIGHTS", {}) or {}
 
-    def _row(name, short, ok, rows, note, updated, weight_key):
+    def _row(name, short, ok, rows, note, updated, weight_key, waiting=False):
         if weight_key == "__start_only__":
             weight, label = None, "start signal only"
         else:
             w = float(weights.get(weight_key, 0.0))
             weight, label = w, ("%.0f%%" % (w * 100) if w > 0 else "fallback only")
-        if not ok or not rows:
+        if waiting:
+            # Not published yet is the normal state for a day or two each week,
+            # not an outage, and a red light that is on every week gets ignored.
+            status = "\U0001F7E1 %s" % note
+        elif not ok or not rows:
             status = "\U0001F534 Unavailable"
         elif note:
             status = "\U0001F7E1 %s" % note
@@ -1287,15 +1293,18 @@ def _source_rows(rotowire_df, feed, blended, current_gw):
             status = "\U0001F7E2 OK"
         return {"name": name, "short": short, "ok": bool(ok and rows),
                 "rows": int(rows or 0), "note": note or "", "updated": updated,
-                "weight": weight, "weight_label": label, "status": status}
+                "weight": weight, "weight_label": label, "status": status,
+                "waiting": bool(waiting)}
 
     rows = []
     rw_ok = rotowire_df is not None and not rotowire_df.empty
+    rw_waiting = not rw_ok and bool(config.rotowire_article_note())
     rows.append(_row(
         "Rotowire", "Rotowire", rw_ok, len(rotowire_df) if rw_ok else 0,
-        "" if rw_ok else "no rankings table for this gameweek",
+        "" if rw_ok else ("not published for GW%s yet" % current_gw if rw_waiting
+                          else "no rankings table for this gameweek"),
         get_rotowire_article_updated(config.ROTOWIRE_URL) if config.ROTOWIRE_URL else None,
-        "rotowire",
+        "rotowire", waiting=rw_waiting,
     ))
     ffp_note = ""
     if feed.ok and feed.is_stale(current_gw):
@@ -1391,11 +1400,15 @@ def _source_health_line(rows) -> str:
     if not rows:
         return ""
 
-    down = [r for r in rows if not r["ok"]]
-    degraded = [r for r in rows if r["ok"] and r["note"]]
-    live = len(rows) - len(down)
+    down = [r for r in rows if not r["ok"] and not r.get("waiting")]
+    degraded = [r for r in rows if (r["ok"] or r.get("waiting")) and r["note"]]
+    waiting = [r for r in rows if r.get("waiting")]
+    live = len(rows) - len(down) - len(waiting)
     if down:
         colour, verdict = cards.BAD, "%d of %d sources down" % (len(down), len(rows))
+    elif waiting:
+        colour, verdict = cards.WARN, "%d of %d live, %s not published yet" % (
+            live, len(rows), ", ".join(r["short"] for r in waiting))
     elif degraded:
         colour, verdict = cards.WARN, "All %d live, %d degraded" % (live, len(degraded))
     else:
@@ -1410,7 +1423,7 @@ def _source_health_line(rows) -> str:
         bits = ['<b style="color:%s;">%s</b>' % (cards.TEXT, r["short"])]
         if carries_weight:
             bits.append("%.0f%%" % (r["weight"] * 100))
-        if not r["ok"]:
+        if not r["ok"] and not r.get("waiting"):
             bits.append('<span style="color:%s;">unavailable</span>' % cards.BAD)
         elif r["note"]:
             # The headline half only. "18/20 clubs complete - no benchings at

@@ -231,114 +231,19 @@ def get_rotowire_article_updated(url: str, timeout: int = 15):
 
 
 def get_rotowire_rankings_url(current_gameweek=None, timeout=15):
-    """
-    Try to locate the Rotowire 'Fantasy Premier League Player Rankings: Gameweek X'
-    article on the /soccer/articles/ index. Handles new slugs with extra words.
+    """The Rotowire rankings article for ``current_gameweek``, or None.
 
-    Returns:
-        str | None  -> fully qualified article URL or None if not found.
+    A thin delegate to ``config._discover_rotowire_article``. This used to be a
+    second copy of that discovery -- its own index fetch, its own slug patterns,
+    its own nearest-gameweek fallback -- and the fallback is what served last
+    week's article as this week's. One discovery, exact gameweek only.
+    ``timeout`` is accepted for compatibility and unused.
     """
-    from scripts.common.fpl_draft_api import get_current_gameweek
-
-    # If you have a helper, use it; otherwise leave current_gameweek optional
     if current_gameweek is None:
-        try:
-            current_gameweek = get_current_gameweek()
-        except Exception:
-            current_gameweek = None
-
-    headers = {"User-Agent": "Mozilla/5.0"}
-    try:
-        resp = requests.get(config.ARTICLES_INDEX, headers=headers, timeout=timeout)
-        resp.raise_for_status()
-    except requests.RequestException as e:
-        _logger.warning("Rotowire URL discovery failed - could not fetch articles index: %s", e)
-        return None
-
-    soup = BeautifulSoup(resp.content, "html.parser")
-
-    # Find any anchors whose href contains our base slug (matches both old and new fpl-gwNN format)
-    anchors = soup.select(
-        'a[href*="fantasy-premier-league-player-rankings-gameweek-"], '
-        'a[href*="/soccer/article/fpl-gw"]'
-    )
-
-    # Regex patterns to try (most specific to least specific)
-    patterns = [
-        # Old format: ...gameweek-NN-...-ARTICLEID
-        re.compile(r"/soccer/article/fantasy-premier-league-player-rankings-gameweek-(\d+)(?:-[a-z0-9-]+)?-(\d+)$"),
-        # New format (GW33+): fpl-gwNN-...-ARTICLEID
-        re.compile(r"/soccer/article/fpl-gw(\d+)-[a-z0-9-]+-(\d+)$"),
-        # Old format without article ID (fallback)
-        re.compile(r"/soccer/article/fantasy-premier-league-player-rankings-gameweek-(\d+)(?:-[a-z0-9-]+)?$"),
-        # New format without article ID (fallback)
-        re.compile(r"/soccer/article/fpl-gw(\d+)-[a-z0-9-]+$"),
-    ]
-
-    candidates = []
-    for a in anchors:
-        href = a.get("href", "").strip()
-        if not href:
-            continue
-
-        for pat in patterns:
-            m = pat.search(href)
-            if m:
-                gw = int(m.group(1))
-                # Article ID may not exist in alternate pattern
-                art_id = int(m.group(2)) if len(m.groups()) > 1 and m.group(2) else 0
-                candidates.append((gw, art_id, urljoin(config.ARTICLES_INDEX, href)))
-                break  # Don't try other patterns if one matched
-
-    if not candidates:
-        total_anchors = len(soup.find_all("a"))
-        _logger.warning(
-            "Rotowire URL discovery failed - no matching articles found. "
-            "Rotowire may have changed their URL format again. "
-            "Fix: update regex patterns in scraping.py and config.py, "
-            "or pin ROTOWIRE_URL in .env. "
-            "Matched anchors: %d, total anchors on page: %d",
-            len(anchors),
-            total_anchors,
-        )
-        webhook = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
-        if webhook:
-            msg = (
-                "⚠️ **Rotowire URL Discovery Failed** — Rotowire may have changed their article URL format.\n"
-                "The app cannot load player projections until this is fixed.\n"
-                "**Quick fix**: Add to `.env`:\n"
-                "`ROTOWIRE_URL=<paste current article URL here>`\n"
-                "Then update the regex patterns in `scraping.py` and `config.py` for future GWs."
-            )
-            try:
-                requests.post(webhook, json={"content": msg}, timeout=10)
-            except Exception:
-                pass
-        return None
-
-    _logger.debug("Rotowire: Found %d candidate articles for GW %s", len(candidates), current_gameweek)
-
-    if current_gameweek is not None:
-        # Prefer exact gameweek; if multiple, highest article id
-        exact = [c for c in candidates if c[0] == current_gameweek]
-        if exact:
-            result = max(exact, key=lambda x: x[1])[2]
-            _logger.debug("Rotowire: Exact GW match found: %s", result)
-            return result
-
-        # Else pick closest GW; break ties by newest article id
-        result = min(candidates, key=lambda x: (abs(x[0] - current_gameweek), -x[1]))[2]
-        closest_gw = min(candidates, key=lambda x: abs(x[0] - current_gameweek))[0]
-        _logger.info(
-            "Rotowire: No exact match for GW %d, using closest GW %d: %s",
-            current_gameweek, closest_gw, result
-        )
-        return result
-
-    # If we don't know the GW, return the newest relevant article by id
-    result = max(candidates, key=lambda x: x[1])[2]
-    _logger.debug("Rotowire: Using newest article (no GW specified): %s", result)
-    return result
+        url = config.ROTOWIRE_URL
+    else:
+        url = config._discover_rotowire_article(int(current_gameweek))
+    return url or None
 
 
 @st.cache_data(ttl=7200)
