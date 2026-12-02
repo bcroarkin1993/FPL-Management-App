@@ -1631,11 +1631,13 @@ class TestFixtureBlendBasis:
         w_rw, w_ffp = DEFAULT_WEIGHTS["rotowire"], DEFAULT_WEIGHTS["ffp"]
         # Rotowire's 5.0 blended with FFP's *conditional* 6.0, then x the MID
         # floor, since a stated 50% start is below it.
-        conditional = w_rw * 5.0 + w_ffp * 6.0
+        # Weights renormalise over the sources that priced *this* player --
+        # here Rotowire and FFP, not FPL xP.
+        conditional = (w_rw * 5.0 + w_ffp * 6.0) / (w_rw + w_ffp)
         assert out.loc[0, "Proj_Blended"] == pytest.approx(conditional * floor, abs=0.01)
         # The old behaviour blended FFP's already-discounted `Predicted` (3.0),
         # which charges the start probability twice and is strictly lower.
-        double_discounted = w_rw * 5.0 + w_ffp * 3.0
+        double_discounted = (w_rw * 5.0 + w_ffp * 3.0) / (w_rw + w_ffp)
         assert out.loc[0, "Proj_Blended"] > double_discounted * floor
 
 

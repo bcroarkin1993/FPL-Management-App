@@ -195,8 +195,23 @@ def _parse_projection_weights(raw, default):
 # prices, and would state that an expert lineup-led projection is worth nothing,
 # which 923 rows is too thin to assert.
 #
-# **`fpl_ep` stays at 0, and that is now a measured answer rather than an
-# absence of one.** "Which weighting is best" and "does adding this source
+# **`fpl_ep` is 0.05 as of GW12 (2026-12-02); the history below is why it was
+# 0 until then.** With nine pre-deadline gameweeks (n=1,672 started rows), adding
+# it at 0.05 improves MAE by +0.0056 with a 95% paired interval of
+# [+0.0001, +0.0112] and helps in 7 of 9 gameweeks -- the test pinned below
+# fired, as designed. The grid fit agrees in substance: its argmin is 0/85/15,
+# 37 of the 43 weightings in its tie band give `fpl_ep` weight, and 20/80/0 had
+# left the band. Its *recommendation* was 15/85/0 only through the tie-break
+# that prefers not introducing a source, which exists for when nothing supports
+# the source; here something does. Against that, 20/75/5 is equally near and
+# better on every measure: MAE 2.5030 -> 2.4976 (15/85/0: 2.5021), rank corr
+# 0.1821 -> 0.1868 (15/85/0: 0.1802, and the best of any candidate tried), beats
+# 20/80 in 7 of 9 gameweeks (15/85/0: 5). Rotowire's share is deliberately left
+# at 0.20: over nine gameweeks MAE wants it near 0 and rank correlation near
+# 0.50 -- they agreed at GW4-8 and no longer do -- so it is not moved in either
+# direction on a split verdict.
+#
+# The GW4-8 measurement it replaces: "Which weighting is best" and "does adding this source
 # help" are different questions, and only the second settles a source the blend
 # does not use -- the grid search's argmin always names something, and it named
 # 0.05, which is one grid step and exactly what noise looks like.
@@ -213,13 +228,13 @@ def _parse_projection_weights(raw, default):
 # on the 120 such rows in the archive those players average 0.47 points and
 # resolve to a 0.12 start probability, so the expected-points contribution
 # rounds to nothing and MAE is 0.475 either way, identical to projecting 0.
-# A test pins the weight at 0 and fails if the archive ever supports moving it.
+# A test pins the weight to the measurement and fails if the two part company.
 #
 # None of this touches the *start* model. Rotowire's projected XIs and its
 # positional floor are weight-independent, and the omission prior's strength is
 # `ROTOWIRE_OMISSION_SHARE`, deliberately its own constant for exactly this
 # reason -- see there.
-_DEFAULT_PROJECTION_WEIGHTS = {"rotowire": 0.2, "ffp": 0.8, "fpl_ep": 0.0, "odds": 0.0}
+_DEFAULT_PROJECTION_WEIGHTS = {"rotowire": 0.2, "ffp": 0.75, "fpl_ep": 0.05, "odds": 0.0}
 PROJECTION_SOURCE_WEIGHTS = _parse_projection_weights(
     os.getenv("FPL_PROJECTION_WEIGHTS"), _DEFAULT_PROJECTION_WEIGHTS
 )

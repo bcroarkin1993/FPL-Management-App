@@ -670,10 +670,12 @@ class TestPositionCodesAndFallbacks:
         out = blend_projections_onto(df, None)
         assert out.loc[0, "Start_Pct"] == pytest.approx(DEFAULT_START_FLOORS["F"])
 
-    def test_ep_next_fills_only_where_nothing_else_priced_the_player(self):
+    def test_ep_next_is_blended_at_its_weight_and_fills_the_gaps(self):
         """FPL's expected points used to be written into the Rotowire column,
-        taking Rotowire's 60% weight while reading as Rotowire downstream. As a
-        declared fallback it fills the same gap and says so."""
+        taking Rotowire's 60% weight while reading as Rotowire downstream. It is
+        a declared source under its own label: blended at its configured weight
+        where another source priced the player (weighted since GW12), and the
+        whole projection where nobody else did."""
         from scripts.common.analytics import blend_projections_onto
 
         df = pd.DataFrame({
@@ -684,9 +686,17 @@ class TestPositionCodesAndFallbacks:
             "ep_next": [3.0, 4.0],
         })
         out = blend_projections_onto(df, None)
-        # Haaland keeps Rotowire's number -- the fallback cannot displace it.
-        assert out.loc[0, "Proj_Start"] == pytest.approx(10.0)
-        assert out.loc[0, "Proj_Src"] == "RW"
+        # Haaland: Rotowire and xP, renormalised over the two that priced him.
+        import config
+        w = config.PROJECTION_SOURCE_WEIGHTS
+        w_rw, w_xp = w["rotowire"], w["fpl_ep"]
+        if w_xp > 0:
+            assert out.loc[0, "Proj_Start"] == pytest.approx(
+                (w_rw * 10.0 + w_xp * 3.0) / (w_rw + w_xp))
+            assert out.loc[0, "Proj_Src"] == "RW+xP"
+        else:
+            assert out.loc[0, "Proj_Start"] == pytest.approx(10.0)
+            assert out.loc[0, "Proj_Src"] == "RW"
         # Palmer, whom nobody else priced, gets FPL's number under its own label.
         assert out.loc[1, "Proj_Start"] == pytest.approx(4.0)
         assert out.loc[1, "Proj_Src"] == "xP"
@@ -1430,3 +1440,36 @@ class TestTheDeputyCapOnlyEverLowers:
             gameweek=10,
         )
         assert out.loc[2, "Proj_Next3"] <= 15.0
+
+
+class TestScaleCheckComparesSharedPlayers:
+    """The unit check compares two sources on the players both price.
+
+    Whole-coverage medians compare different populations: Rotowire's projected
+    starters against FPL xP's entire pool, mostly squad players. That read 2.1x
+    and logged an ERROR on every build once xP took a weight, while on the
+    shared players the two were 1.10 apart."""
+
+    @staticmethod
+    def _errors(caplog, a, b):
+        import logging
+        from scripts.common import projection_engine as pe
+        caplog.clear()
+        with caplog.at_level(logging.ERROR, logger=pe._logger.name):
+            pe._warn_on_scale_disagreement({"a": a, "b": b}, ["a", "b"])
+        return [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+    def test_wider_coverage_of_low_projections_is_not_a_unit_mismatch(self, caplog):
+        import numpy as np
+        import pandas as pd
+        idx = range(200)
+        starters = pd.Series([4.0] * 40 + [np.nan] * 160, index=idx)
+        everyone = pd.Series([4.2] * 40 + [0.8] * 160, index=idx)
+        assert not self._errors(caplog, starters, everyone)
+
+    def test_a_real_unit_mismatch_still_errors(self, caplog):
+        import pandas as pd
+        idx = range(40)
+        one_week = pd.Series([4.0] * 40, index=idx)
+        five_weeks = pd.Series([16.0] * 40, index=idx)
+        assert self._errors(caplog, one_week, five_weeks)

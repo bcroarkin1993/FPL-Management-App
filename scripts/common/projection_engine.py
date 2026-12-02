@@ -71,10 +71,10 @@ SOURCE_LABELS = {"rotowire": "RW", "ffp": "FFP", "fpl_ep": "xP", "odds": "ODDS"}
 #: must track ``config.PROJECTION_SOURCE_WEIGHTS``, where the measurement behind
 #: these numbers lives. (They were 60/40 Rotowire/FFP from the app's beginning
 #: until GW8, when five pre-deadline gameweeks made the split fittable.)
-#: ``fpl_ep`` is wired but weighted 0 until the accuracy harness has an opinion:
-#: it is carried through for display and for the snapshot either way.
-#: Overridden by ``config.PROJECTION_SOURCE_WEIGHTS``.
-DEFAULT_WEIGHTS = {"rotowire": 0.2, "ffp": 0.8, "fpl_ep": 0.0, "odds": 0.0}
+#: ``fpl_ep`` was weighted 0 until GW12, when nine gameweeks of archive
+#: supported 0.05 (see ``config.py``). Overridden by
+#: ``config.PROJECTION_SOURCE_WEIGHTS``.
+DEFAULT_WEIGHTS = {"rotowire": 0.2, "ffp": 0.75, "fpl_ep": 0.05, "odds": 0.0}
 
 #: A start-probability floor applied when *Rotowire* prices a player. Rotowire
 #: only lists expected starters, so its presence is itself a confidence signal
@@ -1555,8 +1555,8 @@ def _warn_on_scale_disagreement(per_source_start, blend_names) -> None:
     """Log if two sources look denominated in different units.
 
     Independent projections disagree about individual players constantly; they
-    should still agree within a factor of two on the *typical* player. A
-    systematic multiple is a unit mismatch, not a difference of opinion.
+    should still agree within a factor of two on the *typical* player they both
+    price. A systematic multiple is a unit mismatch, not a difference of opinion.
     """
     try:
         from scripts.common.data_validation import check_source_scale_agreement
@@ -1564,8 +1564,16 @@ def _warn_on_scale_disagreement(per_source_start, blend_names) -> None:
         return
     for i, a in enumerate(blend_names):
         for b in blend_names[i + 1:]:
+            # Compared on the players **both** price. Each source's own
+            # coverage is a different population -- Rotowire's 220 projected
+            # starters against FPL xP's whole 674-player pool, mostly squad
+            # players -- so whole-coverage medians measure who each source
+            # covers, not its units. That read 2.1x and logged an ERROR on
+            # every build the moment xP took a weight; on the shared players
+            # it is 1.10 pre-deadline. A multi-gameweek total is still 3-5x.
+            both = per_source_start[a].notna() & per_source_start[b].notna()
             for issue in check_source_scale_agreement(
-                per_source_start[a].dropna(), per_source_start[b].dropna(),
+                per_source_start[a][both], per_source_start[b][both],
                 label_a=a, label_b=b,
             ):
                 log = _logger.error if issue.severity == "error" else _logger.warning

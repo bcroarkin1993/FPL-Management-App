@@ -1193,7 +1193,8 @@ the app: `classic/transfers.py` wrote it straight into `Projected_Points` — th
 Rotowire slot — whenever Rotowire had not published, so it took Rotowire's 60%
 weight while reading as Rotowire everywhere downstream. It is now a *fallback*
 source: it fills only players no weighted source priced, and shows as `xP` in
-`Proj_Src`. Weight 0 until the accuracy harness has an opinion.
+`Proj_Src`. Weight 0 until the accuracy harness had an opinion; **5% since
+GW12** — see "`fpl_ep` at GW12: the measurement changed".
 
 It is deliberately **not** a column on the Blended tab. Sitting beside Rotowire
 and FFP it read as a third contributor to the blend, which at weight 0 it is
@@ -1202,7 +1203,8 @@ not: live it is the projection for 29 of 667 players and moves nobody else.
 the honest surface for a fallback — and the Accuracy tab is where its quality
 belongs. Measured over four gameweeks it is the weakest of the four on points
 (MAE 2.760 against FFP's 2.499) and the most biased on the start model (+0.280),
-so the zero is currently earning its keep.
+so the zero was earning its keep at the time. (Now weighted 5%, it appears in
+`Proj_Src` for ~330 players; it is still not a Blended-tab column.)
 
 **`fpl_ep_source()` picks `ep_this` or `ep_next` by target gameweek.** FPL
 publishes both and they describe different weeks. Taking `ep_next`
@@ -2119,6 +2121,17 @@ before each observed deadline hour is densely covered, and fails against the
 single-cron version. Dependencies are pip-cached because the added runs mostly
 do nothing and installation is nearly all of their cost.
 
+**And GW13 was missed outright, so neither cron is a guarantee.** Between
+25 Nov and 2 Dec the workflow ran about **five times a day** against a declared
+24 hourly runs plus 40 dense ones. On 1 Dec the last run before GW13's 18:30
+deadline was at 06:50, outside the window, and the next at 04:25 the following
+day. No `GW13_pre.json` exists. The 8-hour window is safe against a run every
+few hours, but not against an 11-hour gap, and a midweek round four days after
+the last deadline leaves no slack. A gameweek missed here is unrecoverable for
+fitting, since FFP rolls its window forward. **Open:** a trigger GitHub does
+not throttle (an external scheduler calling `workflow_dispatch`, or a local
+`launchd` job) is the fix, and it is a decision about where this runs.
+
 **Two workflows now commit to `main`.** `projection-snapshots.yml` is separate
 from `fpl-notifications.yml` on purpose — a snapshot failure must never stop a
 deadline alert going out — but it means either can find the branch moved since
@@ -2454,11 +2467,62 @@ players, since only a player both sources priced can be reweighted.
 **`Start_Pct` and `Proj_Next3` are byte-identical**, which is the decoupling
 working. Haaland stays top; Foden rises 9th to 5th.
 
-Still open in 4b: an odds-derived source. `fpl_ep`'s weight is **settled at 0**
-on a measurement rather than on an absence of one — see "Does an unused source
-earn a weight?".
+Still open in 4b: an odds-derived source. `fpl_ep`'s weight was **settled at 0**
+on a measurement at GW8 and **moved to 0.05 at GW12** on a later one — see
+"Does an unused source earn a weight?" and the section after it.
 
-### Does an unused source earn a weight? — `fpl_ep` says no
+### `fpl_ep` at GW12: the measurement changed
+
+`config.PROJECTION_SOURCE_WEIGHTS` is **Rotowire 20 / FFP 75 / xP 5**, from
+20 / 80 / 0.
+
+With GW12's actuals the archive reached nine pre-deadline gameweeks (n=1,672
+started rows) and `test_fpl_ep_stays_at_zero_until_something_supports_it`
+fired as designed: adding xP at 5% improves MAE by **+0.0056**, 95% paired
+interval **[+0.0001, +0.0112]**, helping in **7 of 9** gameweeks. The grid fit
+looked as if it disagreed, recommending 15/85/0, but agreed in substance: its
+argmin is 0/85/15, 37 of the 43 weightings in its tie band give xP weight, and
+20/80/0 had *left* the band. The 15/85/0 came only from `_nearest_in_band`'s
+tie-break against introducing a source, which exists for when nothing supports
+the source.
+
+The two equally-near candidates, scored on the same rows:
+
+| | MAE | rank corr | beats 20/80 | bias | MAE, blend rescaled to actual mean |
+|---|---|---|---|---|---|
+| 20/80/0 (was) | 2.5030 | 0.1821 | — | +0.178 | 2.4555 |
+| 15/85/0 (tie-break) | 2.5021 | 0.1802 | 5 / 9 | +0.167 | 2.4580 |
+| **20/75/5** | **2.4976** | **0.1868** | **7 / 9** | +0.182 | **2.4499** |
+
+The last column is the check against the documented trap that MAE rewards a
+merely *lower* source. On the players who started, xP is not low (mean 3.93,
+bias +0.21), the blend's bias is unchanged, and the gain survives rescaling,
+so it comes from ordering. **Rotowire's share was deliberately not moved**:
+over nine gameweeks MAE wants it near 0 and rank correlation near **0.50**
+(rank optimum 50/40/10). The two agreed at GW4–8 and no longer do, so it is
+held until they do.
+
+Live effect, same data both sides (GW13): 339 `Proj` values move, mean −0.035,
+largest 0.23; `Start_Pct` byte-identical (the `ROTOWIRE_OMISSION_SHARE` split
+working); top 12 unchanged bar ordering.
+
+Three things this surfaced:
+
+- **The engine's unit check compared different groups of players.**
+  `_warn_on_scale_disagreement` took each source's median over its *own*
+  coverage, which means Rotowire's 220 starters against xP's 674-player pool. That
+  logged an ERROR on every build at 2.1x. It now compares the players both
+  price: 1.10 (RW/xP) and 1.50 (FFP/xP) pre-deadline.
+- **xP's share is not 5% for everyone.** Weights renormalise over the sources
+  that priced a player, so with FFP missing xP's share is 0.05/0.25 = **20%**.
+  Live that is one player; the fit was on players all three priced.
+- **`ep_this` reads lower once its gameweek is under way.** For the same
+  Rotowire-listed players, xP's median was 3.67 before GW12's deadline and 2.63
+  during GW13's matches, so in-play projections lean about 0.08 lower. Not
+  fixed: the weights were fitted on pre-deadline captures, where it does not
+  arise.
+
+### Does an unused source earn a weight? — `fpl_ep` said no (until GW12)
 
 `marginal_source_value()` (`projection_accuracy.py`), rendered as "Would adding
 an unused source help?" on the Accuracy tab.
@@ -4466,7 +4530,7 @@ to import from GitHub Actions.
 | `check_draft_game_settings()` | FPL changing a Draft rule this codebase hardcodes — the squad quota, the 50%/24h veto, the locked-player window, captains becoming a thing. Every one of these is a constant written down from the documentation, so a real change is otherwise invisible. An unreachable bootstrap is a **warning** (unknown), never an error (wrong) |
 | `check_blended_projections()` (start certainty) | A start probability of exactly **1.00** — the "no news means he plays" fallback outranking a source that had an opinion. Caught as a *self-contradiction*: the engine's own `Start_Pct__rotowire` decision sitting below the 1.00 it rendered. Abstains where no start model spoke at all, since the preseason pool legitimately resolves everyone to 1.00 |
 | `check_ffp_horizon()` | A multi-gameweek grid whose **columns are mislabelled** — a gap in the gameweek run shifts every later column one week left of its heading, and no individual cell can reveal it. Also an all-null or all-zero week, a basis inversion in one gameweek of six, and two tables stacked under one label (detected as a duplicate player, never as a row count — the real `archive/ffp/GW03.json` carries 561 rows and is fine) |
-| `check_lineup_consensus()` | Two projected XIs that have drifted onto **different gameweeks**. Each one passes its own shape check while this happens — eleven names a club, every label resolved — because being well-formed says nothing about *which* week it describes, and only comparing the two can see it. A source describing another week does not add noise: the engine benches players who were never in this week's squad and promotes players who are not playing. A single source is **not** a finding, being the state the app shipped in for a year |
+| `check_lineup_consensus()` | Two projected XIs that have drifted onto **different gameweeks**. Low agreement is a **warning** when both XIs were filtered to the same gameweek's real fixtures (`LineupXI.fixtures_verified`), since drift is then impossible; GW13 read 58% two days before its midweek deadline against 77–83% historically, and ~80% once team news landed. Each one passes its own shape check while this happens — eleven names a club, every label resolved — because being well-formed says nothing about *which* week it describes, and only comparing the two can see it. A source describing another week does not add noise: the engine benches players who were never in this week's squad and promotes players who are not playing. A single source is **not** a finding, being the state the app shipped in for a year |
 | `check_rotowire_lineup_xi()` | Rotowire's projected XIs ceasing to be a lineup call — an unreadable page, a changed selector, a club label the matcher cannot resolve, or two gameweeks of lineups stacked under one label. **Every one of these is silent**, because the engine fails open to the weekly rankings article, which is the stale number the signal exists to replace |
 | `check_claim_lanes()` | A rent/hold waiver lane a manager could not act on. The dangerous input is the **waiver floor**: too low does not make the lane noisier, it *inverts* it -- every release reads as free, so the lane will cheerfully propose dropping your best player for a one-week punt. Catches a non-positive rental gain, an impossible negative release cost (the `Proj_Next3 / 3` basis confusion), a floor drawn from fewer than `MIN_FLOOR_POOL` players (live, one available goalkeeper), and a rental card carrying no floor at all -- the silent-gate failure this app has paid for four times |
 | `check_ros_terms()` | A weighted ROS term that has quietly stopped being a percentile. Both defects it was written for were invisible in any single value -- every number stayed inside [0,1] and looked right -- and showed up only as a term with **no spread**, which is the `check_team_strength` "every team scores exactly 50" signature one model over. Also catches a crossed scale: a raw `starts` count or a 0-100 `FFP_LongStart` reaching a 0-1 term |
@@ -6648,7 +6712,7 @@ Note: The `dev` branch exists but is optional for integration testing when worki
 
 | Task | Status | Notes |
 |------|--------|-------|
-| Projection accuracy harness | Phases 1-3 done, 4a done, 4b points weights done | Phase 1 (engine + app-wide migration + Projections Hub "Blended" tab) done — see "Projection Engine". Phase 2 (per-gameweek snapshots of projections and actuals, collected by a scheduled workflow and committed) done — see "Projection snapshots". Phase 3 (per-source MAE/RMSE/bias/rank-correlation, scored twice and on a common subset, surfaced as the Hub's Accuracy tab) done — see "Projection accuracy". **Phase 4a** done: the start model is now scored (Brier/AUC/bias, calibration and cohort tables, a "Will he start?" section on the Accuracy tab) and `ROTOWIRE_START_FLOORS` / `ROTOWIRE_OMITTED_START` are fitted from it by replaying the engine over the archive — three of eight cells moved, blend Brier 0.0678 → 0.0650. See "Scoring the start model". **Phase 4b**: `PROJECTION_SOURCE_WEIGHTS` is now **fitted** — GW8 brought the archive to the 5 pre-deadline gameweeks the harness requires, and the split moved from the never-measured 60/40 to **20/80** Rotowire/FFP (MAE 2.5427 → 2.5062). The fitter gained the two guards it lacked, a tie band and a grid-edge flag, so it recommends the smallest change that reaches the band rather than an argmin it cannot distinguish; `ROTOWIRE_OMISSION_SHARE` was split off first so a points retune cannot silently retune the start model. See "Phase 4b — the 60/40 split was never measured". Still open: an odds-derived source, and `fpl_ep`'s weight, which now has a measurement *against* it rather than none for it. **The start constants are additionally blocked by `START_MODEL_REVISION` 4**: "expects him to start" now comes from *two* projected-lineups pages, which must agree to promote or bench (revision 5, see "Two XIs disagreeing is not a promotion"), and the omitted prior is floored on a player's own start rate — neither replayable from a snapshot written before revision 4, which is the first to record each publication's XI as `Start_XI__<source>`. Refitting waits on those. **Revision 4 also made the snapshot itself incomplete, and that half is now fixed**: the per-player floor meant the constants could no longer be read back out of `Start_Pct__rotowire`, so the fitter refused every file this engine writes, and even once they were recovered GW9 replayed 0.610 away because FPL's availability ceiling was never archived. Snapshots now state their constants and carry `starts`, `status` and `chance_of_playing`; a capture written by the updated collector replays to 0.0004. GW9 remains unusable — its availability is unrecoverable — so the fit comes online with the first capture after that change, which the hourly workflow writes. See "Scoring the start model". Both changes therefore shipped on an archive calibration plus a live before/after rather than a fit; `config.OMITTED_START_HISTORY_WEIGHT` (0.25) is the one constant that came out of a grid search, over 1,114 archived rows. See "A second projected XI" and "The omitted prior was fitted on players who never start". |
+| Projection accuracy harness | Phases 1-3 done, 4a done, 4b points weights done | Phase 1 (engine + app-wide migration + Projections Hub "Blended" tab) done — see "Projection Engine". Phase 2 (per-gameweek snapshots of projections and actuals, collected by a scheduled workflow and committed) done — see "Projection snapshots". Phase 3 (per-source MAE/RMSE/bias/rank-correlation, scored twice and on a common subset, surfaced as the Hub's Accuracy tab) done — see "Projection accuracy". **Phase 4a** done: the start model is now scored (Brier/AUC/bias, calibration and cohort tables, a "Will he start?" section on the Accuracy tab) and `ROTOWIRE_START_FLOORS` / `ROTOWIRE_OMITTED_START` are fitted from it by replaying the engine over the archive — three of eight cells moved, blend Brier 0.0678 → 0.0650. See "Scoring the start model". **Phase 4b**: `PROJECTION_SOURCE_WEIGHTS` is now **fitted** — GW8 brought the archive to the 5 pre-deadline gameweeks the harness requires, and the split moved from the never-measured 60/40 to **20/80** Rotowire/FFP (MAE 2.5427 → 2.5062). The fitter gained the two guards it lacked, a tie band and a grid-edge flag, so it recommends the smallest change that reaches the band rather than an argmin it cannot distinguish; `ROTOWIRE_OMISSION_SHARE` was split off first so a points retune cannot silently retune the start model. See "Phase 4b — the 60/40 split was never measured". Still open: an odds-derived source. `fpl_ep` moved to 5% at GW12 on nine gameweeks of evidence (20/75/5), and Rotowire's share is held because MAE and rank correlation now disagree about it. **The start constants are additionally blocked by `START_MODEL_REVISION` 4**: "expects him to start" now comes from *two* projected-lineups pages, which must agree to promote or bench (revision 5, see "Two XIs disagreeing is not a promotion"), and the omitted prior is floored on a player's own start rate — neither replayable from a snapshot written before revision 4, which is the first to record each publication's XI as `Start_XI__<source>`. Refitting waits on those. **Revision 4 also made the snapshot itself incomplete, and that half is now fixed**: the per-player floor meant the constants could no longer be read back out of `Start_Pct__rotowire`, so the fitter refused every file this engine writes, and even once they were recovered GW9 replayed 0.610 away because FPL's availability ceiling was never archived. Snapshots now state their constants and carry `starts`, `status` and `chance_of_playing`; a capture written by the updated collector replays to 0.0004. GW9 remains unusable — its availability is unrecoverable — so the fit comes online with the first capture after that change, which the hourly workflow writes. See "Scoring the start model". Both changes therefore shipped on an archive calibration plus a live before/after rather than a fit; `config.OMITTED_START_HISTORY_WEIGHT` (0.25) is the one constant that came out of a grid search, over 1,114 archived rows. See "A second projected XI" and "The omitted prior was fitted on players who never start". |
 | Multi-GW Transfer Planner | Completed | FFP Next3GWs blended into ROS scoring (40% weight) and displayed on waiver/transfer suggestion cards. The sanity-check gate is shared with Classic — see "Suggestion sanity veto". Classic now has a real multi-transfer planner: an ILP over the whole squad in expected points, solved for every K, with the −4 priced inside the objective — see "Multi-Transfer Planner". The horizon's basis is now the engine's throughout: `Proj_Next3` is converted once, `compute_player_scores()` percentiles it (on both sides of the percentile) instead of the raw mixed `MultiGW_Proj`, and the page-side workaround is gone — see "The ROS score reads `Proj_Next3`". The per-gameweek detail FFP publishes is no longer discarded: `to_long_schema()` exposes all six gameweeks and the Projections Hub's **Horizon** tab renders them (see "Horizon"). **The harness now has an opinion on the window length, and it is "leave it at three"**: scored against actuals, every window longer than 3GW orders *worse*, a forecast loses a third of its ordering by the third week out, and `Next3GWs`/`Next6GWs` correlate 0.99 so the choice cannot move a board — see "How far ahead is worth projecting". Giving the *wider* horizon a weight is therefore off the table rather than pending. What is still open is the term's 40% share itself, which on two anchors is indistinguishable from the 1GW projection sitting beside it; that is Phase 4b. |
 | Set Piece Takers Dashboard | Completed | New tab on Player Statistics page. Surface FPL bootstrap set piece data (penalties_order, direct_freekicks_order, corners_and_indirect_freekicks_order) grouped by team with penalty stats context. |
 | Gameweek Review/Recap | Completed | New tab on Home page covering both Draft and Classic. Post-GW summary: top/bottom performers, bench points missed, captain vs best-captain analysis, rank movement, optimal lineup what-if. Leverage existing bench_analysis.py and live stats. |
