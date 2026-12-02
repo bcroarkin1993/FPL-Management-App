@@ -2125,12 +2125,19 @@ do nothing and installation is nearly all of their cost.
 25 Nov and 2 Dec the workflow ran about **five times a day** against a declared
 24 hourly runs plus 40 dense ones. On 1 Dec the last run before GW13's 18:30
 deadline was at 06:50, outside the window, and the next at 04:25 the following
-day. No `GW13_pre.json` exists. The 8-hour window is safe against a run every
+day. No `GW13_pre.json` exists. The 8-hour window was safe against a run every
 few hours, but not against an 11-hour gap, and a midweek round four days after
 the last deadline leaves no slack. A gameweek missed here is unrecoverable for
-fitting, since FFP rolls its window forward. **Open:** a trigger GitHub does
-not throttle (an external scheduler calling `workflow_dispatch`, or a local
-`launchd` job) is the fix, and it is a decision about where this runs.
+fitting, since FFP rolls its window forward.
+
+**`PRE_DEADLINE_WINDOW_HOURS` is now 24.** Runs at 20.5h and 11.7h before GW13's
+deadline would both have landed in it, and any later run inside the window
+overwrites an earlier capture. The cost is freshness: if no run lands near the
+deadline, the stored snapshot predates some team news. An early capture is
+still the right week, because the collector targets the next deadline's
+gameweek explicitly. **Still open:** a trigger GitHub does not throttle (an
+external scheduler calling `workflow_dispatch`, or a local `launchd` job) would
+fix freshness as well. Deciding means choosing where the job runs.
 
 **Two workflows now commit to `main`.** `projection-snapshots.yml` is separate
 from `fpl-notifications.yml` on purpose — a snapshot failure must never stop a
