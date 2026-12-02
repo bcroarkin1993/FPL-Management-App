@@ -15,7 +15,7 @@ may use ``show_api_error(…)`` for user-facing messages.
 import contextlib
 import logging
 import traceback
-import streamlit as st
+from scripts.common.lazy_streamlit import st  # render helpers only; see lazy_streamlit
 
 
 def get_logger(name: str = "fpl_app") -> logging.Logger:

@@ -9,8 +9,9 @@ from datetime import datetime, timedelta
 import numpy as np
 import pandas as pd
 import requests
-import streamlit as st
+from scripts.common.lazy_streamlit import st  # render helpers only; see lazy_streamlit
 
+from scripts.common.memo import memo
 import config
 from scripts.common.error_helpers import get_logger
 from scripts.common.text_helpers import TZ_ET
@@ -253,7 +254,7 @@ def style_fixture_difficulty(disp: pd.DataFrame, diffs: pd.DataFrame) -> str:
     return "".join(parts)
 
 
-@st.cache_data(ttl=600)
+@memo(ttl=600)
 def get_team_matchups(gameweek: int) -> dict:
     """``{team_short: "MCI v. AVL"}`` for one gameweek, from the real fixture list.
 
@@ -582,7 +583,7 @@ def render_key_differentials(
 BLANK = 0
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@memo(ttl=600, show_spinner=False)
 def _all_fixtures_min() -> pd.DataFrame:
     """Every fixture as ``event, team_h, team_a``. Empty frame on failure."""
     try:

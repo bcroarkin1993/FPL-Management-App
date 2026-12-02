@@ -42,6 +42,7 @@ from typing import Dict, NamedTuple, Optional
 
 import pandas as pd
 
+from scripts.common.memo import memo
 from scripts.common.error_helpers import get_logger
 from scripts.common.text_helpers import canonical_normalize, to_display_name
 
@@ -109,11 +110,7 @@ def display_map() -> DisplayMap:
     resolve" and handles by leaving the source name in place. A missing display
     name is cosmetic; a wrong one is not.
     """
-    try:
-        import streamlit as st
-    except Exception:                                  # pragma: no cover
-        return _display_map_uncached()
-    return st.cache_data(ttl=3600, show_spinner=False)(_display_map_uncached)()
+    return _display_map_cached()
 
 
 def _display_map_uncached() -> DisplayMap:
@@ -227,3 +224,7 @@ def display_series(df: pd.DataFrame, default: str = "") -> pd.Series:
     if df is None or getattr(df, "empty", True):
         return pd.Series(dtype=str, index=getattr(df, "index", None))
     return df.apply(lambda row: display_of(row, default), axis=1)
+
+
+# Defined after the function it wraps so the name above resolves at call time.
+_display_map_cached = memo(ttl=3600, show_spinner=False)(_display_map_uncached)

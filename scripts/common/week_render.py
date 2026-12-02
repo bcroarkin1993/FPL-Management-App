@@ -21,7 +21,7 @@ inheriting from anything.
 from typing import Any, Callable, Iterable, List, NamedTuple, Optional, Sequence
 
 import pandas as pd
-import streamlit as st
+from scripts.common.lazy_streamlit import st  # render module; see lazy_streamlit
 
 from scripts.common import cards, week_check
 from scripts.common.text_helpers import (compact_html, format_deadline_stamp,

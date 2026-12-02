@@ -15,7 +15,8 @@ from bs4 import BeautifulSoup
 import numpy as np
 import pandas as pd
 import requests
-import streamlit as st
+from scripts.common.lazy_streamlit import st  # render helpers only; see lazy_streamlit
+from scripts.common.memo import memo
 from typing import Optional
 from urllib.parse import urljoin
 
@@ -55,7 +56,7 @@ _rotowire_row_from_header_map = projection_sources._rotowire_row_from_header_map
 _ROTOWIRE_PAGE_TIMEOUT = 30
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@memo(ttl=3600, show_spinner=False)
 def _rotowire_article_html(url: str):
     """The article page itself, cached, so it is downloaded once per hour.
 
@@ -78,7 +79,7 @@ def _rotowire_article_html(url: str):
         return None
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@memo(ttl=3600, show_spinner=False)
 def _bootstrap_player_pool():
     """The FPL pool the name resolvers match against, fetched once an hour.
 
@@ -131,7 +132,7 @@ def _attach_projection_ids(df):
         return df
 
 
-@st.cache_data(ttl=3600)
+@memo(ttl=3600)
 def get_rotowire_player_projections(url, limit=None):
     """Fetch Rotowire's weekly rankings table (cached), resolved to element ids.
 
@@ -145,7 +146,7 @@ def get_rotowire_player_projections(url, limit=None):
     return _attach_projection_ids(df)
 
 
-@st.cache_data(ttl=300)
+@memo(ttl=300)
 def get_rotowire_lineup_xi(url=None, gameweek=None):
     """Rotowire's projected XIs as FPL element ids (cached).
 
@@ -161,7 +162,7 @@ def get_rotowire_lineup_xi(url=None, gameweek=None):
     return rotowire_lineups.fetch_lineup_xi(url, gameweek)
 
 
-@st.cache_data(ttl=300)
+@memo(ttl=300)
 def get_sportsgambler_lineup_xi(url=None, gameweek=None):
     """Sportsgambler's projected XIs as FPL element ids (cached).
 
@@ -186,7 +187,7 @@ _ROTOWIRE_UPDATED_RE = re.compile(
 )
 
 
-@st.cache_data(ttl=1800)
+@memo(ttl=1800)
 def get_rotowire_article_updated(url: str, timeout: int = 15):
     """Scrape an article's "Updated on ..." timestamp.
 
@@ -246,7 +247,7 @@ def get_rotowire_rankings_url(current_gameweek=None, timeout=15):
     return url or None
 
 
-@st.cache_data(ttl=7200)
+@memo(ttl=7200)
 def get_rotowire_season_rankings(url: str, limit: Optional[int] = None) -> pd.DataFrame:
     """
     Scrape Rotowire's season-long FPL rankings table.
@@ -448,7 +449,7 @@ class FFPFeed(NamedTuple):
         return int(self.gameweek) != int(expected_gw)
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@memo(ttl=300, show_spinner=False)
 def get_ffp_feed(gameweek: Optional[int] = None) -> FFPFeed:
     """Fetch FFP, site first, published Google Sheet second.
 
@@ -512,7 +513,7 @@ class FFPHorizon(NamedTuple):
                       if kind == "archive")
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@memo(ttl=300, show_spinner=False)
 def get_ffp_horizon(start_gw: Optional[int] = None,
                     weeks: int = projection_sources.MAX_HORIZON_WEEKS) -> FFPHorizon:
     """FFP's forecasts for ``start_gw`` and the following gameweeks.
@@ -614,7 +615,7 @@ def get_ffp_clean_sheet_odds() -> Optional[pd.DataFrame]:
 # PREMIER LEAGUE CONTENT API
 # =============================================================================
 
-@st.cache_data(ttl=900, show_spinner=False)
+@memo(ttl=900, show_spinner=False)
 def get_pl_predicted_lineups(gameweek: Optional[int] = None) -> pl_content.PLLineups:
     """The PL's weekly predicted-lineups article, parsed (cached).
 
@@ -625,7 +626,7 @@ def get_pl_predicted_lineups(gameweek: Optional[int] = None) -> pl_content.PLLin
     return pl_content.get_predicted_lineups(gameweek)
 
 
-@st.cache_data(ttl=1800, show_spinner=False)
+@memo(ttl=1800, show_spinner=False)
 def get_pl_injuries() -> pd.DataFrame:
     """The PL's official per-club injury table (cached).
 
@@ -640,7 +641,7 @@ def get_pl_injuries() -> pd.DataFrame:
 # THE ODDS API INTEGRATION
 # =============================================================================
 
-@st.cache_data(ttl=300)
+@memo(ttl=300)
 def get_odds_api_match_odds(api_key: Optional[str] = None) -> Optional[pd.DataFrame]:
     """Fetch EPL match odds from The Odds API (cached).
 
@@ -651,7 +652,7 @@ def get_odds_api_match_odds(api_key: Optional[str] = None) -> Optional[pd.DataFr
     return projection_sources.fetch_match_odds(api_key)
 
 
-@st.cache_data(ttl=300)
+@memo(ttl=300)
 def get_odds_api_match_details(event_id: str, api_key: Optional[str] = None) -> Optional[dict]:
     """
     Fetch detailed odds for a specific match including BTTS and totals.
@@ -1087,7 +1088,7 @@ def render_ffp_status(feed: "FFPFeed", expected_gw: Optional[int] = None,
     st.caption("Projections blended with " + " · ".join(bits) + ".")
 
 
-@st.cache_data(ttl=86400, show_spinner=False)
+@memo(ttl=86400, show_spinner=False)
 def get_prior_season_rates(id_to_code: dict) -> pd.DataFrame:
     """Each player's rate and start share from the last season that described him.
 

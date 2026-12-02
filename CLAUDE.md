@@ -4496,12 +4496,41 @@ Two-tier caching strategy for fast page navigation:
    - Player mappings, bootstrap static, league entries, Rotowire projections
    - Runs on first page load with "Loading app data..." spinner
 
-2. **Function-level caching** (`utils.py`): Uses `@st.cache_data` with TTL values:
+2. **Function-level caching** (`scripts/common/`): Uses `@memo` (`scripts/common/memo.py`) with TTL values:
    - 1 hour: player mappings, Rotowire projections, draft picks
    - 10 minutes: league entries, team compositions, H2H records
    - 5 minutes: bootstrap static, league standings, ownership data
 
 Gameweek is cached at module level in config.py via lazy loading.
+
+**`scripts/common/` is Streamlit-free, and a test enforces it.** It is the layer
+the FastAPI app calls, and Streamlit is uninstalled at cutover. Three rules:
+
+- **Cache with `@memo`, never `@st.cache_data`.** Inside a `streamlit run` it
+  *is* `st.cache_data`, delegated unchanged: same spinner, same `.clear()`,
+  verified under Streamlit's own runtime. Anywhere else it keeps an equivalent
+  TTL cache:
+  - arguments keyed by value, DataFrames included;
+  - `_`-prefixed parameters left out of the key;
+  - results pickled, so a caller mutating a returned frame cannot corrupt the
+    cache;
+  - exceptions never cached.
+
+  `clear_all()` empties every cache. `FPL_MEMO_DISABLED=1` makes it a
+  pass-through; `tests/conftest.py` sets that, matching its pass-through
+  `st.cache_data`.
+- **Render through `from scripts.common.lazy_streamlit import st`**, never a
+  module-level `import streamlit`. The proxy imports Streamlit on first
+  attribute access. `patch("<module>.st...")` still works on it, and so do
+  the suite's `mock_streamlit` patches.
+- **Transitive imports count.** `styled_tables` importing Streamlit took
+  `utils` and `player_pool` down with it, so `test_streamlit_free.py` imports
+  every `scripts.common` module in a fresh interpreter with Streamlit made
+  unimportable. A per-file grep cannot see that chain.
+
+Pages (`scripts/draft`, `scripts/classic`, `scripts/fpl`) still use
+`st.cache_data` directly. Each moves to a service, and onto `@memo`, in its
+Phase 2 wave.
 
 ## Data Plausibility Testing
 
@@ -6783,7 +6812,7 @@ Note: The `dev` branch exists but is optional for integration testing when worki
 
 | Task | Status | Notes |
 |------|--------|-------|
-| React + FastAPI migration | Phase 0 done | Moving the UI off Streamlit to the Personal Finance stack (Vite, React, TypeScript, Tailwind, plus TanStack Query and Table) over a FastAPI layer that reuses `scripts/` in place. Streamlit stays runnable as the legacy app until every page is ported. Both call the same Python, so they cannot disagree about a number. Phases: 0 hygiene + golden harness (done: stray `* 2.py` copies removed, see "Golden numbers"); 1 Streamlit-free `scripts/common/` (a `memo` caching seam replacing ~89 `st.cache_data`, absolute persistence paths); 2 per-page services on the `waiver_core` pattern; 3 `api/`; 4 `web/` shell; 5 page waves (Homes first, then Projections Hub, Draft tools, Classic tools, the rest, Wrapped last); 6 cutover. Local-only, single user, no auth. Keep `requirements.txt` for now (the user may move to `uv` later). |
+| React + FastAPI migration | Phases 0-1 done | Moving the UI off Streamlit to the Personal Finance stack (Vite, React, TypeScript, Tailwind, plus TanStack Query and Table) over a FastAPI layer that reuses `scripts/` in place. Streamlit stays runnable as the legacy app until every page is ported. Both call the same Python, so they cannot disagree about a number. Phases: 0 hygiene + golden harness (done: stray `* 2.py` copies removed, see "Golden numbers"); 1 Streamlit-free `scripts/common/` (done: `@memo` replaced all 60 decorators, the `lazy_streamlit` proxy, `.fpl_pending_transfers.json` repo-rooted; see "Caching"); 2 per-page services on the `waiver_core` pattern; 3 `api/`; 4 `web/` shell; 5 page waves (Homes first, then Projections Hub, Draft tools, Classic tools, the rest, Wrapped last); 6 cutover. Local-only, single user, no auth. Keep `requirements.txt` for now (the user may move to `uv` later). |
 | Projection accuracy harness | Phases 1-3 done, 4a done, 4b points weights done | Phase 1 (engine + app-wide migration + Projections Hub "Blended" tab) done — see "Projection Engine". Phase 2 (per-gameweek snapshots of projections and actuals, collected by a scheduled workflow and committed) done — see "Projection snapshots". Phase 3 (per-source MAE/RMSE/bias/rank-correlation, scored twice and on a common subset, surfaced as the Hub's Accuracy tab) done — see "Projection accuracy". **Phase 4a** done: the start model is now scored (Brier/AUC/bias, calibration and cohort tables, a "Will he start?" section on the Accuracy tab) and `ROTOWIRE_START_FLOORS` / `ROTOWIRE_OMITTED_START` are fitted from it by replaying the engine over the archive — three of eight cells moved, blend Brier 0.0678 → 0.0650. See "Scoring the start model". **Phase 4b**: `PROJECTION_SOURCE_WEIGHTS` is now **fitted** — GW8 brought the archive to the 5 pre-deadline gameweeks the harness requires, and the split moved from the never-measured 60/40 to **20/80** Rotowire/FFP (MAE 2.5427 → 2.5062). The fitter gained the two guards it lacked, a tie band and a grid-edge flag, so it recommends the smallest change that reaches the band rather than an argmin it cannot distinguish; `ROTOWIRE_OMISSION_SHARE` was split off first so a points retune cannot silently retune the start model. See "Phase 4b — the 60/40 split was never measured". Still open: an odds-derived source. `fpl_ep` moved to 5% at GW12 on nine gameweeks of evidence (20/75/5), and Rotowire's share is held because MAE and rank correlation now disagree about it. **The start constants are additionally blocked by `START_MODEL_REVISION` 4**: "expects him to start" now comes from *two* projected-lineups pages, which must agree to promote or bench (revision 5, see "Two XIs disagreeing is not a promotion"), and the omitted prior is floored on a player's own start rate — neither replayable from a snapshot written before revision 4, which is the first to record each publication's XI as `Start_XI__<source>`. Refitting waits on those. **Revision 4 also made the snapshot itself incomplete, and that half is now fixed**: the per-player floor meant the constants could no longer be read back out of `Start_Pct__rotowire`, so the fitter refused every file this engine writes, and even once they were recovered GW9 replayed 0.610 away because FPL's availability ceiling was never archived. Snapshots now state their constants and carry `starts`, `status` and `chance_of_playing`; a capture written by the updated collector replays to 0.0004. GW9 remains unusable — its availability is unrecoverable — so the fit comes online with the first capture after that change, which the hourly workflow writes. See "Scoring the start model". Both changes therefore shipped on an archive calibration plus a live before/after rather than a fit; `config.OMITTED_START_HISTORY_WEIGHT` (0.25) is the one constant that came out of a grid search, over 1,114 archived rows. See "A second projected XI" and "The omitted prior was fitted on players who never start". |
 | Multi-GW Transfer Planner | Completed | FFP Next3GWs blended into ROS scoring (40% weight) and displayed on waiver/transfer suggestion cards. The sanity-check gate is shared with Classic — see "Suggestion sanity veto". Classic now has a real multi-transfer planner: an ILP over the whole squad in expected points, solved for every K, with the −4 priced inside the objective — see "Multi-Transfer Planner". The horizon's basis is now the engine's throughout: `Proj_Next3` is converted once, `compute_player_scores()` percentiles it (on both sides of the percentile) instead of the raw mixed `MultiGW_Proj`, and the page-side workaround is gone — see "The ROS score reads `Proj_Next3`". The per-gameweek detail FFP publishes is no longer discarded: `to_long_schema()` exposes all six gameweeks and the Projections Hub's **Horizon** tab renders them (see "Horizon"). **The harness now has an opinion on the window length, and it is "leave it at three"**: scored against actuals, every window longer than 3GW orders *worse*, a forecast loses a third of its ordering by the third week out, and `Next3GWs`/`Next6GWs` correlate 0.99 so the choice cannot move a board — see "How far ahead is worth projecting". Giving the *wider* horizon a weight is therefore off the table rather than pending. What is still open is the term's 40% share itself, which on two anchors is indistinguishable from the 1GW projection sitting beside it; that is Phase 4b. |
 | Set Piece Takers Dashboard | Completed | New tab on Player Statistics page. Surface FPL bootstrap set piece data (penalties_order, direct_freekicks_order, corners_and_indirect_freekicks_order) grouped by team with penalty stats context. |

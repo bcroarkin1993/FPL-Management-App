@@ -299,3 +299,12 @@ class TestBudget:
     def test_no_team(self, env):
         total, label = classic_squad.get_squad_budget(0, BOOTSTRAP, 3)
         assert total == 100.0 and "no team configured" in label
+
+
+def test_the_pending_file_does_not_depend_on_the_working_directory():
+    # An API server or a script started outside the repo root must read the
+    # same pending-transfer log the Streamlit app writes.
+    from pathlib import Path
+    root = Path(classic_squad.__file__).resolve().parents[2]
+    assert classic_squad.PENDING_FILE.is_absolute()
+    assert classic_squad.PENDING_FILE == root / ".fpl_pending_transfers.json"

@@ -13,8 +13,8 @@ Not Streamlit-free: ``blended_pool`` owns the cache. Pure consumers (such as
 import logging
 
 import pandas as pd
-import streamlit as st
 
+from scripts.common.memo import memo
 from scripts.common.analytics import (
     blend_multi_gw_projections,
     blend_projections_onto,
@@ -87,7 +87,7 @@ def build_pool(bootstrap) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@memo(ttl=300, show_spinner=False)
 def blended_pool(current_gw: int, rotowire_url: str):
     """The blended projection for ``current_gw``, built once per page load.
 

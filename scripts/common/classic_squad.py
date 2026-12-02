@@ -67,7 +67,11 @@ __all__ = [
     "PENDING_FILE",
 ]
 
-PENDING_FILE = Path(".fpl_pending_transfers.json")
+# Repo-rooted, like `.fpl_auth.json` and `.fpl_lineup_confirmations.json`. It
+# was relative, which resolved against whatever directory the process started
+# in: harmless for `streamlit run` from the root, wrong for an API server or a
+# script started anywhere else, which would read and write a different file.
+PENDING_FILE = Path(__file__).resolve().parents[2] / ".fpl_pending_transfers.json"
 
 SOURCE_MY_TEAM = "my_team"
 SOURCE_LOCAL_PENDING = "local_pending"

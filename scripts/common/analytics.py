@@ -12,8 +12,8 @@ from typing import Optional, Callable, Dict, Sequence
 
 import numpy as np
 import pandas as pd
-import streamlit as st
 
+from scripts.common.memo import memo
 import config
 from scripts.common.error_helpers import get_logger
 from scripts.common.data_validation import check_merge_match_rate, format_issues
@@ -865,7 +865,7 @@ def compute_healthy_form(
         return None
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@memo(ttl=3600, show_spinner=False)
 def _fetch_element_history(player_id: int) -> Optional[pd.DataFrame]:
     """Standalone cached element-summary fetcher for Classic mode."""
     try:

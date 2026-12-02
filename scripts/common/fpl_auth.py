@@ -37,8 +37,8 @@ from urllib.parse import urlparse
 from typing import Any, Dict, Optional, Tuple
 
 import requests
-import streamlit as st
 
+from scripts.common.memo import memo
 _logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -186,7 +186,7 @@ def _fetch_my_team_uncached(team_id: int,
         return None, STATUS_EXPIRED
 
 
-@st.cache_data(show_spinner=False, ttl=60)
+@memo(show_spinner=False, ttl=60)
 def fetch_my_team(team_id: int) -> Tuple[Optional[dict], str]:
     """Fetch the live squad for the authenticated user's own team.
 

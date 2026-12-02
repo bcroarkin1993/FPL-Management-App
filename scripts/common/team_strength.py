@@ -28,8 +28,8 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 import pandas as pd
-import streamlit as st
 
+from scripts.common.memo import memo
 from scripts.common.analytics import (
     blend_fixture_projections,
     merge_season_projections,
@@ -376,7 +376,7 @@ def _build_reference_pool(current_gw: int) -> pd.DataFrame:
     return pool
 
 
-@st.cache_data(ttl=600)
+@memo(ttl=600)
 def build_league_strength(league_id, current_gw: int) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Compute power rankings for a Draft league.
 

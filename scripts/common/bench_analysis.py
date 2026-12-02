@@ -10,8 +10,9 @@ Also provides league-wide bench analysis functions for League Analysis pages.
 
 import pandas as pd
 import plotly.graph_objects as go
-import streamlit as st
+from scripts.common.lazy_streamlit import st  # render helpers only; see lazy_streamlit
 
+from scripts.common.memo import memo
 from scripts.common import charts
 from scripts.common.error_helpers import get_logger
 from scripts.common.fpl_classic_api import (
@@ -146,7 +147,7 @@ def _find_optimal_keeping_captain(all_players, captain):
 # CLASSIC BENCH DATA
 # =============================================================================
 
-@st.cache_data(ttl=600, show_spinner=False)
+@memo(ttl=600, show_spinner=False)
 def compute_classic_bench_data(team_id, max_gw):
     """
     Compute per-GW bench analysis for a Classic FPL team.
@@ -264,7 +265,7 @@ def compute_classic_bench_data(team_id, max_gw):
 # DRAFT BENCH DATA
 # =============================================================================
 
-@st.cache_data(ttl=600, show_spinner=False)
+@memo(ttl=600, show_spinner=False)
 def compute_draft_bench_data(entry_id, max_gw):
     """
     Compute per-GW bench analysis for a Draft FPL team.
@@ -544,7 +545,7 @@ def _normalize_league_bench_results(results):
     return results
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@memo(ttl=600, show_spinner=False)
 def compute_draft_league_bench_data(league_id, max_gw):
     """
     Compute league-wide bench analysis for all teams in a Draft league.
@@ -574,7 +575,7 @@ def compute_draft_league_bench_data(league_id, max_gw):
     return results
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@memo(ttl=600, show_spinner=False)
 def compute_classic_league_bench_data(team_ids, team_names_json, max_gw):
     """
     Compute league-wide bench analysis for Classic FPL teams.

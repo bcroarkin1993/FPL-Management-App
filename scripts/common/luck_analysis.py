@@ -9,7 +9,7 @@ Provides:
 """
 
 import pandas as pd
-import streamlit as st
+from scripts.common.lazy_streamlit import st  # render helpers only; see lazy_streamlit
 from typing import Optional
 from scripts.common.styled_tables import render_styled_table
 

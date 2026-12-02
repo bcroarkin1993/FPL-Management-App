@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 import pandas as pd
-import streamlit as st
+from scripts.common.lazy_streamlit import st  # render module; see lazy_streamlit
 from typing import Callable, Dict, List, Optional, Sequence
 
 from scripts.common.error_helpers import get_logger

@@ -27,7 +27,7 @@ import logging
 from typing import Any, Dict, Optional, Sequence
 
 import pandas as pd
-import streamlit as st
+from scripts.common.lazy_streamlit import st  # render module; see lazy_streamlit
 
 from scripts.common import season_sim
 from scripts.common.data_validation import check_season_odds

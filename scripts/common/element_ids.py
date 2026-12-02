@@ -29,8 +29,8 @@ affected.
 from typing import Dict, Iterable, NamedTuple, Optional
 
 import pandas as pd
-import streamlit as st
 
+from scripts.common.memo import memo
 from scripts.common.error_helpers import get_logger
 
 _logger = get_logger(__name__)
@@ -109,7 +109,7 @@ def _fetch_bootstraps():
     return draft, classic
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@memo(ttl=3600, show_spinner=False)
 def code_maps() -> CodeMaps:
     """The bridge, fetched once and shared.
 
@@ -145,7 +145,7 @@ def draft_to_classic_ids() -> Dict[int, int]:
     return out
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@memo(ttl=3600, show_spinner=False)
 def classic_id_names() -> Dict[int, tuple]:
     """``{classic element id: (full name, web name, display name)}``.
 

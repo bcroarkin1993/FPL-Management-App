@@ -7,7 +7,7 @@ All functions that interact with the Classic FPL API endpoints
 
 import pandas as pd
 import requests
-import streamlit as st
+from scripts.common.memo import memo
 from typing import Dict, List, Any, Optional
 
 import config
@@ -22,7 +22,7 @@ _logger = get_logger("fpl_app.fpl_classic_api")
 # BOOTSTRAP & STANDINGS
 # =============================================================================
 
-@st.cache_data(show_spinner=False, ttl=300)
+@memo(show_spinner=False, ttl=300)
 def get_classic_bootstrap_static() -> Optional[Dict[str, Any]]:
     """
     Fetch Classic FPL bootstrap data (players, teams, events).
@@ -46,7 +46,7 @@ def get_classic_bootstrap_static() -> Optional[Dict[str, Any]]:
         return None
 
 
-@st.cache_data(show_spinner=False, ttl=300)
+@memo(show_spinner=False, ttl=300)
 def get_classic_league_standings(league_id: int, page: int = 1) -> Optional[Dict[str, Any]]:
     """
     Fetch Classic FPL league standings with pagination.
@@ -90,7 +90,7 @@ def get_classic_league_standings(league_id: int, page: int = 1) -> Optional[Dict
         return None
 
 
-@st.cache_data(show_spinner=False, ttl=300)
+@memo(show_spinner=False, ttl=300)
 def get_h2h_league_standings(league_id: int, page: int = 1) -> Optional[Dict[str, Any]]:
     """
     Fetch Head-to-Head (H2H) FPL league standings with pagination.
@@ -128,7 +128,7 @@ def get_h2h_league_standings(league_id: int, page: int = 1) -> Optional[Dict[str
         return None
 
 
-@st.cache_data(show_spinner=False, ttl=300)
+@memo(show_spinner=False, ttl=300)
 def get_classic_or_h2h_league_standings(league_id: int, page: int = 1) -> Optional[Dict[str, Any]]:
     """
     Fetch league standings, trying Classic scoring first then H2H — FPL uses
@@ -177,7 +177,7 @@ def is_classic_league_reachable(league_id) -> bool:
 # H2H MATCHES
 # =============================================================================
 
-@st.cache_data(ttl=300)
+@memo(ttl=300)
 def get_h2h_league_matches(league_id: int, event: int = None, page: int = 1) -> Optional[Dict[str, Any]]:
     """
     Fetch Head-to-Head (H2H) league matches/fixtures.
@@ -210,7 +210,7 @@ def get_h2h_league_matches(league_id: int, event: int = None, page: int = 1) -> 
         return None
 
 
-@st.cache_data(ttl=600)
+@memo(ttl=600)
 def get_all_h2h_league_matches(league_id: int) -> List[Dict[str, Any]]:
     """
     Fetch all matches from an H2H league (all gameweeks, all pages).
@@ -341,7 +341,7 @@ def get_league_standings(league_id: int, page: int = 1) -> Optional[Dict[str, An
 # TEAM HISTORY & PICKS
 # =============================================================================
 
-@st.cache_data(show_spinner=False, ttl=300)
+@memo(show_spinner=False, ttl=300)
 def get_classic_team_history(team_id: int) -> Optional[Dict[str, Any]]:
     """
     Fetch a Classic FPL team's full season history.
@@ -370,7 +370,7 @@ def get_classic_team_history(team_id: int) -> Optional[Dict[str, Any]]:
         return None
 
 
-@st.cache_data(show_spinner=False, ttl=60)
+@memo(show_spinner=False, ttl=60)
 def get_classic_team_picks(team_id: int, gw: int) -> Optional[Dict[str, Any]]:
     """
     Fetch a Classic FPL team's picks for a specific gameweek.
@@ -415,7 +415,7 @@ def get_classic_team_picks(team_id: int, gw: int) -> Optional[Dict[str, Any]]:
     return cached_api_call(f"classic_picks:{team_id}:{gw}", _fetch, ttl=cache_ttl)
 
 
-@st.cache_data(show_spinner=False, ttl=60)
+@memo(show_spinner=False, ttl=60)
 def get_classic_transfers(team_id: int) -> Optional[List[Dict[str, Any]]]:
     """
     Fetch all transfers made by a Classic FPL team.
@@ -444,7 +444,7 @@ def get_classic_transfers(team_id: int) -> Optional[List[Dict[str, Any]]]:
         return None
 
 
-@st.cache_data(ttl=600)
+@memo(ttl=600)
 def get_entry_details(team_id: int) -> Optional[Dict[str, Any]]:
     """
     Fetches entry details for a Classic FPL team.
@@ -468,7 +468,7 @@ def get_entry_details(team_id: int) -> Optional[Dict[str, Any]]:
 # CLASSIC LIVE POINTS & POSITION DATA
 # =============================================================================
 
-@st.cache_data(ttl=3600)
+@memo(ttl=3600)
 def _get_classic_gw_live_points(gw: int) -> dict:
     """Returns {element_id: gw_points} from the Classic live endpoint for a single GW."""
     # Permanent SQLite cache for finished GWs; short TTL for current
@@ -519,7 +519,7 @@ def _get_classic_gw_live_minutes(gw: int) -> dict:
     return {int(k): v for k, v in result.items()}
 
 
-@st.cache_data(ttl=3600)
+@memo(ttl=3600)
 def _get_classic_team_picks_for_gw(team_id: int, gw: int) -> list:
     """Returns list of element IDs for a Classic team's picks in a single GW."""
     picks_data = get_classic_team_picks(team_id, gw)
@@ -528,7 +528,7 @@ def _get_classic_team_picks_for_gw(team_id: int, gw: int) -> list:
     return [p["element"] for p in picks_data.get("picks", [])]
 
 
-@st.cache_data(ttl=600)
+@memo(ttl=600)
 def get_classic_team_position_data(team_id: int, max_gw: int) -> dict:
     """
     GW-by-GW position point accumulation for a single Classic FPL team.
@@ -578,7 +578,7 @@ def get_classic_team_position_data(team_id: int, max_gw: int) -> dict:
 # GAMEWEEK FIXTURE STATUS
 # =============================================================================
 
-@st.cache_data(ttl=60)
+@memo(ttl=60)
 def get_gw_team_fixture_status(gw: int) -> Dict[int, Dict[str, bool]]:
     """Return {team_id: {'started': bool, 'finished': bool}} for a gameweek.
 

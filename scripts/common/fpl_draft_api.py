@@ -7,7 +7,7 @@ All functions that interact with the FPL Draft API endpoints
 
 import pandas as pd
 import requests
-import streamlit as st
+from scripts.common.memo import memo
 from typing import Dict, List, Any, Optional
 
 import config
@@ -109,7 +109,7 @@ def get_draft_picks(league_id):
     return get_starting_team_composition(league_id)
 
 
-@st.cache_data(ttl=3600)
+@memo(ttl=3600)
 def get_fpl_player_mapping():
     """
     Fetches FPL player data from the FPL Draft API and returns it as a dictionary to link player ids to player names.
@@ -285,7 +285,7 @@ def get_historical_team_scores(league_id: int) -> pd.DataFrame:
     return df
 
 
-@st.cache_data(ttl=600)
+@memo(ttl=600)
 def get_league_entries(league_id):
     """
     Fetches the league entries and creates a mapping of entry IDs to team names.
@@ -306,7 +306,7 @@ def get_league_entries(league_id):
     return {entry['entry_id']: entry['entry_name'] for entry in response['league_entries']}
 
 
-@st.cache_data(ttl=300)
+@memo(ttl=300)
 def get_league_player_ownership(league_id):
     """
     Fetch the current gameweek ownership for a Draft league and group by team (ID) and position.
@@ -387,7 +387,7 @@ def get_league_player_ownership(league_id):
     return league_ownership
 
 
-@st.cache_data(ttl=300)
+@memo(ttl=300)
 def get_league_rosters_with_ids(league_id):
     """
     Fetch current Draft league rosters keyed by team, keeping raw FPL element IDs.
@@ -451,7 +451,7 @@ def get_league_rosters_with_ids(league_id):
 # LIVE POINTS & PICKS
 # =============================================================================
 
-@st.cache_data(ttl=3600)
+@memo(ttl=3600)
 def _get_draft_gw_live_points(gw: int) -> dict:
     """Returns {element_id (int): gw_points} from the Draft live endpoint for a single GW.
 
@@ -484,7 +484,7 @@ def _get_draft_gw_live_points(gw: int) -> dict:
     return {int(k): v for k, v in result.items()}
 
 
-@st.cache_data(ttl=60)  # Short TTL for live data
+@memo(ttl=60)  # Short TTL for live data
 def get_live_gameweek_stats(gw: int) -> dict:
     """
     Returns live stats for all players in a gameweek.
@@ -532,7 +532,7 @@ def get_live_gameweek_stats(gw: int) -> dict:
         return {}
 
 
-@st.cache_data(ttl=300)
+@memo(ttl=300)
 def is_gameweek_live(gw: int) -> bool:
     """
     Check if any fixtures in the gameweek have started (players have minutes).
@@ -547,7 +547,7 @@ def is_gameweek_live(gw: int) -> bool:
     return any(stats.get('has_played', False) for stats in live_stats.values())
 
 
-@st.cache_data(ttl=3600)
+@memo(ttl=3600)
 def _get_draft_entry_picks_for_gw(entry_id: int, gw: int) -> list:
     """Returns list of element IDs for a Draft entry's picks in a single GW."""
     # Permanent SQLite cache for finished GWs; short TTL for current
@@ -568,7 +568,7 @@ def _get_draft_entry_picks_for_gw(entry_id: int, gw: int) -> list:
     return result if result is not None else []
 
 
-@st.cache_data(ttl=3600)
+@memo(ttl=3600)
 def _get_draft_entry_full_picks_for_gw(entry_id: int, gw: int) -> list:
     """Returns full picks list (with 'element', 'position' keys) for a Draft entry in a single GW.
 
@@ -597,7 +597,7 @@ def _get_draft_entry_full_picks_for_gw(entry_id: int, gw: int) -> list:
 # POSITION DATA & POINTS
 # =============================================================================
 
-@st.cache_data(ttl=600)
+@memo(ttl=600)
 def _fetch_draft_position_data(league_id: int) -> dict:
     """
     GW-by-GW position point accumulation for all teams in a Draft league.
@@ -723,7 +723,7 @@ def get_league_teams(league_id):
 # TEAM COMPOSITION & LINEUP
 # =============================================================================
 
-@st.cache_data(ttl=3600)
+@memo(ttl=3600)
 def get_starting_team_composition(league_id):
     """
     Fetches the draft picks for each team in the league and returns a dictionary with team_id as the primary key
@@ -794,7 +794,7 @@ _ACTUAL_LINEUP_COLUMNS = ['Player', 'Team', 'Position', 'Is_Starter',
                           'Player_ID', 'Player_Code', 'squad_position']
 
 
-@st.cache_data(ttl=60)
+@memo(ttl=60)
 def get_team_actual_lineup(team_id: int, gameweek: int) -> pd.DataFrame:
     """
     Get the actual starting 11 picks for a team in a specific gameweek.
@@ -872,7 +872,7 @@ def get_team_actual_lineup(team_id: int, gameweek: int) -> pd.DataFrame:
     return out
 
 
-@st.cache_data(ttl=600)
+@memo(ttl=600)
 def get_team_composition_for_gameweek(league_id, team_id, gameweek):
     """
     Determines the composition of a given FPL team for a specified gameweek.
@@ -1211,7 +1211,7 @@ def requires_trade_approval(trades_code):
     return None
 
 
-@st.cache_data(ttl=300)
+@memo(ttl=300)
 def get_league_element_states(league_id):
     """Fetch every player's transaction state for a Draft league.
 
@@ -1253,7 +1253,7 @@ def get_league_element_states(league_id):
     return states
 
 
-@st.cache_data(ttl=300)
+@memo(ttl=300)
 def get_league_waiver_order(league_id):
     """The league's waiver queue for the next round, best pick first.
 
@@ -1273,7 +1273,7 @@ def get_league_waiver_order(league_id):
     return parse_waiver_order(payload)
 
 
-@st.cache_data(ttl=3600)
+@memo(ttl=3600)
 def get_draft_game_settings():
     """The Draft game's own rulebook, from `bootstrap-static.settings`.
 
@@ -1295,7 +1295,7 @@ def get_draft_game_settings():
     return settings if isinstance(settings, dict) else {}
 
 
-@st.cache_data(ttl=300)
+@memo(ttl=300)
 def get_draft_transaction_window(league_id):
     """Describe where the league currently sits in the waiver / free-agency cycle.
 
@@ -1417,7 +1417,7 @@ def get_waiver_transactions_up_to_gameweek(league_id, gameweek):
     return [tx for tx in tx_with_event if tx['event'] <= gameweek]
 
 
-@st.cache_data(ttl=300)
+@memo(ttl=300)
 def pull_fpl_player_stats():
     """
     Fetches FPL player statistics from the Classic FPL API.
@@ -1524,7 +1524,7 @@ def pull_fpl_player_stats():
 # HEAD-TO-HEAD RECORD FUNCTIONS (DRAFT)
 # =============================================================================
 
-@st.cache_data(ttl=600)
+@memo(ttl=600)
 def get_draft_league_details(league_id: int) -> Optional[Dict[str, Any]]:
     """
     Fetch full draft league details including matches, entries, and standings.
@@ -1631,7 +1631,7 @@ def get_draft_h2h_record(league_id: int, team1_id: int, team2_id: int) -> Dict[s
     return result
 
 
-@st.cache_data(ttl=600)
+@memo(ttl=600)
 def get_draft_all_h2h_records(league_id: int, team_id: int) -> List[Dict[str, Any]]:
     """
     Calculate head-to-head records for a team against all opponents in a Draft league.

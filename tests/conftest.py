@@ -36,6 +36,12 @@ def _passthrough_decorator(*args, **kwargs):
 st.cache_data = _passthrough_decorator
 st.cache_resource = _passthrough_decorator
 
+# `@memo` (scripts/common/memo.py) is the shared layer's cache now, and it keeps
+# its own cache outside a Streamlit run -- which every test is. The suite is
+# written against nothing being cached, so it is a pass-through here too.
+# `tests/common/test_memo.py` re-enables it for itself.
+os.environ["FPL_MEMO_DISABLED"] = "1"
+
 # =====================================================================
 # 2. Set environment variables so config.py doesn't hit the network
 # =====================================================================
