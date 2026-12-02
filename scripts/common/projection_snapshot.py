@@ -54,9 +54,12 @@ _logger = logging.getLogger("fpl_app.projections")
 BOOTSTRAP_URL = "https://fantasy.premierleague.com/api/bootstrap-static/"
 LIVE_URL = "https://fantasy.premierleague.com/api/event/{gw}/live/"
 
-#: How long before a deadline to start capturing. Wide enough that a run is
-#: never missed, narrow enough that the stored frame reflects settled team news.
-PRE_DEADLINE_WINDOW_HOURS = 8.0
+#: How long before a deadline to start capturing. Was 8h, and GW13 was missed
+#: outright: GitHub ran this job ~5x a day, and its runs fell 20.5h and 11.7h
+#: before the deadline, both outside the window. 24h would have caught it.
+#: Later runs inside the window overwrite earlier ones, so a wide window costs
+#: freshness only when no run lands close to the deadline.
+PRE_DEADLINE_WINDOW_HOURS = 24.0
 
 _POS = {1: "G", 2: "D", 3: "M", 4: "F"}
 
