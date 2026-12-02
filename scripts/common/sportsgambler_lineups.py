@@ -324,7 +324,10 @@ def fetch_lineup_xi(url=None, gameweek=None) -> LineupXI:
             # resolver, which reports unmatched names.
             if not xi.player_ids and scrape.note:
                 xi = xi._replace(note=scrape.note)
-            return xi._replace(source_fixtures=scrape.source_fixtures)
+            # The fixture filter fails *closed*, so whatever survived it was
+            # matched against the real fixture list for this gameweek.
+            return xi._replace(source_fixtures=scrape.source_fixtures,
+                               fixtures_verified=bool(xi.player_ids))
         except Exception as e:              # pragma: no cover - never break a blend
             _logger.warning("Sportsgambler lineups: could not resolve XIs: %s", e)
             return LineupXI(set(), set(), gameweek, str(e))

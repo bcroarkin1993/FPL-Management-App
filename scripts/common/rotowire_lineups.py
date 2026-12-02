@@ -186,8 +186,9 @@ def fetch_lineup_xi(url=None, gameweek=None) -> "LineupXI":
 
     def _build():
         try:
-            players = scrape_lineups(url, gameweek).players
-            return lineup_starters(players, _bootstrap_pool(), gameweek)
+            scrape = scrape_lineups(url, gameweek)
+            xi = lineup_starters(scrape.players, _bootstrap_pool(), gameweek)
+            return xi._replace(fixtures_verified=scrape.fixtures_verified)
         except Exception as e:              # pragma: no cover - never break a blend
             _logger.warning("Rotowire lineups: could not resolve XIs: %s", e)
             return LineupXI(set(), set(), gameweek, str(e))
@@ -285,6 +286,10 @@ class LineupScrape(NamedTuple):
     matchups: list
     note: str = ""
     source_fixtures: int = 0
+    #: True only when every matchup kept was checked against a readable fixture
+    #: list for the gameweek. The filter fails *open* (an unreadable list or an
+    #: unmapped label keeps the matchup), and this says whether it had to.
+    fixtures_verified: bool = False
 
 
 def scrape_lineups(url, gameweek=None) -> LineupScrape:
@@ -335,6 +340,7 @@ def scrape_lineups(url, gameweek=None) -> LineupScrape:
     matchups = []
     matchup_index = 0
     skipped_other_gw = 0
+    unverified_keeps = 0
     for section in lineup_sections:
         try:
             home_team = section.find_previous('div', class_='lineup__mteam is-home').text.strip()
@@ -343,6 +349,10 @@ def scrape_lineups(url, gameweek=None) -> LineupScrape:
             if not _matchup_is_in_gameweek(home_team, away_team, fixture_pairs):
                 skipped_other_gw += 1
                 continue
+            if not (fixture_pairs
+                    and TEAM_FULL_TO_SHORT.get(home_team.strip())
+                    and TEAM_FULL_TO_SHORT.get(away_team.strip())):
+                unverified_keeps += 1
 
             # Extract players while excluding those listed in the Injuries section
             home_players = extract_players(section, 'home', home_team, matchup_index)
@@ -362,7 +372,8 @@ def scrape_lineups(url, gameweek=None) -> LineupScrape:
         _logger.warning("Rotowire: found %d lineup sections but parsed no matchups",
                         len(lineup_sections))
 
-    return LineupScrape(pd.DataFrame(all_players, columns=LINEUP_COLUMNS), matchups)
+    return LineupScrape(pd.DataFrame(all_players, columns=LINEUP_COLUMNS), matchups,
+                        fixtures_verified=bool(matchups) and not unverified_keeps)
 
 
 def scrape_rotowire_lineups(url, gameweek=None):
@@ -479,6 +490,11 @@ class LineupXI(NamedTuple):
     #: not published this gameweek yet -- a timing gap, not a defect. See
     #: `LineupScrape`.
     source_fixtures: int = 0
+    #: Every fixture this XI came from was checked against the real fixture
+    #: list for ``gameweek``. Two verified XIs for the same gameweek *cannot*
+    #: be describing different weeks, which is what lets
+    #: ``check_lineup_consensus`` tell drift from honest disagreement.
+    fixtures_verified: bool = False
 
     @property
     def ok(self) -> bool:

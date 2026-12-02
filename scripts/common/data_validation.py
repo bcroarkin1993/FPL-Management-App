@@ -3464,8 +3464,11 @@ def check_lineup_consensus(xis: Optional[dict],
     gap in their coverage, not their disagreement, and two sources rarely cover
     the same number of fixtures mid-week.
 
-    Two XIs for one fixture legitimately differ on two or three of eleven; they
-    do not differ on nine.
+    Two XIs for one fixture usually differ on two or three of eleven (77-83%
+    agreement over GW9-GW12). They can differ by more early in a week, before
+    team news -- 58% two days before the GW13 midweek deadline -- so where both
+    XIs were filtered to the same gameweek's real fixtures (``fixtures_verified``)
+    a wrong week is ruled out and low agreement is only a warning.
 
     A single source is **not** a finding: it is the state this app shipped in for
     a year and the state every source but one failing degrades to.
@@ -3511,7 +3514,29 @@ def check_lineup_consensus(xis: Optional[dict],
             if not union:
                 continue
             overlap = len(l_ids & r_ids) / float(len(union))
-            if overlap < MIN_LINEUP_AGREEMENT:
+            # Both kept only fixtures matched against the same gameweek's real
+            # fixture list, so neither can be describing another week: low
+            # agreement is then honest disagreement about selection -- 58% two
+            # days before GW13's midweek deadline, back to the usual ~80% once
+            # team news landed -- and an error there blocked every push.
+            verified = (getattr(left, "fixtures_verified", False)
+                        and getattr(right, "fixtures_verified", False)
+                        and getattr(left, "gameweek", None) is not None
+                        and getattr(left, "gameweek", None)
+                        == getattr(right, "gameweek", None))
+            if overlap < MIN_LINEUP_AGREEMENT and verified:
+                issues.append(Issue(
+                    check, "warning",
+                    "%s and %s agree on only %.0f%% of their starters across the "
+                    "%d club(s) both completed, both on GW%s's fixtures"
+                    % (left_name, right_name, overlap * 100, len(shared),
+                       left.gameweek),
+                    "Not a gameweek drift -- both sources were filtered to the "
+                    "same week's real fixtures. Early in a week, before team "
+                    "news, the two can legitimately guess differently; the "
+                    "engine treats each disagreement as a split and defers to "
+                    "the start model."))
+            elif overlap < MIN_LINEUP_AGREEMENT:
                 issues.append(Issue(
                     check, "error",
                     "%s and %s agree on only %.0f%% of their starters across the "

@@ -1391,6 +1391,35 @@ class TestCheckLineupConsensus:
         assert check_lineup_consensus(
             {"a": self._xi(range(1, 12)), "b": bare}) == []
 
+    def test_verified_disagreement_is_a_warning_not_an_error(self):
+        """Both XIs filtered to the same gameweek's real fixtures cannot be on
+        different weeks, so low agreement is honest disagreement about
+        selection -- measured 58% two days before the GW13 midweek deadline,
+        back to ~80% once team news landed. As an error it blocked every push."""
+        from scripts.common.data_validation import check_lineup_consensus
+        a = self._xi(range(1, 12))._replace(fixtures_verified=True)
+        b = self._xi(range(50, 61))._replace(fixtures_verified=True)
+        issues = check_lineup_consensus({"a": a, "b": b})
+        assert issues and all(i.severity == "warning" for i in issues)
+        assert "GW9" in issues[0].message
+
+    def test_one_unverified_source_keeps_the_error(self):
+        """Rotowire's filter fails open on an unreadable fixture list, so an
+        unverified XI may hold another week's matchups -- the drift this
+        check exists for."""
+        from scripts.common.data_validation import check_lineup_consensus
+        a = self._xi(range(1, 12))._replace(fixtures_verified=True)
+        b = self._xi(range(50, 61))
+        issues = check_lineup_consensus({"a": a, "b": b})
+        assert issues and issues[0].severity == "error"
+
+    def test_verified_on_different_gameweeks_is_still_an_error(self):
+        from scripts.common.data_validation import check_lineup_consensus
+        a = self._xi(range(1, 12), gw=9)._replace(fixtures_verified=True)
+        b = self._xi(range(50, 61), gw=10)._replace(fixtures_verified=True)
+        issues = check_lineup_consensus({"a": a, "b": b})
+        assert any(i.severity == "error" for i in issues)
+
     def test_different_gameweeks_error_outright(self):
         from scripts.common.data_validation import check_lineup_consensus
         issues = check_lineup_consensus({"a": self._xi(range(1, 12), gw=9),

@@ -114,6 +114,30 @@ class TestScrapeFiltersByGameweek:
         assert sorted(df["MatchupIndex"].unique()) == [0, 1, 2]
 
 
+class TestFixturesVerified:
+    """Whether every kept matchup was checked against a readable fixture list.
+    The filter fails open, and `check_lineup_consensus` needs to know whether it
+    had to: a verified XI cannot be describing another gameweek."""
+
+    def _scrape(self, pairs):
+        resp = MagicMock()
+        resp.content = _HTML.encode("utf-8")
+        def _extract(section, side, team, idx):
+            return [(team, "M", f"{team} player", idx)]
+        with patch.object(rl.requests, "get", return_value=resp), \
+             patch.object(rl, "_gameweek_fixture_pairs", return_value=pairs), \
+             patch.object(rl, "extract_players", side_effect=_extract):
+            return rl.scrape_lineups("https://example.com/lineups", gameweek=4)
+
+    def test_a_filtered_scrape_is_verified(self):
+        assert self._scrape(GW4_PAIRS).fixtures_verified is True
+
+    def test_an_unreadable_fixture_list_is_not(self):
+        """Every matchup is kept (fail open), so nothing was checked."""
+        scrape = self._scrape(set())
+        assert scrape.matchups and scrape.fixtures_verified is False
+
+
 class TestMatchupsShareTheIndexSpace:
     """The matchup list and the player frame must be one filtered pass.
 
