@@ -30,6 +30,12 @@ pytest tests/live/            # Live data plausibility only
 pytest -m "not live"          # Skip anything that hits the network
 FPL_SKIP_LIVE_TESTS=1 pytest  # Same, via env var
 pytest -x                     # Stop on first failure
+
+# Golden numbers -- the "a refactor moved no figure" gate (React migration)
+python scripts/golden_numbers.py --record   # fetch live once, pin the clock, write .golden/
+python scripts/golden_numbers.py --check    # replay offline, diff against the baseline
+python scripts/golden_numbers.py --freeze   # replay and overwrite the baseline (deliberate)
+# (`make golden-*` wraps these; `make` fails in some shells on an xcrun arch mismatch)
 ```
 
 ## Architecture
@@ -4572,6 +4578,64 @@ degraded upstream or an early-season frame — precisely when the page can least
 afford it. It took down Draft Power Rankings, and the live suite filed it as
 "Draft league strength **unreachable**".
 
+### Golden numbers — the gate for the React migration
+
+`scripts/golden/` (`replay.py`, `figures.py`) and `scripts/golden_numbers.py`.
+
+The app is moving from Streamlit to React + FastAPI (plan: Phase 0 hygiene and
+this harness, then a Streamlit-free core, per-page services, the API, and the
+web app page by page). No step of it may move a number, and the failure to
+guard against is a plausible wrong one, so every step runs `--check` against a
+baseline frozen from the unchanged code.
+
+**Live feeds are why this is not Personal Finance's harness.** PF freezes
+figures computed from files on disk; every input here moves hourly. So
+`--record` captures the inputs, and a replay recomputes from them:
+
+- **`Cassette`** patches `requests.adapters.HTTPAdapter.send`, below every
+  `requests.get`, `Session` and retry wrapper. The first response per request
+  wins, the recording run itself serves repeats from the cassette, and a
+  recorded *failure* replays as the same failure. A replay that asks for
+  anything new raises `CassetteMiss` (a `ConnectionError`, so the app degrades
+  the way it would) and the miss is reported, because the code now reads
+  something new.
+- **`pinned_clock`** returns the recording instant from `datetime.now()` /
+  `utcnow()` / `today()` and `date.today()`. It patches the names `scripts.*`
+  and `config` hold, plus the stdlib module for function-local imports. It
+  must not patch itself: it once did, which left the stdlib unpatched, and
+  the first check passed only because a 15-second drift was still inside the
+  rounding.
+- **Every app module is imported before the pin.** A lazy import under the
+  pin pulls third-party code against the stand-in classes. pydantic subclasses
+  `date` at import time, which the stand-in's metaclass refuses, and the trade
+  analyzer's lazy import then failed. The broken deadline was frozen into the
+  first baseline as though it were real.
+- **`sandbox`** points the SQLite cache, both archive directories (snapshotted
+  into the recording, since a workflow commits to them hourly and the FFP fetch
+  writes them), and the pending-transfer, auth and lineup-confirmation files at
+  scratch copies. The recording is of the unauthenticated answer.
+- **`PYTHONHASHSEED=0`** by re-exec, so set ordering cannot vary.
+
+`.golden/` is **gitignored**. It holds standings and manager names, which this
+public repo keeps out of git for the same reason `league_settings.json` is
+ignored. So the baseline is per machine; record on `main` before a step starts.
+
+**Figures are flat and keyed on ids**: entry ids and `Player_Code`, never
+names. Tables with no id (Draft standings, whose index `Rank` ties) are keyed
+by position. Ids are read from the column, not from `iterrows`, which upcasts
+an all-numeric row and turned entry 7 into `"7.0"`.
+`tests/common/test_golden_harness.py` pins all of the above offline.
+
+**Coverage grows by wave.** Phase 0 freezes the projection engine (677 players
+× `Proj`/`Proj_Start`/`Start_Pct`/`Proj_Next3`/`Proj_Src`) and both Home pages:
+standings, luck and all-play, streaks, records, Season Odds (captured from the
+render functions by swapping their `st` and `_render`, not re-implemented), and
+both My Week strips row by row with evidence. 4,532 figures, 1.5s to replay.
+Before porting a page, add its figures, re-freeze, then port. When a page's
+logic moves into a service, its figure function switches to calling that
+service, and an unchanged baseline is the proof the move was neutral. Verified
+to catch a change: overriding `FPL_PROJECTION_WEIGHTS` moved 1,022 figures.
+
 ### Test layers
 
 | Layer | Location | Runs | Catches |
@@ -6719,6 +6783,7 @@ Note: The `dev` branch exists but is optional for integration testing when worki
 
 | Task | Status | Notes |
 |------|--------|-------|
+| React + FastAPI migration | Phase 0 done | Moving the UI off Streamlit to the Personal Finance stack (Vite, React, TypeScript, Tailwind, plus TanStack Query and Table) over a FastAPI layer that reuses `scripts/` in place. Streamlit stays runnable as the legacy app until every page is ported. Both call the same Python, so they cannot disagree about a number. Phases: 0 hygiene + golden harness (done: stray `* 2.py` copies removed, see "Golden numbers"); 1 Streamlit-free `scripts/common/` (a `memo` caching seam replacing ~89 `st.cache_data`, absolute persistence paths); 2 per-page services on the `waiver_core` pattern; 3 `api/`; 4 `web/` shell; 5 page waves (Homes first, then Projections Hub, Draft tools, Classic tools, the rest, Wrapped last); 6 cutover. Local-only, single user, no auth. Keep `requirements.txt` for now (the user may move to `uv` later). |
 | Projection accuracy harness | Phases 1-3 done, 4a done, 4b points weights done | Phase 1 (engine + app-wide migration + Projections Hub "Blended" tab) done — see "Projection Engine". Phase 2 (per-gameweek snapshots of projections and actuals, collected by a scheduled workflow and committed) done — see "Projection snapshots". Phase 3 (per-source MAE/RMSE/bias/rank-correlation, scored twice and on a common subset, surfaced as the Hub's Accuracy tab) done — see "Projection accuracy". **Phase 4a** done: the start model is now scored (Brier/AUC/bias, calibration and cohort tables, a "Will he start?" section on the Accuracy tab) and `ROTOWIRE_START_FLOORS` / `ROTOWIRE_OMITTED_START` are fitted from it by replaying the engine over the archive — three of eight cells moved, blend Brier 0.0678 → 0.0650. See "Scoring the start model". **Phase 4b**: `PROJECTION_SOURCE_WEIGHTS` is now **fitted** — GW8 brought the archive to the 5 pre-deadline gameweeks the harness requires, and the split moved from the never-measured 60/40 to **20/80** Rotowire/FFP (MAE 2.5427 → 2.5062). The fitter gained the two guards it lacked, a tie band and a grid-edge flag, so it recommends the smallest change that reaches the band rather than an argmin it cannot distinguish; `ROTOWIRE_OMISSION_SHARE` was split off first so a points retune cannot silently retune the start model. See "Phase 4b — the 60/40 split was never measured". Still open: an odds-derived source. `fpl_ep` moved to 5% at GW12 on nine gameweeks of evidence (20/75/5), and Rotowire's share is held because MAE and rank correlation now disagree about it. **The start constants are additionally blocked by `START_MODEL_REVISION` 4**: "expects him to start" now comes from *two* projected-lineups pages, which must agree to promote or bench (revision 5, see "Two XIs disagreeing is not a promotion"), and the omitted prior is floored on a player's own start rate — neither replayable from a snapshot written before revision 4, which is the first to record each publication's XI as `Start_XI__<source>`. Refitting waits on those. **Revision 4 also made the snapshot itself incomplete, and that half is now fixed**: the per-player floor meant the constants could no longer be read back out of `Start_Pct__rotowire`, so the fitter refused every file this engine writes, and even once they were recovered GW9 replayed 0.610 away because FPL's availability ceiling was never archived. Snapshots now state their constants and carry `starts`, `status` and `chance_of_playing`; a capture written by the updated collector replays to 0.0004. GW9 remains unusable — its availability is unrecoverable — so the fit comes online with the first capture after that change, which the hourly workflow writes. See "Scoring the start model". Both changes therefore shipped on an archive calibration plus a live before/after rather than a fit; `config.OMITTED_START_HISTORY_WEIGHT` (0.25) is the one constant that came out of a grid search, over 1,114 archived rows. See "A second projected XI" and "The omitted prior was fitted on players who never start". |
 | Multi-GW Transfer Planner | Completed | FFP Next3GWs blended into ROS scoring (40% weight) and displayed on waiver/transfer suggestion cards. The sanity-check gate is shared with Classic — see "Suggestion sanity veto". Classic now has a real multi-transfer planner: an ILP over the whole squad in expected points, solved for every K, with the −4 priced inside the objective — see "Multi-Transfer Planner". The horizon's basis is now the engine's throughout: `Proj_Next3` is converted once, `compute_player_scores()` percentiles it (on both sides of the percentile) instead of the raw mixed `MultiGW_Proj`, and the page-side workaround is gone — see "The ROS score reads `Proj_Next3`". The per-gameweek detail FFP publishes is no longer discarded: `to_long_schema()` exposes all six gameweeks and the Projections Hub's **Horizon** tab renders them (see "Horizon"). **The harness now has an opinion on the window length, and it is "leave it at three"**: scored against actuals, every window longer than 3GW orders *worse*, a forecast loses a third of its ordering by the third week out, and `Next3GWs`/`Next6GWs` correlate 0.99 so the choice cannot move a board — see "How far ahead is worth projecting". Giving the *wider* horizon a weight is therefore off the table rather than pending. What is still open is the term's 40% share itself, which on two anchors is indistinguishable from the 1GW projection sitting beside it; that is Phase 4b. |
 | Set Piece Takers Dashboard | Completed | New tab on Player Statistics page. Surface FPL bootstrap set piece data (penalties_order, direct_freekicks_order, corners_and_indirect_freekicks_order) grouped by team with penalty stats context. |

@@ -1,4 +1,4 @@
-.PHONY: setup run test test-unit test-smoke waiver-alerts
+.PHONY: setup run test test-unit test-smoke waiver-alerts golden-record golden-check golden-freeze
 
 VENV := venv
 PYTHON := $(VENV)/bin/python
@@ -32,3 +32,13 @@ test-smoke:
 # Run Discord waiver alerts (same entrypoint used by GitHub Actions)
 waiver-alerts:
 	$(PYTHON) -m scripts.common.waiver_alerts
+
+# Golden numbers -- the "a refactor moved no figure" gate (scripts/golden/)
+golden-record:
+	$(PYTHON) scripts/golden_numbers.py --record
+
+golden-check:
+	$(PYTHON) scripts/golden_numbers.py --check
+
+golden-freeze:
+	$(PYTHON) scripts/golden_numbers.py --freeze

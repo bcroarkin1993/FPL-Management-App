@@ -90,3 +90,7 @@ archive/*
 *[[:space:]]2.py
 *[[:space:]]2.db
 *[[:space:]]2.db-wal
+
+# Golden-numbers recording (scripts/golden/). Holds league standings and
+# manager names, so it stays local like league_settings.json.
+.golden/
