@@ -29,7 +29,8 @@ Output contract (see ``CANONICAL_COLUMNS``):
 ``Proj``         expected points = ``Proj_Start * Start_Pct``
 ``Proj_Next3``   3-gameweek expected points
 ``Proj_Src``     which sources contributed, e.g. ``"RW+FFP"``
-``Proj_Spread``  max-min of ``Proj_Start`` across sources -- disagreement
+``Proj_Spread``  max-min of ``Proj_Start`` across sources that publish it
+                 themselves (not a recovered unconditional) -- disagreement
 ``Proj_GW``      the gameweek these numbers describe
 ===============  =========================================================
 """
@@ -1267,8 +1268,22 @@ def blend_aligned(
     if blend_names:
         stacked = pd.concat([per_source_start[n].rename(n) for n in blend_names], axis=1)
         priced = stacked.gt(0) & stacked.notna()
-        out["Proj_Spread"] = (stacked.where(priced).max(axis=1)
-                              - stacked.where(priced).min(axis=1)).round(3)
+        # **Spread is taken over the sources that publish "if he starts"
+        # themselves.** An unconditional source's conditional figure is not an
+        # opinion: it is its expected points divided by a start probability
+        # floored at `BASIS_RECOVERY_FLOOR`, so it inflates up to 2x on a doubt.
+        # FPL xP joined the blend at 5% in GW12 and its recovered value then
+        # dominated the spread -- measured 2026-12-03, 222 players "1.5+ apart"
+        # against 13 before, with the widest at 7.4 points between Rotowire
+        # 4.21 and FFP 5.11. A gap to a recovered value measures the recovery.
+        # Where only recovered sources priced a player, there is no spread.
+        published = [n for n in blend_names
+                     if per_source_basis.get(n) != BASIS_UNCONDITIONAL]
+        if published:
+            own = stacked[published].where(priced[published])
+            out["Proj_Spread"] = (own.max(axis=1) - own.min(axis=1)).round(3)
+        else:
+            out["Proj_Spread"] = np.nan
         labels = pd.Series("", index=index)
         for n in blend_names:
             tag = SOURCE_LABELS.get(n, n)

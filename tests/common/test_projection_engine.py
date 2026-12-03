@@ -593,6 +593,25 @@ class TestProvenanceAndSpread:
                                 weights={"rotowire": 0.6, "ffp": 0.4})
         assert out.loc[1, "Proj_Spread"] == pytest.approx(6.0)
 
+    def test_a_recovered_figure_is_not_a_disagreement(self):
+        """xP's 'if he starts' is its expected points divided by a floored
+        start probability. A gap to that measures the recovery, not an
+        opinion: at 5% weight it put 222 players '1.5+ apart'."""
+        rw = _src("rotowire", BASIS_CONDITIONAL, COVERS_STARTERS,
+                  {"Player": ["Erling Haaland"], "Team": ["MCI"],
+                   "Position": ["F"], "Proj_Start": [6.0]})
+        ffp = _src("ffp", BASIS_CONDITIONAL, COVERS_ALL,
+                   {"Player_ID": [1, 4], "Proj_Start": [6.5, 5.0],
+                    "Start_Pct": [1.0, 0.5]})
+        xp = _src("fpl_ep", BASIS_UNCONDITIONAL, COVERS_ALL,
+                  {"Player_ID": [1, 4], "Proj": [6.0, 4.0],
+                   "Start_Pct": [0.5, 0.5]})
+        out = build_projections([rw, ffp, xp], gameweek=3, pool=_pool(),
+                                weights={"rotowire": 0.2, "ffp": 0.75, "fpl_ep": 0.05})
+        assert out.loc[1, "Proj_Spread"] == pytest.approx(0.5)   # RW vs FFP only
+        assert out.loc[4, "Proj_Spread"] == pytest.approx(0.0)   # FFP alone
+        assert "xP" in out.loc[1, "Proj_Src"]                    # still a contributor
+
 
 class TestBlankGameweeks:
     def test_unpriced_but_available_player_is_unknown_not_zero(self):

@@ -1151,13 +1151,41 @@ def format_kickoff(kickoff) -> str:
         return str(kickoff) if kickoff else ""
 
 
+def _fixture_gameweeks() -> Dict[Tuple[str, str], int]:
+    """``{(home code, away code): gameweek}`` from FPL's own fixture list.
+
+    An ordered pair occurs once a season, so it names its gameweek outright --
+    the technique that already proves FFP's and both XIs' gameweek. Empty when
+    the fixture list or the bootstrap cannot be read.
+    """
+    from scripts.common.fixture_helpers import _all_fixtures_min
+    try:
+        fixtures = _all_fixtures_min()
+        teams = {int(t["id"]): t.get("short_name")
+                 for t in (get_classic_bootstrap_static() or {}).get("teams", [])}
+    except Exception:
+        _logger.warning("Match odds: the fixture list could not be read", exc_info=True)
+        return {}
+    out = {}
+    for _, f in fixtures.iterrows():
+        h, a = teams.get(int(f["team_h"])), teams.get(int(f["team_a"]))
+        if h and a:
+            out[(h, a)] = int(f["event"])
+    return out
+
+
 def match_odds(api_key: str, current_gw) -> Dict[str, Any]:
     """Match odds grouped into gameweeks, or why there are none.
 
-    ``status``: ``no_key``, ``failed`` or ``ok``. With kickoffs, fixtures more
-    than five days after the first of a group start the next gameweek -- an
-    approximation, since The Odds API knows nothing of FPL gameweeks.
+    ``status``: ``no_key``, ``failed`` or ``ok``. **Each match takes the
+    gameweek FPL's fixture list gives its (home, away) pair.** The grouping
+    used to be a date heuristic -- a new gameweek after a five-day gap from the
+    first kickoff -- which, measured 2026-12-03, filed Saturday's GW14 matches
+    under GW13 because Thursday's Spurs v Fulham (GW13) sat two days before
+    them. A match whose clubs cannot be resolved keeps that heuristic, so a
+    renamed club costs its label rather than its card.
     """
+    from scripts.common.transfer_risk import team_code
     if not api_key:
         return {"status": "no_key"}
     df = get_odds_api_match_odds(api_key)
@@ -1181,6 +1209,7 @@ def match_odds(api_key: str, current_gw) -> Dict[str, Any]:
     df = df.copy()
     df['Kickoff_dt'] = pd.to_datetime(df['Kickoff'], errors='coerce')
     df = df.sort_values('Kickoff_dt')
+    pairs = _fixture_gameweeks()
     gw_of, gw_num = [], current_gw
     first_date = df['Kickoff_dt'].min()
     for _, row in df.iterrows():
@@ -1189,7 +1218,8 @@ def match_odds(api_key: str, current_gw) -> Dict[str, Any]:
             if (match_date - first_date).days > 5:
                 gw_num = current_gw + 1
                 first_date = match_date
-        gw_of.append(gw_num)
+        known = pairs.get((team_code(row.get('Home Team')), team_code(row.get('Away Team'))))
+        gw_of.append(known if known is not None else gw_num)
     df['GW'] = gw_of
     return {"status": "ok", "groups": [
         {"gameweek": int(gw), "matches": [_match(r) for _, r in df[df['GW'] == gw].iterrows()]}

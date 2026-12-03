@@ -59,3 +59,22 @@ def test_horizon_clamps_weeks_and_ignores_an_unknown_sort(client):
 
 def test_horizon_weeks_out_of_range_is_rejected(client):
     assert client.get("/api/projections/horizon?weeks=9").status_code == 422
+
+
+def test_match_odds_take_their_gameweek_from_the_fixture_list():
+    """A Thursday GW13 match two days before Saturday's GW14 ones made the old
+    five-day heuristic file them all under GW13."""
+    from scripts.fpl import projections_service as svc
+    odds = pd.DataFrame({
+        "Home Team": ["Tottenham Hotspur", "Chelsea", "Newco United"],
+        "Away Team": ["Fulham", "Liverpool", "Oldtown"],
+        "Kickoff": ["2026-12-03T20:00:00Z", "2026-12-05T12:30:00Z", "2026-12-05T15:00:00Z"],
+        "Home Win %": [57, 31, 40], "Draw %": [27, 26, 30], "Away Win %": [22, 50, 30],
+    })
+    with patch.object(svc, "get_odds_api_match_odds", return_value=odds), \
+         patch.object(svc, "_fixture_gameweeks",
+                      return_value={("TOT", "FUL"): 13, ("CHE", "LIV"): 14}):
+        out = svc.match_odds("key", 13)
+    groups = {g["gameweek"]: [m["home"] for m in g["matches"]] for g in out["groups"]}
+    assert groups[13] == ["Tottenham Hotspur", "Newco United"]   # unresolved: heuristic
+    assert groups[14] == ["Chelsea"]
