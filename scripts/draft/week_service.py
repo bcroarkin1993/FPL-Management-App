@@ -348,18 +348,20 @@ def _waiver_deadline(gw):
         return None
 
 
-def _trade_deadline(waiver_deadline, trades_code):
+def _trade_deadline(gw, trades_code):
     """24h earlier where approval applies. An unreadable setting resolves to
     "approval required" -- the earlier deadline -- because the two errors are
     not symmetric: a reminder a day early is an annoyance, one after the
     window has shut costs the manager the gameweek."""
-    if waiver_deadline is None:
-        return None, False
     try:
-        from scripts.draft.trade_analyzer import trade_deadline_from
+        from scripts.draft.trade_service import upcoming_trade_deadline
         approval = requires_trade_approval(trades_code)
         assumed = trades_code is None or approval is None
-        return trade_deadline_from(waiver_deadline, True if assumed else approval), assumed
+        _gw, deadline = upcoming_trade_deadline(gw, True if assumed else approval,
+                                                waiver_deadline_for=_waiver_deadline)
+        if deadline is None:
+            return None, False
+        return deadline, assumed
     except Exception as exc:
         _logger.warning("Could not resolve the trade deadline: %s", exc)
         return None, True
@@ -498,7 +500,7 @@ def _assemble(league_id, team_id, current_gw, claim_state, confirmed=False,
 
     waiver_deadline = _waiver_deadline(current_gw)
     trades_code = (window or {}).get("trades")
-    trade_deadline, assumed = _trade_deadline(waiver_deadline, trades_code)
+    trade_deadline, assumed = _trade_deadline(current_gw, trades_code)
 
     claim_state = claim_state or {}
     items = week_check.build_draft_week_checklist(

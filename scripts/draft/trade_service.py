@@ -18,7 +18,7 @@ imports Streamlit until its own wave.
 from __future__ import annotations
 
 from collections import Counter
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from itertools import combinations, combinations_with_replacement, product
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -911,6 +911,32 @@ def trade_deadline_from(waiver_deadline, approval_required):
     return waiver_deadline
 
 
+def upcoming_trade_deadline(gw, approval_required, now=None, waiver_deadline_for=None):
+    """``(gw, deadline)`` for the next trade window still open.
+
+    Under approval trades close a day before waivers, so for most of the day
+    or two before a gameweek's deadline that gameweek's trade window has
+    already shut while the gameweek is still the "next" one. Showing the shut
+    window -- "GW14 trade deadline ... passed" -- answers a question nobody can
+    act on, and the Draft Home row read a negative ``hours_left`` and so could
+    never warn about the window that *is* open. Same look-ahead as
+    ``waiver_alerts.resolve_trade_deadline``; one gameweek on, never further.
+    """
+    lookup = waiver_deadline_for or _next_waiver_deadline
+    if gw is None:
+        return gw, None
+    deadline = trade_deadline_from(lookup(gw), approval_required)
+    if deadline is None:
+        return gw, None
+    ref = now or datetime.now(deadline.tzinfo or timezone.utc)
+    if deadline > ref:
+        return gw, deadline
+    nxt = trade_deadline_from(lookup(gw + 1), approval_required)
+    if nxt is not None and nxt > ref:
+        return gw + 1, nxt
+    return gw, deadline
+
+
 def _pending_trade_ids(element_states):
     """Element ids FPL has flagged as part of an already-accepted trade.
 
@@ -1016,8 +1042,8 @@ def window_cards(window, pending_count) -> Optional[Dict[str, Any]]:
     else:
         regime_value = f"Setting '{trades_code}'"
         regime_note = "Unrecognised code — assuming approval is required"
-    next_gw = window.get("next_event") or window.get("current_event")
-    deadline = trade_deadline_from(_next_waiver_deadline(next_gw), approval_required)
+    next_gw, deadline = upcoming_trade_deadline(
+        window.get("next_event") or window.get("current_event"), approval_required)
     if deadline is not None:
         deadline_value = format_deadline_stamp(deadline)
         notes = ["24h before the waiver deadline" if approval_required

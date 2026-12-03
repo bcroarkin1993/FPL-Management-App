@@ -511,3 +511,34 @@ def test_a_description_names_positions_in_squad_order():
     recv = [{"position": "MID", "name": "c"}, {"position": "DEF", "name": "d"}]
     text = _generate_trade_description(send, recv, {"DEF": 0.2, "MID": 0.2}, {}, "Rivals")
     assert "DEF + MID" in text
+
+
+class TestUpcomingTradeDeadline:
+    """A shut trade window rolls to the next gameweek's, which is the one a
+    manager can still act on -- once, never further."""
+
+    from datetime import datetime as _dt, timezone as _tz
+    NOW = _dt(2026, 12, 3, 20, 0, tzinfo=_tz.utc)
+    WAIVERS = {14: _dt(2026, 12, 4, 14, 0, tzinfo=_tz.utc),
+               15: _dt(2026, 12, 11, 14, 0, tzinfo=_tz.utc)}
+
+    def _call(self, gw, approval=True, waivers=None):
+        from scripts.draft.trade_service import upcoming_trade_deadline
+        w = self.WAIVERS if waivers is None else waivers
+        return upcoming_trade_deadline(gw, approval, now=self.NOW,
+                                       waiver_deadline_for=w.get)
+
+    def test_an_open_window_is_kept(self):
+        gw, d = self._call(14, approval=False)
+        assert gw == 14 and d == self.WAIVERS[14]
+
+    def test_a_shut_window_rolls_to_the_next_gameweek(self):
+        gw, d = self._call(14)  # 24h earlier: shut at 14:00 on the 3rd
+        assert gw == 15 and d == self.WAIVERS[15] - __import__("datetime").timedelta(hours=24)
+
+    def test_no_next_deadline_keeps_the_shut_one(self):
+        gw, d = self._call(14, waivers={14: self.WAIVERS[14]})
+        assert gw == 14 and d is not None
+
+    def test_nothing_resolvable_is_none(self):
+        assert self._call(14, waivers={}) == (14, None)
