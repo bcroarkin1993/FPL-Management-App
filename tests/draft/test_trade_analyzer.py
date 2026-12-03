@@ -93,7 +93,7 @@ class TestEnrichWithStats:
         weights = {"w_season": 0.3, "w_regr": 0.25, "w_form": 0.2, "w_fdr": 0.15, "w_minutes": 0.1}
 
         # Patch FDR lookup to avoid network calls
-        with patch("scripts.draft.trade_analyzer._avg_fdr_for_team", return_value=3.0), \
+        with patch("scripts.draft.trade_service._avg_fdr_for_team", return_value=3.0), \
              patch("scripts.fpl.player_statistics.get_fixture_difficulty_grid",
                    return_value=(pd.DataFrame(), pd.DataFrame(), pd.Series(dtype=float))):
             # This should NOT raise ZeroDivisionError
@@ -462,7 +462,7 @@ class TestVetoRisk:
         assert baseline["veto_risk"] == 0.0
 
     def test_admin_approval_is_exposed(self):
-        from scripts.draft.trade_analyzer import (
+        from scripts.draft.trade_service import (
             TRADE_SETTING_ADMIN_APPROVAL,
             veto_exposure_for,
         )
@@ -501,3 +501,13 @@ class TestTradeDeadline:
 
         assert trade_deadline_from(None, True) is None
         assert trade_deadline_from(None, False) is None
+
+
+def test_a_description_names_positions_in_squad_order():
+    """It joined a set, so the same trade read 'MID + DEF' or 'DEF + MID'
+    depending on the process's string hashing."""
+    from scripts.draft.trade_service import _generate_trade_description
+    send = [{"position": "MID", "name": "a"}, {"position": "DEF", "name": "b"}]
+    recv = [{"position": "MID", "name": "c"}, {"position": "DEF", "name": "d"}]
+    text = _generate_trade_description(send, recv, {"DEF": 0.2, "MID": 0.2}, {}, "Rivals")
+    assert "DEF + MID" in text
