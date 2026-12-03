@@ -9,6 +9,8 @@ Provides:
 """
 
 import pandas as pd
+
+from scripts.common import season_sim
 from scripts.common.lazy_streamlit import st  # render helpers only; see lazy_streamlit
 from typing import Optional
 from scripts.common.styled_tables import render_styled_table
@@ -18,8 +20,8 @@ def extract_draft_gw_scores(league_response: dict) -> pd.DataFrame:
     """
     Convert Draft API match data to long format: (gameweek, team, score).
 
-    Skips matches where BOTH teams scored 0 (unplayed matches).
-    A match where one team scored 0 is a valid result.
+    Skips matches that are not over: unplayed (both on 0) or, where the
+    payload says so, still in progress. One team on 0 is a valid result.
 
     Parameters:
     - league_response: Full league details dict with 'matches' and 'league_entries'.
@@ -40,8 +42,10 @@ def extract_draft_gw_scores(league_response: dict) -> pd.DataFrame:
         team1_score = match['league_entry_1_points']
         team2_score = match['league_entry_2_points']
 
-        # Only skip if BOTH teams scored 0 (unplayed)
-        if team1_score == 0 and team2_score == 0:
+        # A match still being played is not a result yet: its live score
+        # would count in the all-play record as though it were final. One
+        # side on 0 is a valid result; `completed` keeps that rule.
+        if not season_sim.completed(match):
             continue
 
         gw = match['event']

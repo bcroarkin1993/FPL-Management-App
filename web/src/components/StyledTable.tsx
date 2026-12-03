@@ -24,7 +24,9 @@ export interface TableOptions {
 }
 
 /** The dark table every legacy page draws with `render_styled_table`, on
- *  TanStack Table. The colour range is fixed over the rows given, the same as
+ *  TanStack Table. Headers wrap and cells do not: in a half-width column a
+ *  long header ("Best Unbeaten Run") otherwise forces a scroll that clips the
+ *  last column. The colour range is fixed over the rows given, the same as
  *  legacy, so sorting never re-grades a column. */
 export default function StyledTable({ table, opts = {} }: { table: Table; opts?: TableOptions }) {
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -86,7 +88,7 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
                 <th
                   key={h.id}
                   onClick={h.column.getToggleSortingHandler()}
-                  className={`select-none whitespace-nowrap border-b border-border px-3 py-2 font-semibold text-accent-alt ${align(h.id)} ${h.column.getCanSort() ? "cursor-pointer" : ""}`}
+                  className={`select-none border-b border-border px-3 py-2 align-bottom font-semibold leading-tight text-accent-alt ${align(h.id)} ${h.column.getCanSort() ? "cursor-pointer" : ""}`}
                 >
                   {flexRender(h.column.columnDef.header, h.getContext())}
                   {{ asc: " ▲", desc: " ▼" }[h.column.getIsSorted() as string] ?? ""}

@@ -176,6 +176,13 @@ def build_deadline_item(deadlines: Optional[Sequence[datetime]],
                     page=page, evidence=evidence)
 
 
+def _ordinal(n) -> str:
+    n = int(n)
+    if 10 <= n % 100 <= 20:
+        return "%dth" % n
+    return "%d%s" % (n, {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th"))
+
+
 def _hours_phrase(hours: float) -> str:
     if hours < 1:
         return "under an hour"
@@ -849,9 +856,13 @@ def build_waivers_item(window: Optional[dict] = None,
     else:
         verdict = "Waivers are open"
         if waiver_pick:
-            verdict += " — you pick %d" % waiver_pick
+            # "pick 7 of 7" read as last in the league: the number after "of"
+            # was managers ahead plus one, which is always the pick itself.
+            # Say the queue position and who is ahead instead.
+            verdict += " — you pick %s" % _ordinal(waiver_pick)
             if managers_ahead:
-                verdict += " of %d" % (managers_ahead + 1)
+                verdict += ", behind %d manager%s" % (
+                    managers_ahead, "" if managers_ahead == 1 else "s")
         verdict += "."
         detail = ("%d player%s locked until the round processes."
                   % (locked_count, "" if locked_count == 1 else "s")
@@ -860,7 +871,9 @@ def build_waivers_item(window: Optional[dict] = None,
     status = STATUS_OK
     if hours is not None and 0 < hours <= DEADLINE_SOON_HOURS:
         status = STATUS_WARN
-        verdict += " %s" % _hours_phrase(hours).capitalize()
+        # A sentence, not a dangling "23 hours": this branch never fired while
+        # the strip pointed at a gameweek whose deadline had already passed.
+        verdict += " Claims process in %s." % _hours_phrase(hours)
     return WeekItem(key, title, status, verdict, detail=detail,
                     page=_WAIVER_PAGE, section=SECTION_DRAFT, evidence=evidence)
 

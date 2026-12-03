@@ -67,6 +67,26 @@ DEFAULT_SIGMA = 17.0
 MIN_MATCHES_FOR_OWN_MEAN = 3
 
 
+def completed(match: Dict[str, Any]) -> bool:
+    """Is this match over -- its result final, not a live score?
+
+    Stricter than :func:`_finished`, which counts any recorded score as played
+    and so reads a match still in progress as a result. That is the right test
+    for "has this fixture happened" and the wrong one for a table of results:
+    measured 2026-12-03, Draft Home's League Points chart showed a team on 27
+    against 24 in the standings, because GW13's half-played matches were being
+    scored as wins and losses.
+
+    Draft publishes ``finished`` as a real bool, so where the payload carries
+    one it decides. Classic leaves ``finished`` None on every match and has no
+    live state to confuse, so there the recorded score decides, as before.
+    """
+    flag = match.get("finished")
+    if isinstance(flag, bool):
+        return flag
+    return _finished(match)
+
+
 def _finished(match: Dict[str, Any]) -> bool:
     """Has this match been played?
 
@@ -129,7 +149,12 @@ def remaining_matches(matches: Sequence[Dict[str, Any]],
     """
     out = []
     for m in matches or []:
-        if _finished(m):
+        # `completed`, not `_finished`: a match still being played has a score
+        # but no result. The standings this is simulated on top of only count
+        # finished matches, so skipping a live one as "played" dropped it from
+        # the simulation altogether -- measured 2026-12-03, all five of a Draft
+        # league's GW13 matches, mid-gameweek.
+        if completed(m):
             continue
         event = m.get("event")
         if from_gw is not None and event is not None and int(event) < int(from_gw):

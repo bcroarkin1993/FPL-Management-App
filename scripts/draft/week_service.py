@@ -40,6 +40,7 @@ from scripts.common.fpl_draft_api import (
     requires_trade_approval,
 )
 from scripts.common.optimization import best_xi_index
+from scripts.common.fpl_classic_api import get_classic_bootstrap_static
 from scripts.common.memo import memo
 from scripts.common.player_pool import blended_pool
 from scripts.common.text_helpers import _map_position_to_rw
@@ -593,12 +594,20 @@ def build_week(league_id=None, current_gw=None,
     if claim_state.get("gw") != current_gw:
         claim_state = {}          # a new gameweek re-arms the question
 
-    signature = _squad_signature(league_id, team_id, int(current_gw))
+    # The week is the one being *prepared for*. `current_gw` stays on a
+    # gameweek until its last match ends, so between its deadline and that
+    # match every row described a week that could no longer be changed: on
+    # 2026-12-03 the strip called GW14's deadline "GW13" and pointed at waiver
+    # and trade deadlines that had passed on Nov 29 and 30. Classic has always
+    # planned for the next deadline's gameweek; this is that rule.
+    target_gw = planning_gameweek(int(current_gw))
+
+    signature = _squad_signature(league_id, team_id, target_gw)
     confirmed = bool(signature) and lineup_confirm.is_confirmed(
-        _confirm_key(team_id), int(current_gw), signature)
+        _confirm_key(team_id), target_gw, signature)
     try:
         items, size, has_xi, plan, signature = _assemble(
-            league_id, team_id, int(current_gw),
+            league_id, team_id, target_gw,
             {k: v for k, v in claim_state.items() if k != "gw"},
             confirmed=confirmed, signature=signature)
     except Exception:
@@ -606,7 +615,7 @@ def build_week(league_id=None, current_gw=None,
         return None
 
     view = DraftWeekView(items=items, team_id=team_id, league_id=league_id,
-                         target_gw=int(current_gw), squad_size=size,
+                         target_gw=target_gw, squad_size=size,
                          has_xi=has_xi,
                          claim_checked=bool(claim_state.get("checked")),
                          claim_plan=plan, signature=signature)
@@ -617,6 +626,22 @@ def build_week(league_id=None, current_gw=None,
                     "Draft week plan: %s", issue)
     return view
 
+
+
+def planning_gameweek(current_gw: int) -> int:
+    """The gameweek whose deadline is next -- the one a manager can still act on.
+
+    The same rule as Classic (`classic_squad._next_deadline_gw`): the
+    bootstrap's ``is_next`` event, both FPL games sharing one calendar. Falls
+    back to ``current_gw`` when the calendar cannot be read or the season has
+    no deadline left.
+    """
+    try:
+        from scripts.common.classic_squad import _next_deadline_gw
+        return int(_next_deadline_gw(get_classic_bootstrap_static(), current_gw))
+    except Exception as exc:
+        _logger.warning("Could not read the next deadline's gameweek: %s", exc)
+        return int(current_gw)
 
 
 #: The API's claim-search results: ``{(league_id, team_id, gw): state}``.

@@ -36,6 +36,7 @@ from scripts.common.luck_analysis import (
     extract_draft_gw_scores,
 )
 from scripts.common.memo import memo
+from scripts.common.season_sim import completed
 from scripts.common.waiver_priority import my_waiver_pick
 
 _logger = get_logger("fpl_app.draft.home")
@@ -159,7 +160,7 @@ def streaks_frame(league_id) -> pd.DataFrame:
         t1, t2 = m.get("league_entry_1"), m.get("league_entry_2")
         p1 = m.get("league_entry_1_points", 0)
         p2 = m.get("league_entry_2_points", 0)
-        if p1 == 0 and p2 == 0:
+        if not completed(m):           # unplayed, or still in progress
             continue
         gw = m.get("event")
         rows.extend([
@@ -250,7 +251,9 @@ def build_draft_history_df(draft_league_id) -> pd.DataFrame:
         gw = match['event']
         p1 = match.get('league_entry_1_points', 0) or 0
         p2 = match.get('league_entry_2_points', 0) or 0
-        if p1 == 0 and p2 == 0:
+        # Over, not merely scored: a half-played gameweek counted its live
+        # scores as wins and losses, so the chart disagreed with the table.
+        if not completed(match):
             continue
         t1, t2 = match['league_entry_1'], match['league_entry_2']
         gw_rows.setdefault((t1, gw), {'gw_pts': 0})['gw_pts'] += p1

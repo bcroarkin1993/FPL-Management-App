@@ -171,9 +171,12 @@ def draft_home_figures(g: Dict[str, Any], league_id: int, team_id: int,
     odds_result_figures(g, f"{p}.season_odds",
                         compute_draft_season_odds(league_id, gameweek))
 
-    signature = week_service._squad_signature(league_id, team_id, gameweek)
+    # The page plans for the next deadline's gameweek, not the current one.
+    target = week_service.planning_gameweek(gameweek)
+    g[f"{p}.week.target_gw"] = int(target)
+    signature = week_service._squad_signature(league_id, team_id, target)
     items, size, has_xi, plan, sig = week_service._assemble(
-        league_id, team_id, gameweek, {}, confirmed=False, signature=signature)
+        league_id, team_id, target, {}, confirmed=False, signature=signature)
     g[f"{p}.week.squad_size"] = int(size)
     g[f"{p}.week.has_xi"] = bool(has_xi)
     g[f"{p}.week.signature"] = sig

@@ -73,3 +73,60 @@ def test_the_wrapped_pages_history_keeps_its_names():
 def test_results_default_to_the_last_completed_gameweek():
     assert svc.default_results_gameweek(13) == 12
     assert svc.default_results_gameweek(None) == 38
+
+
+def test_a_match_in_progress_is_not_a_result():
+    """GW13 half-played read as wins and losses: the chart said 27 against the
+    table's 24, and the streak column called a live score a result."""
+    live = dict(DETAILS, matches=DETAILS["matches"] + [
+        {"event": 3, "league_entry_1": 11, "league_entry_2": 12, "finished": False,
+         "league_entry_1_points": 10, "league_entry_2_points": 30}])
+    for m in live["matches"][:2]:
+        m.setdefault("finished", True)
+    with patch.object(svc, "get_draft_league_details", return_value=live):
+        hist = svc.build_draft_history_df(2)
+        assert hist["Gameweek"].max() == 2
+        assert svc.streaks_frame(2)["Current_Streak"].tolist() == ["2W", "2L"]
+
+
+def test_completed_trusts_drafts_flag_and_falls_back_for_classic():
+    from scripts.common.season_sim import completed
+    assert not completed({"finished": False, "league_entry_1_points": 40,
+                          "league_entry_2_points": 30})
+    assert completed({"finished": True, "league_entry_1_points": 0,
+                      "league_entry_2_points": 0})
+    # Classic leaves `finished` None on every match: the score decides.
+    assert completed({"finished": None, "entry_1_points": 55, "entry_2_points": 40})
+    assert not completed({"finished": None, "entry_1_points": 0, "entry_2_points": 0})
+
+
+def test_the_week_plans_for_the_next_deadlines_gameweek():
+    """GW13 is current until its last match ends; its deadline has passed, so
+    the week being prepared for is GW14."""
+    from scripts.draft import week_service
+    boot = {"events": [{"id": 13, "is_next": False}, {"id": 14, "is_next": True}]}
+    with patch.object(week_service, "get_classic_bootstrap_static", return_value=boot):
+        assert week_service.planning_gameweek(13) == 14
+    with patch.object(week_service, "get_classic_bootstrap_static", return_value={"events": []}):
+        assert week_service.planning_gameweek(38) == 38
+
+
+def test_the_waiver_row_says_the_queue_position():
+    """"you pick 7 of 7" read as last in a ten-team league."""
+    from datetime import datetime, timedelta, timezone
+    from scripts.common import week_check
+    now = datetime(2026, 12, 3, 14, tzinfo=timezone.utc)
+    item = week_check.build_waivers_item({"mode": "waivers"}, now + timedelta(hours=23),
+                                         waiver_pick=7, managers_ahead=6, now=now)
+    assert item.verdict == ("Waivers are open — you pick 7th, behind 6 managers. "
+                            "Claims process in 23 hours.")
+
+
+def test_a_live_match_is_still_to_be_simulated():
+    """Standings count finished matches only, so a live one skipped as
+    "played" was in neither the table nor the simulation."""
+    from scripts.common import season_sim
+    live = {"event": 13, "league_entry_1": 1, "league_entry_2": 2, "finished": False,
+            "league_entry_1_points": 20, "league_entry_2_points": 24}
+    done = dict(live, event=12, finished=True)
+    assert [m["event"] for m in season_sim.remaining_matches([done, live], from_gw=13)] == [13]
