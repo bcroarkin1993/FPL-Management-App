@@ -252,13 +252,15 @@ _TABLE_KWARGS = ("col_formats", "positive_color_cols", "negative_color_cols",
 
 
 def capture_render(g: Dict[str, Any], p: str, module: str, renderer: str,
-                   overrides: Dict[str, Any], also_st: Iterable[str] = ()) -> None:
+                   overrides: Dict[str, Any], also_st: Iterable[str] = (),
+                   components: bool = False) -> None:
     """Run ``module.renderer()`` against `FakeSt` and freeze what it draws.
 
     Every table (all cells, plus its colour and format rules), every message,
     block of markup and chart trace, in order, under ``p``. ``also_st`` names
     further modules whose ``st`` the renderer draws through (a shared render
-    helper such as `scraping.render_ffp_status`).
+    helper such as `scraping.render_ffp_status`). ``components`` also records
+    every ``components.html`` body the module draws (an iframe of cards).
     """
     import importlib
     from scripts.golden.fake_st import FakeSt, StopRender
@@ -275,6 +277,10 @@ def capture_render(g: Dict[str, Any], p: str, module: str, renderer: str,
                mock.patch.object(mod, "render_styled_table", table)]
     for extra in also_st:
         patches.append(mock.patch.object(importlib.import_module(extra), "st", fake))
+    if components:
+        import types
+        patches.append(mock.patch.object(mod, "components", types.SimpleNamespace(
+            html=lambda body, height=None, **k: log.append(("html", str(body), height)))))
     with contextlib.ExitStack() as stack:
         for pt in patches:
             stack.enter_context(pt)
@@ -364,6 +370,20 @@ def helper_figures(g: Dict[str, Any]) -> None:
                            "show_draft_helper_page", overrides)
 
 
+def draft_fixture_figures(g: Dict[str, Any], league_id: int, gameweek: int) -> None:
+    """Draft Fixture Projections as it renders: the overview, and each
+    fixture's detail (lineups, bench, win bar, differentials, head-to-head)."""
+    from scripts.common.utils import get_gameweek_fixtures
+    fixtures = list(get_gameweek_fixtures(league_id, gameweek) or [])
+    g["draft_fixtures.count"] = len(fixtures)
+    for i, fixture in enumerate(fixtures or [None]):
+        capture_render(g, f"draft_fixtures.f{i}", "scripts.draft.fixture_projections",
+                       "show_fixtures_page",
+                       {"Select a fixture to analyze:": fixture} if fixture else {},
+                       also_st=("scripts.common.scraping", "scripts.common.fixture_helpers"),
+                       components=True)
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -379,6 +399,8 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "waiver": lambda: (waiver_figures(g) if meta.get("draft_league_id") else None),
         "trade": lambda: (trade_figures(g) if meta.get("draft_league_id") else None),
         "helper": lambda: helper_figures(g),
+        "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
+                                   if meta.get("draft_league_id") else None),
         "classic": lambda: classic_home_figures(
             g, [int(x) for x in meta.get("classic_league_ids") or []],
             meta.get("classic_team_id"), gw),
