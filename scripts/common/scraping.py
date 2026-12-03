@@ -1039,53 +1039,54 @@ def get_player_odds_ladder(player, slug=None, force_refresh: bool = False,
 # FFP status rendering
 # =============================================================================
 
-def render_ffp_status(feed: "FFPFeed", expected_gw: Optional[int] = None,
-                      contributed: bool = True) -> None:
-    """One line telling the reader which gameweek FFP contributed, if any.
+def ffp_status_message(feed: "FFPFeed", expected_gw: Optional[int] = None,
+                       contributed: bool = True):
+    """``(kind, text)`` saying which gameweek FFP contributed, or None.
 
-    Lives here, next to the feed, so every page says the same thing rather than
-    inventing its own wording. Kept deliberately quiet when FFP is current: the
-    caption is for the case where it is not, and a warning that fires every week
-    gets ignored the week it matters.
+    Quiet when FFP is current and contributed nothing worth saying: the line is
+    for the case where it is not, and a warning that fires every week gets
+    ignored the week it matters. ``kind`` is ``caption`` or ``warning``.
     """
     if feed is None:
-        return
+        return None
     if not feed.ok:
-        st.caption(
-            "⚠️ Fantasy Football Pundit is unavailable, so projections are "
-            "Rotowire-only. " + (feed.note or "")
-        )
-        return
-
+        return ("caption", "⚠️ Fantasy Football Pundit is unavailable, so projections are "
+                           "Rotowire-only. " + (feed.note or ""))
     if expected_gw is None:
         expected_gw = config.CURRENT_GAMEWEEK
-
     if feed.is_stale(expected_gw):
-        st.warning(
-            f"Fantasy Football Pundit has published **GW{feed.gameweek}**, not "
-            f"**GW{expected_gw}** — it is excluded from the numbers below, which "
-            f"are Rotowire-only. Blending a different gameweek's projections is "
-            f"invisible once it is in the totals, so it is left out rather than "
-            f"quietly mixed in."
-        )
-        return
-
+        return ("warning",
+                f"Fantasy Football Pundit has published **GW{feed.gameweek}**, not "
+                f"**GW{expected_gw}** — it is excluded from the numbers below, which "
+                f"are Rotowire-only. Blending a different gameweek's projections is "
+                f"invisible once it is in the totals, so it is left out rather than "
+                f"quietly mixed in.")
     if not contributed:
-        return
-
+        return None
     bits = ["Fantasy Football Pundit GW%s" % feed.gameweek] if feed.gameweek else ["Fantasy Football Pundit"]
     if feed.updated is not None:
         bits.append("published %s" % format_last_updated(feed.updated))
     if feed.provenance == "sheet":
         bits.append("read from their spreadsheet (site unreachable)")
     elif feed.provenance == "archive":
-        # Say so plainly. An archived table is real FFP data for the right
-        # gameweek, but it was captured earlier -- the reader should know the
-        # numbers predate anything FFP has published since.
+        # An archived table is real FFP data for the right gameweek, captured
+        # earlier -- the reader should know it predates anything since.
         bits.append("from our archive of their last publication for this gameweek")
         if feed.note:
             bits.append(feed.note)
-    st.caption("Projections blended with " + " · ".join(bits) + ".")
+    return ("caption", "Projections blended with " + " · ".join(bits) + ".")
+
+
+def render_ffp_status(feed: "FFPFeed", expected_gw: Optional[int] = None,
+                      contributed: bool = True) -> None:
+    """One line telling the reader which gameweek FFP contributed, if any.
+
+    Lives here, next to the feed, so every page says the same thing rather than
+    inventing its own wording -- see `ffp_status_message`.
+    """
+    msg = ffp_status_message(feed, expected_gw, contributed)
+    if msg:
+        getattr(st, msg[0])(msg[1])
 
 
 @memo(ttl=86400, show_spinner=False)

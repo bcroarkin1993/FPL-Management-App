@@ -52,16 +52,16 @@ def test_waiver_core_never_renders_or_stops():
           "nothing about.")
 
 
-def test_only_caching_uses_streamlit_here():
+def test_the_engine_does_not_use_streamlit_at_all():
+    """It caches with `@memo`, which is `st.cache_data` under Streamlit and its
+    own TTL cache under the API. Any `st.*` here would be rendering or halting,
+    which belongs to the page."""
     tree = ast.parse(CORE.read_text())
     used = {a for a, _ in _streamlit_attrs(tree)}
-    assert used, "no st.* usage found at all -- has the module moved?"
-    unexpected = used - ALLOWED - BANNED
-    assert unexpected == set(), (
-        "unrecognised Streamlit attributes in waiver_core: %s. Decide whether "
-        "each is memoisation (allowed) or rendering (banned) and list it."
-        % sorted(unexpected))
-    assert used <= ALLOWED, "expected only %s, found %s" % (sorted(ALLOWED), sorted(used))
+    assert used == set(), "waiver_core uses Streamlit: %s" % sorted(used)
+    imports = [n for n in ast.walk(tree) if isinstance(n, ast.Import)
+               and any(a.name.startswith("streamlit") for a in n.names)]
+    assert imports == []
 
 
 def test_the_page_still_owns_the_rendering():

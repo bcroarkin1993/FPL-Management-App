@@ -123,8 +123,9 @@ class TestTheCacheKeyIsPrimitivesOnly:
         fn = next(n for n in tree.body
                   if isinstance(n, ast.FunctionDef) and n.name == "build_waiver_board")
         decs = [ast.unparse(d) for d in fn.decorator_list]
-        assert any("cache_data" in d for d in decs), (
-            "build_waiver_board must be wrapped by st.cache_data; found %s" % decs)
+        assert any(d.startswith("memo(") for d in decs), (
+            "build_waiver_board must be wrapped by @memo (st.cache_data under "
+            "Streamlit, its own cache under the API); found %s" % decs)
         assert any("ttl=" in d for d in decs), (
             "give it an explicit TTL -- an unbounded cache pins a stale board, "
             "and this one is read the hour before a waiver deadline")

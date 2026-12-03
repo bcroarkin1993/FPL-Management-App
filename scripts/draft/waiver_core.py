@@ -16,8 +16,9 @@ no `AvgFDRNextN` on the reference pool, `element_states` omitted from
 `_available_from_projections`, so every locked player scored as claimable.
 That file tunes ROS weights.
 
-**`import streamlit` here is for `@st.cache_data` and nothing else.** Six of
-these functions are memoised and the decorator is how this codebase memoises.
+**Streamlit-free.** Its memoised functions use `@memo`, which is
+`st.cache_data` inside a Streamlit run and its own TTL cache under the API --
+under `st.cache_data` alone the API rebuilt the ~15s board on every call.
 What a module like this must never do is *render* or *halt*: `st.stop()` is an
 instruction to Streamlit's script runner, so a helper that calls it can end a
 page it has never heard of -- which `_available_from_projections` could do,
@@ -33,7 +34,7 @@ import re
 import requests
 import numpy as np
 import pandas as pd
-import streamlit as st
+from scripts.common.memo import memo
 from typing import Optional, Dict, Any, List, Tuple
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -178,7 +179,7 @@ POSITION_CODE_TO_LABEL = {c: l for l, c in POSITION_LABEL_TO_CODE.items()}
 #: without some floor the lane lists every marginal swap on the board.
 RENTAL_MIN_GAIN = 0.5
 
-@st.cache_data(show_spinner=False)
+@memo(show_spinner=False)
 def _load_bootstrap() -> Dict[str, Any]:
     """bootstrap-static with players & teams (cached).
 
@@ -217,7 +218,7 @@ _display_of = display_of
 
 _display_names = display_series
 
-@st.cache_data(show_spinner=False)
+@memo(show_spinner=False)
 def _load_future_fixtures() -> pd.DataFrame:
     """
     Returns future fixtures with difficulties.
@@ -230,7 +231,7 @@ def _load_future_fixtures() -> pd.DataFrame:
     df = df[[c for c in keep if c in df.columns]].copy()
     return df
 
-@st.cache_data(show_spinner=False)
+@memo(show_spinner=False)
 def _element_history_df(player_id: int) -> Optional[pd.DataFrame]:
     """Return per-GW history for a player (None on failure)."""
     try:
@@ -2243,7 +2244,7 @@ def _compute_keep_score(roster_df: pd.DataFrame,
     return compute_player_scores(roster_df, all_players_df, current_gw,
                                  format_context="draft", depth_map=depth_map)
 
-@st.cache_data(show_spinner=False)
+@memo(show_spinner=False)
 def _fetch_all_transactions(league_id: int) -> pd.DataFrame:
     """
     Fetch all transactions for a league and return as a DataFrame.
@@ -2275,7 +2276,7 @@ def _fetch_all_transactions(league_id: int) -> pd.DataFrame:
 
     return pd.DataFrame(transactions)
 
-@st.cache_data(ttl=600, show_spinner=False)
+@memo(ttl=600, show_spinner=False)
 def _waiver_claim_stats(league_id: int, n_managers: int) -> Dict[str, Any]:
     """What this league's own past waiver rounds looked like.
 
@@ -2321,7 +2322,7 @@ def _waiver_claim_stats(league_id: int, n_managers: int) -> Dict[str, Any]:
         _logger.warning("Unable to summarise waiver claim history", exc_info=True)
         return {}
 
-@st.cache_data(ttl=600, show_spinner=False)
+@memo(ttl=600, show_spinner=False)
 def _next_waiver_deadline(gw: Optional[int]) -> Optional[datetime]:
     """Next transaction deadline in ET, or None if it can't be resolved.
 
@@ -2402,7 +2403,7 @@ class WaiverBoard:
             "team_name", "Team %s" % self.team_id)
 
 
-@st.cache_data(ttl=120, show_spinner=False)
+@memo(ttl=120, show_spinner=False)
 def build_waiver_board(league_id, team_id, current_gw=None, *, entry_id=None,
                        lookahead=None, form_weeks=None,
                        rotowire_url=None) -> WaiverBoard:
