@@ -573,7 +573,10 @@ def parse_destination(text, pl_teams, exclude_team=None):
     joined = _JOINED_RE.search(raw)
     if joined:
         club = joined.group(1).strip()
-        if club and _norm(club):
+        # A club is a proper noun. The pattern is written for FPL's own news
+        # ("Has joined Al Qadsiah permanently") but runs over headlines too,
+        # where "Xabi Alonso has been left short" read as a move to "short".
+        if club and _norm(club) and (club[0].isupper() or club[0].isdigit()):
             weight = WEIGHT_INTRA_PL if is_premier_league_club(club, pl_teams) else WEIGHT_LEAVES_PL
             return club, weight
 

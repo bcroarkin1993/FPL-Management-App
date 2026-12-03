@@ -459,3 +459,15 @@ class TestAttachTransferRisk:
         out = attach_transfer_risk(pd.DataFrame(columns=["Player", "Team"]), None, PL_TEAMS)
         assert out.empty
         assert "Transfer_Mult" in out.columns
+
+
+def test_a_lowercase_phrase_after_left_is_not_a_club():
+    """'Chelsea agreed to Cole Palmer's transfer demand but Xabi Alonso has been
+    left short' gave Palmer a destination called 'short'."""
+    from scripts.common.transfer_risk import parse_destination
+    club, _w = parse_destination("Chelsea agreed to Cole Palmer's transfer demand but "
+                                 "Xabi Alonso has been left short", PL_TEAMS, exclude_team="CHE")
+    assert club != "short"
+    club, _w = parse_destination("Has joined Leicester City on loan for the rest of the season",
+                                 PL_TEAMS)
+    assert club == "Leicester City"
