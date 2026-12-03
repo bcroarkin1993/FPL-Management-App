@@ -359,8 +359,8 @@ class TestTradeAnalyzerPage:
 
 class TestDraftHelperPage:
     def test_smoke(self, mock_all_utils):
-        with patch("scripts.draft.draft_helper.get_rotowire_season_rankings", return_value=pd.DataFrame()), \
-             patch("scripts.draft.draft_helper.get_club_transfer_news",
+        with patch("scripts.draft.draft_helper_service.get_rotowire_season_rankings", return_value=pd.DataFrame()), \
+             patch("scripts.draft.draft_helper_service.get_club_transfer_news",
                    return_value=pd.DataFrame()):
             from scripts.draft.draft_helper import show_draft_helper_page
             show_draft_helper_page()
@@ -395,9 +395,9 @@ class TestDraftHelperPage:
             "Status": ["a", "a", "a"],
             "News": ["", "", ""],
         })
-        with patch("scripts.draft.draft_helper.get_rotowire_season_rankings", return_value=rankings), \
-             patch("scripts.draft.draft_helper.get_transfer_news", return_value=news) as mock_news, \
-             patch("scripts.draft.draft_helper.get_club_transfer_news",
+        with patch("scripts.draft.draft_helper_service.get_rotowire_season_rankings", return_value=rankings), \
+             patch("scripts.draft.draft_helper_service.get_transfer_news", return_value=news) as mock_news, \
+             patch("scripts.draft.draft_helper_service.get_club_transfer_news",
                    return_value=pd.DataFrame()) as mock_clubs, \
              patch("scripts.draft.draft_helper._load_reference_data",
                    return_value=(availability, ["Man City", "Aston Villa", "Arsenal"])):
@@ -437,9 +437,9 @@ class TestDraftHelperPage:
             "Status": ["a", "a", "a"],
             "News": ["", "", ""],
         })
-        with patch("scripts.draft.draft_helper.get_rotowire_season_rankings", return_value=rankings), \
-             patch("scripts.draft.draft_helper.get_transfer_news", return_value=pd.DataFrame()), \
-             patch("scripts.draft.draft_helper.get_club_transfer_news", return_value=club_news), \
+        with patch("scripts.draft.draft_helper_service.get_rotowire_season_rankings", return_value=rankings), \
+             patch("scripts.draft.draft_helper_service.get_transfer_news", return_value=pd.DataFrame()), \
+             patch("scripts.draft.draft_helper_service.get_club_transfer_news", return_value=club_news), \
              patch("scripts.draft.draft_helper._load_reference_data",
                    return_value=(availability, ["Aston Villa", "Arsenal"])):
             from scripts.draft.draft_helper import show_draft_helper_page
@@ -451,10 +451,10 @@ class TestDraftHelperPage:
             "Overall Rank": [1], "Player": ["Erling Haaland"], "Team": ["MCI"],
             "Position": ["F"], "Points": [215.3], "PP/90": [7.1], "Pos Rank": [1],
         })
-        with patch("scripts.draft.draft_helper.get_rotowire_season_rankings", return_value=rankings), \
-             patch("scripts.draft.draft_helper.get_transfer_news",
+        with patch("scripts.draft.draft_helper_service.get_rotowire_season_rankings", return_value=rankings), \
+             patch("scripts.draft.draft_helper_service.get_transfer_news",
                    side_effect=RuntimeError("news feed down")), \
-             patch("scripts.draft.draft_helper.get_club_transfer_news",
+             patch("scripts.draft.draft_helper_service.get_club_transfer_news",
                    side_effect=RuntimeError("club feed down")):
             from scripts.draft.draft_helper import show_draft_helper_page
             show_draft_helper_page()

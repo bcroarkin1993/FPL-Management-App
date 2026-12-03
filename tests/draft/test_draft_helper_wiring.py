@@ -150,3 +150,23 @@ class TestBuildInboundCompetition:
         arrivals, out = build_inbound_competition(self._pool(), junk, PL_TEAMS)
         assert arrivals.empty
         assert (out["Minutes_Mult"] == 1.0).all()
+
+
+def test_the_summary_counts_only_players_on_this_board():
+    """A taken key from an earlier board (a player since dropped from the Top
+    400) used to reduce Available below what the board showed."""
+    from scripts.draft import draft_helper_service as svc
+    board = svc.mark(_rankings(), taken={"Ollie Watkins|AVL|F", "Gone Player|XXX|M"}, mine=())
+    assert svc.summary(board, {"Ollie Watkins|AVL|F", "Gone Player|XXX|M"}) == {
+        "available": 2, "taken": 1, "total": 3}
+
+
+def test_a_cached_read_with_nothing_new_keeps_the_last_result():
+    """Filtering reruns the page; an empty cached read must not blank the risk."""
+    from unittest.mock import patch
+    from scripts.draft import draft_helper_service as svc
+    prior = {"scored": _scored(), "arrivals": None, "minutes": None}
+    with patch.object(svc, "get_transfer_news", return_value=pd.DataFrame()), \
+         patch.object(svc, "get_club_transfer_news", return_value=pd.DataFrame()):
+        out = svc.assess_risk(_rankings(), pd.DataFrame(), PL_TEAMS, scan=False, prior=prior)
+    assert out["scored"] is prior["scored"]
