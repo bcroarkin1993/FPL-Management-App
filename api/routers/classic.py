@@ -24,9 +24,9 @@ import config
 from api.serialize import jsonable, table
 from scripts.classic import home_service as svc
 from scripts.classic import week_service
-from scripts.common import lineup_confirm, week_check, week_render
+from scripts.common import lineup_confirm, week_check
 from scripts.common.fpl_draft_api import get_current_gameweek
-from scripts.common.season_odds import caption_text, odds_table
+from api.routers._shared import deadline_stamp, odds_payload, week_items
 
 router = APIRouter(prefix="/api/classic", tags=["classic"])
 
@@ -111,17 +111,7 @@ def odds(league_id: int) -> dict:
     """
     data = _league(league_id)
     gw = _gameweek()
-    result = svc.season_odds(league_id, gw, data)
-    messages = [{"kind": k, "text": t} for k, t in result.messages]
-    if result.sim is None:
-        return jsonable({"status": "message", "messages": messages})
-    tbl, error = odds_table(result)
-    if error:
-        return jsonable({"status": "error", "error": error})
-    return jsonable({"status": "ok", "table": table(tbl),
-                     "playoff_places": result.kwargs["playoff_places"],
-                     "caption": caption_text(**result.kwargs),
-                     "notes": messages})
+    return jsonable(odds_payload(svc.season_odds(league_id, gw, data)))
 
 
 @router.get("/leagues/{league_id}/progression")
@@ -178,15 +168,10 @@ def week(league_id: Optional[int] = None, scoring_type: str = "") -> dict:
         "authed": view.authed,
         "signature": view.signature,
         "caveat": week_service.squad_caveat(view),
-        # "GW14 · Sat Dec 6, 6:30 AM ET · in 3 days", formatted once, server-side.
-        "deadline_stamp": week_render.deadline_stamp(view.items).replace("&middot;", "·"),
+        "deadline_stamp": deadline_stamp(view.items),
         "can_confirm_xi": week_service.can_confirm_xi(view),
         "worst": week_check.worst_status(view.items),
-        "items": [dict(
-            key=i.key, title=i.title, status=i.status, verdict=i.verdict,
-            detail=i.detail, page=i.page, section=i.section,
-            evidence=i.evidence, flagged=i.key in flagged,
-            pill=week_service.PILL_TEXT.get(i.key, i.title)) for i in view.items],
+        "items": week_items(view.items, flagged, week_service.PILL_TEXT),
         "flagged": [i.key for i in view.flagged],
         "plan": view.plan,
     })
