@@ -17,6 +17,7 @@ export default function Layout() {
                 <NavLink
                   key={p.label}
                   to={p.path}
+                  end
                   className={({ isActive }) =>
                     `block rounded-md px-2 py-1.5 ${isActive ? "bg-panel text-accent" : "hover:bg-panel/60"}`
                   }

@@ -45,7 +45,7 @@ export const SECTIONS: Section[] = [
       { icon: "🏠", label: "Home", path: "/draft" },
       legacy("📅", "Fixture Projections"),
       { icon: "🔄", label: "Waiver Wire", path: "/draft/waivers" },
-      legacy("🔀", "Trade Analyzer"),
+      { icon: "🔀", label: "Trade Analyzer", path: "/draft/trades" },
       legacy("👥", "Team Analysis"),
       legacy("🏆", "League Analysis"),
       legacy("📝", "Draft Helper"),
