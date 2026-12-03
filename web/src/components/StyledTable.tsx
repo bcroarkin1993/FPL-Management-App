@@ -21,6 +21,27 @@ export interface TableOptions {
   /** Render a cell yourself (streak pills, etc.). */
   cell?: Record<string, (v: Cell, row: Row) => React.ReactNode>;
   sortable?: boolean;
+  /** A fixed colour range per column, instead of the rows' own min/max --
+   *  one range across a grid's week columns, or a fixed 1-5 for FDR. */
+  range?: Record<string, [number, number]>;
+  /** Colour a column by another (usually hidden) column's value: a fixture
+   *  cell coloured by its FDR rather than by its text. */
+  colourBy?: Record<string, string>;
+  /** Render at most this many rows (legacy shows the top 300). */
+  limit?: number;
+  /** Scroll vertically past this height, header pinned. */
+  maxHeight?: number;
+}
+
+/** "{:.1f}" / "{:.0f}%" / "{:+.2f}" -- the legacy col_formats, as functions. */
+export function pyFormat(spec: string): (v: number) => string {
+  const m = spec.match(/^\{:(\+)?\.(\d+)f\}(%?)$/);
+  if (!m) return (v) => String(v);
+  const [, plus, digits, pct] = m;
+  return (v) => (plus && v >= 0 ? "+" : "") + v.toFixed(Number(digits)) + (pct ?? "");
+}
+export function pyFormats(specs: Record<string, string> = {}): Record<string, (v: number) => string> {
+  return Object.fromEntries(Object.entries(specs).map(([k, v]) => [k, pyFormat(v)]));
 }
 
 /** The dark table every legacy page draws with `render_styled_table`, on
@@ -33,15 +54,21 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
   const ranges = useMemo(() => {
     const out: Record<string, [number, number]> = {};
     for (const c of [...(opts.positive ?? []), ...(opts.negative ?? [])]) {
-      const vals = table.rows.map((r) => r[c]).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      if (opts.range?.[c]) {
+        out[c] = opts.range[c];
+        continue;
+      }
+      const src = opts.colourBy?.[c] ?? c;
+      const vals = table.rows.map((r) => r[src]).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
       if (vals.length) out[c] = [Math.min(...vals), Math.max(...vals)];
     }
     return out;
-  }, [table, opts.positive, opts.negative]);
+  }, [table, opts.positive, opts.negative, opts.range, opts.colourBy]);
+  const visible = useMemo(() => table.columns.filter((c) => !c.startsWith("_")), [table.columns]);
 
   const columns = useMemo<ColumnDef<Row>[]>(
     () =>
-      table.columns.map((c) => ({
+      visible.map((c) => ({
         id: c,
         accessorFn: (r: Row) => r[c],
         header: c,
@@ -57,7 +84,7 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
           return v ?? "—";
         },
       })),
-    [table.columns, opts.cell, opts.format],
+    [visible, opts.cell, opts.format],
   );
 
   const t = useReactTable({
@@ -70,20 +97,21 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
     enableSorting: opts.sortable ?? true,
   });
 
-  const colour = (c: string, v: Cell) => {
+  const colour = (c: string, v: Cell, row: Row) => {
+    if (opts.colourBy?.[c]) v = row[opts.colourBy[c]] ?? null;
     if (typeof v !== "number" || !ranges[c]) return undefined;
     const [lo, hi] = ranges[c];
     const dir = opts.negative?.includes(c) ? "negative" : "positive";
     return valueRgb(v, lo, hi, dir) ?? undefined;
   };
-  const align = (c: string) => (opts.left?.includes(c) || c === "Team" || c === "Manager" ? "text-left" : "text-center");
+  const align = (c: string) => (opts.left?.includes(c) || c === "Player" || c === "Team" || c === "Manager" ? "text-left" : "text-center");
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-border">
+    <div className="overflow-auto rounded-lg border border-border" style={opts.maxHeight ? { maxHeight: opts.maxHeight } : undefined}>
       <table className="w-full border-collapse text-sm">
         <thead>
           {t.getHeaderGroups().map((hg) => (
-            <tr key={hg.id} className="bg-panel-2">
+            <tr key={hg.id} className="sticky top-0 z-10 bg-panel-2">
               {hg.headers.map((h) => (
                 <th
                   key={h.id}
@@ -98,13 +126,13 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
           ))}
         </thead>
         <tbody>
-          {t.getRowModel().rows.map((r, i) => (
+          {t.getRowModel().rows.slice(0, opts.limit ?? Infinity).map((r, i) => (
             <tr key={r.id} className={i % 2 ? "bg-panel/60" : "bg-panel"}>
               {r.getVisibleCells().map((cell) => (
                 <td
                   key={cell.id}
                   className={`whitespace-nowrap border-b border-rule px-3 py-1.5 ${align(cell.column.id)}`}
-                  style={{ color: colour(cell.column.id, cell.getValue() as Cell) }}
+                  style={{ color: colour(cell.column.id, cell.getValue() as Cell, r.original) }}
                 >
                   {flexRender(cell.column.columnDef.cell, cell.getContext())}
                 </td>

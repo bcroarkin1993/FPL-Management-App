@@ -41,10 +41,25 @@ export function Notice({ kind, text }: Message) {
   );
 }
 
-/** The only Markdown the services emit is **bold**. */
+/** The inline Markdown the services and captions use: **bold**, *italic*
+ *  and `code`. Nothing else -- these strings are ours, not user content. */
 export function Md({ text }: { text: string }) {
-  const parts = text.split(/\*\*(.+?)\*\*/g);
-  return <>{parts.map((p, i) => (i % 2 ? <strong key={i}>{p}</strong> : p))}</>;
+  const parts = text.split(/(\*\*.+?\*\*|\*[^*\s][^*]*?\*|`[^`]+`)/g);
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.startsWith("**") && p.endsWith("**") && p.length > 4 ? (
+          <strong key={i}>{p.slice(2, -2)}</strong>
+        ) : p.startsWith("*") && p.endsWith("*") && p.length > 2 ? (
+          <em key={i}>{p.slice(1, -1)}</em>
+        ) : p.startsWith("`") && p.endsWith("`") && p.length > 2 ? (
+          <code key={i} className="rounded bg-panel px-1 text-[0.9em]">{p.slice(1, -1)}</code>
+        ) : (
+          p
+        ),
+      )}
+    </>
+  );
 }
 
 export function Caption({ children }: { children: ReactNode }) {

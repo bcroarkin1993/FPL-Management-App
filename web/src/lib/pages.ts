@@ -30,7 +30,7 @@ export const SECTIONS: Section[] = [
       legacy("📋", "Gameweek Review"),
       legacy("📅", "Gameweek Fixtures"),
       legacy("📋", "Projected Lineups"),
-      legacy("📊", "Projections Hub"),
+      { icon: "📊", label: "Projections Hub", path: "/projections" },
       legacy("📈", "Player Statistics"),
       legacy("💰", "Price Changes"),
       legacy("🚦", "Availability"),

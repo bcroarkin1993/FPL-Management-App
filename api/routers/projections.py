@@ -18,6 +18,8 @@ from fastapi import APIRouter, Query
 
 import config
 from api.serialize import jsonable, table
+from scripts.common.scraping import (FFP_CLEAN_SHEET_URL, FFP_GOAL_ASSIST_URL,
+                                     FFP_POINTS_PREDICTOR_URL)
 from scripts.fpl import projections_service as svc
 
 router = APIRouter(prefix="/api/projections", tags=["projections"])
@@ -77,7 +79,7 @@ def ffp() -> dict:
     show, messages = svc.ffp_gate(feed, _gw())
     out = {"gameweek": feed.gameweek or _gw(), "show": show,
            "messages": [{"kind": k, "text": t} for k, t in messages],
-           "updated": feed.updated}
+           "updated": feed.updated, "source_url": FFP_POINTS_PREDICTOR_URL}
     if show:
         data = svc.ffp_table(feed)
         df = svc.ffp_display(data["df"])
@@ -97,7 +99,8 @@ def horizon(weeks: int = Query(0, ge=0, le=6), sort: str = "Total",
     data = svc.horizon_data(gw, config.ROTOWIRE_URL)
     if data["status"] != "ok":
         return jsonable({"status": data["status"], "message": data["message"],
-                         "updated": data.get("updated")})
+                         "updated": data.get("updated"),
+                         "source_url": FFP_POINTS_PREDICTOR_URL})
     gws = data["gws"]
     weeks = len(gws) if not weeks else min(weeks, len(gws))
     built = svc.horizon_grid(data, weeks)
@@ -113,7 +116,7 @@ def horizon(weeks: int = Query(0, ge=0, le=6), sort: str = "Total",
         "fixtures": table(fixture_rows),
         "fdr": colour,
         "caption": svc.horizon_caption(data, built["shown"], gw),
-        "updated": data.get("updated"),
+        "updated": data.get("updated"), "source_url": FFP_POINTS_PREDICTOR_URL,
     })
 
 
@@ -123,7 +126,8 @@ def goals() -> dict:
     show, messages = svc.ffp_gate(feed, _gw())
     out = {"gameweek": feed.gameweek or _gw(), "show": show,
            "messages": [{"kind": k, "text": t} for k, t in messages],
-           "updated": feed.updated, "caption": svc._ffp_caption(feed)}
+           "updated": feed.updated, "caption": svc._ffp_caption(feed),
+           "source_url": FFP_GOAL_ASSIST_URL}
     if show:
         df = svc.goalscorer_table()
         out["table"] = table(df) if df is not None else None
@@ -136,7 +140,8 @@ def clean_sheets() -> dict:
     show, messages = svc.ffp_gate(feed, _gw())
     out = {"gameweek": feed.gameweek or _gw(), "show": show,
            "messages": [{"kind": k, "text": t} for k, t in messages],
-           "updated": feed.updated, "caption": svc._ffp_caption(feed)}
+           "updated": feed.updated, "caption": svc._ffp_caption(feed),
+           "source_url": FFP_CLEAN_SHEET_URL}
     if show:
         df = svc.clean_sheet_table()
         out["table"] = None if df is None else table(df)

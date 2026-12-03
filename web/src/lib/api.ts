@@ -212,3 +212,86 @@ export type DraftWeek =
       items: WeekItem[];
       flagged: string[];
     };
+
+// ---------------------------------------------------------------------------
+// Projections Hub (api/routers/projections.py)
+// ---------------------------------------------------------------------------
+export type Tile =
+  | { ok: false; label: string; reason: string }
+  | { ok: true; label: string; player?: string; value: number; note: string; wide?: number };
+export interface HealthSegment {
+  short: string;
+  weight: string | null;
+  kind: "down" | "note" | "age" | null;
+  text: string;
+}
+export type Blended =
+  | { gameweek: number; status: "no_sources" | "no_pool"; message: string }
+  | {
+      gameweek: number;
+      status: "ok";
+      board: Table;
+      tiles: Tile[];
+      health: { tone: "bad" | "warn" | "ok"; verdict: string; segments: HealthSegment[] } | null;
+      sources: Table;
+      sparklines: { gws?: number[]; lo?: number; hi?: number; series?: Record<string, (number | null)[]> };
+      owned: { key: string; label: string; colour: string; codes: number[] }[];
+      expected_to_start_pct: number;
+    };
+export interface GateMessage {
+  kind: "info" | "warning" | "success";
+  text: string;
+}
+export interface RotowireTab {
+  gameweek: number;
+  status: "ok" | "no_url" | "stale" | "failed";
+  message: string | null;
+  url: string | null;
+  updated: string | null;
+  table?: Table;
+}
+export interface FfpTab {
+  gameweek: number;
+  source_url?: string;
+  show: boolean;
+  messages: GateMessage[];
+  updated: string | null;
+  table?: Table;
+  formats?: Record<string, string>;
+  gradient?: string[];
+  sort_col?: string | null;
+  notice?: string | null;
+  caption?: string;
+}
+export type HorizonData =
+  | { status: "unavailable" | "no_gameweeks" | "unresolved"; message: string; updated: string | null; source_url?: string }
+  | {
+      status: "ok";
+      gameweek: number;
+      gameweeks: number[];
+      weeks: number;
+      shown: number[];
+      label_cols: string[];
+      span: [number, number] | null;
+      sort: string;
+      desc: boolean;
+      points: Table;
+      fixtures: Table;
+      fdr: Record<string, (number | null)[]>;
+      caption: string[];
+      updated: string | null;
+      source_url?: string;
+    };
+export interface OddsTab {
+  gameweek: number;
+  source_url?: string;
+  show: boolean;
+  messages: GateMessage[];
+  caption: string;
+  table?: Table | null;
+}
+export interface MatchGroup {
+  gameweek: number | null;
+  matches: { home: string; away: string; kickoff_text: string; home_pct: number; draw_pct: number; away_pct: number }[];
+}
+export type MatchOdds = { status: "no_key" } | { status: "failed"; message: string } | { status: "ok"; groups: MatchGroup[] };
