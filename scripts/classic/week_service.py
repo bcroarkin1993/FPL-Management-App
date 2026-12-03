@@ -55,6 +55,20 @@ FIXTURE_HORIZON_WEEKS = 6
 #: `ffp_feed._memoised`.
 CACHE_TTL = 120
 
+#: What each pill says. Deliberately shorter than the row's own verdict: the bar
+#: is scanned, the rows are read.
+PILL_TEXT = {
+    "squad": "Squad not current",
+    "availability": "Fitness",
+    "fixtures": "Fixtures",
+    "lineup": "Your XI",
+    "transfers": "Transfers",
+    "chips": "Chips",
+    "prices": "Prices",
+    "opponent": "This week",
+    "deadline": "Deadline",
+}
+
 
 # ------------------------------------------------------------------
 # Inputs. Each resolves one question and degrades to None, never to a default:

@@ -1,0 +1,57 @@
+"""The FastAPI application the React app talks to.
+
+Deliberately thin, the Personal Finance rule: routers translate HTTP into calls
+on the page services (``scripts/**/<page>_service.py``), which the legacy
+Streamlit app calls too. No business logic lives here, so the two frontends
+cannot disagree about a number.
+
+Local and single-user: bound to 127.0.0.1 by ``make api`` / ``./app``, with no
+authentication. Do not expose it on a network interface as it stands.
+
+Run: ``venv/bin/uvicorn api.app:app --reload --port 8000``
+"""
+
+from __future__ import annotations
+
+import logging
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from api.routers import classic, health
+
+_logger = logging.getLogger("fpl_app.api")
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="FPL Management API",
+        version="0.1.0",
+        # One consumer (web/), so no browsable schema.
+        docs_url=None, redoc_url=None, openapi_url=None,
+    )
+    app.include_router(health.router)
+    app.include_router(classic.router)
+
+    @app.middleware("http")
+    async def headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        # The client caches through TanStack Query, where each query states its
+        # own staleness; a second HTTP cache under it would fight that.
+        response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
+    @app.exception_handler(Exception)
+    async def unhandled(request: Request, exc: Exception) -> JSONResponse:
+        # A traceback names paths and sometimes data; it goes to the log, and
+        # the client gets a reason it can show.
+        _logger.exception("Unhandled error on %s", request.url.path)
+        return JSONResponse(status_code=500,
+                            content={"detail": "Internal error: %s" % type(exc).__name__})
+
+    return app
+
+
+app = create_app()

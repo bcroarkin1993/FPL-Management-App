@@ -43,6 +43,7 @@ from scripts.classic import week_service
 from scripts.classic.week_service import (  # noqa: F401
     CACHE_TTL,
     FIXTURE_HORIZON_WEEKS,
+    PILL_TEXT,
     WeekView,
     build_week,
     can_confirm_xi,
@@ -58,19 +59,7 @@ _STATUS_STYLE = {
     week_check.STATUS_ACT: ("❗", cards.BAD),
 }
 
-#: What each pill says. Deliberately shorter than the row's own verdict: the bar
-#: is scanned, the rows are read.
-_PILL_TEXT = {
-    "squad": "Squad not current",
-    "availability": "Fitness",
-    "fixtures": "Fixtures",
-    "lineup": "Your XI",
-    "transfers": "Transfers",
-    "chips": "Chips",
-    "prices": "Prices",
-    "opponent": "This week",
-    "deadline": "Deadline",
-}
+_PILL_TEXT = PILL_TEXT
 
 
 # ------------------------------------------------------------------
