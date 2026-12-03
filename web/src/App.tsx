@@ -4,6 +4,7 @@ import ClassicHome from "./pages/classic/Home";
 import DraftHome from "./pages/draft/Home";
 import WaiverWire from "./pages/draft/WaiverWire";
 import TradeAnalyzer from "./pages/draft/TradeAnalyzer";
+import DraftHelper from "./pages/draft/DraftHelper";
 import ProjectionsHub from "./pages/projections/Hub";
 
 export default function App() {
@@ -15,6 +16,7 @@ export default function App() {
         <Route path="/draft" element={<DraftHome />} />
         <Route path="/draft/waivers" element={<WaiverWire />} />
         <Route path="/draft/trades" element={<TradeAnalyzer />} />
+        <Route path="/draft/helper" element={<DraftHelper />} />
         <Route path="/projections" element={<ProjectionsHub />} />
         <Route path="*" element={<Navigate to="/classic" replace />} />
       </Route>
