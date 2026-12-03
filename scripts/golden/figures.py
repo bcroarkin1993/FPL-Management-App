@@ -343,6 +343,27 @@ def trade_figures(g: Dict[str, Any]) -> None:
                        "show_trade_analyzer_page", overrides)
 
 
+#: The Draft Helper as it renders before and after a transfer-news scan.
+HELPER_VIEWS = (("default", {}), ("scanned", {"\U0001F50D Scan transfer news": True}))
+
+
+def helper_figures(g: Dict[str, Any]) -> None:
+    """The Draft Helper board, in each view of `HELPER_VIEWS`.
+
+    The background prefetch is stubbed (its threads would fetch outside the
+    render, and so outside what a replay can serve) and the progress text's
+    clock is pinned, so "about Ns left" cannot vary between runs.
+    """
+    import types
+    stub = types.SimpleNamespace(time=lambda: 0.0)
+    for name, overrides in HELPER_VIEWS:
+        with mock.patch("scripts.draft.draft_helper.start_transfer_news_prefetch"), \
+             mock.patch("scripts.draft.draft_helper.start_club_news_prefetch"), \
+             mock.patch("scripts.draft.draft_helper.time", stub):
+            capture_render(g, f"helper.{name}", "scripts.draft.draft_helper",
+                           "show_draft_helper_page", overrides)
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -357,6 +378,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "hub": lambda: hub_figures(g),
         "waiver": lambda: (waiver_figures(g) if meta.get("draft_league_id") else None),
         "trade": lambda: (trade_figures(g) if meta.get("draft_league_id") else None),
+        "helper": lambda: helper_figures(g),
         "classic": lambda: classic_home_figures(
             g, [int(x) for x in meta.get("classic_league_ids") or []],
             meta.get("classic_team_id"), gw),

@@ -20,12 +20,34 @@ class StopRender(Exception):
     """`st.stop()` -- ends the renderer, as it ends a script run."""
 
 
+class SessionState(dict):
+    """`st.session_state`, which pages read both as a dict and by attribute."""
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(name)
+
+    def __setattr__(self, name, value):
+        self[name] = value
+
+
+class _ColumnConfig:
+    """`st.column_config.NumberColumn(...)` and friends: inert descriptions."""
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
 class FakeSt:
+    column_config = _ColumnConfig()
+
     def __init__(self, log: Optional[List[tuple]] = None,
                  overrides: Optional[Dict[str, Any]] = None):
         self.log: List[tuple] = [] if log is None else log
         self.overrides: Dict[str, Any] = overrides or {}
-        self.session_state: Dict[str, Any] = {}
+        self.session_state: Dict[str, Any] = SessionState()
 
     # -- recording ----------------------------------------------------------
     def _rec(self, kind, *payload):
@@ -76,6 +98,12 @@ class FakeSt:
 
     def progress(self, value=0, text=None, **k):
         self._rec("progress", float(value), str(text or ""))
+        return self._child()  # a handle: the page calls .progress() / .empty() on it
+
+    def data_editor(self, df, *a, **k):
+        # Recorded as a table: an editor's initial contents are what it draws.
+        self._rec("table", df, {})
+        return df
 
     def plotly_chart(self, fig, *a, **k):
         traces = []
