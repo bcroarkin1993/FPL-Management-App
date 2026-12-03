@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, is_dataclass
 from typing import Any, Dict, Iterable, List, Optional
+from unittest import mock
 
 import pandas as pd
 
@@ -230,6 +231,73 @@ def classic_home_figures(g: Dict[str, Any], league_ids: List[int], team_id: Opti
 
 
 # ---------------------------------------------------------------------------
+# Projections Hub -- frozen as the legacy page renders it
+# ---------------------------------------------------------------------------
+#: (figure prefix, renderer name on scripts.fpl.player_projections, widget overrides)
+HUB_SECTIONS = (
+    ("blended", "render_blended_projections", {}),
+    ("rotowire", "render_rotowire_projections", {}),
+    ("ffp", "render_ffp_data", {}),
+    ("horizon_points", "render_horizon", {}),
+    ("horizon_fixtures", "render_horizon", {"horizon_view": "Fixtures"}),
+    ("goals", "render_goalscorer_odds", {}),
+    ("clean_sheets", "render_clean_sheet_odds", {}),
+    ("match_odds", "render_match_odds", {}),
+    ("accuracy", "render_accuracy", {}),
+)
+
+_TABLE_KWARGS = ("col_formats", "positive_color_cols", "negative_color_cols",
+                 "color_range_overrides", "color_values", "title")
+
+
+def hub_figures(g: Dict[str, Any]) -> None:
+    """Every Hub section, through its legacy renderer, against `FakeSt`.
+
+    The Hub assembled its boards inline in its render functions, so there was no
+    data function to freeze before extracting one. What is frozen instead is
+    what the page *draws* -- every table (all cells, plus the colour and format
+    rules), every message, tile and chart trace, in order -- with each widget
+    at its default. The legacy page renders from the service once the logic
+    moves, so an unchanged recording is the proof the move changed nothing.
+    """
+    from scripts.fpl import player_projections as pp
+    from scripts.golden.fake_st import FakeSt, StopRender
+
+    for name, renderer, overrides in HUB_SECTIONS:
+        p = f"hub.{name}"
+        log: List[tuple] = []
+        fake = FakeSt(log, overrides)
+
+        def table(df, *a, **k):
+            log.append(("table", df, {key: k.get(key) for key in _TABLE_KWARGS
+                                      if k.get(key) is not None}))
+
+        with mock.patch.object(pp, "st", fake), \
+                mock.patch.object(pp, "render_styled_table", table):
+            try:
+                getattr(pp, renderer)()
+                g[f"{p}.status"] = "ok"
+            except StopRender:
+                g[f"{p}.status"] = "stopped"
+            except Exception as exc:  # a broken section is a figure
+                g[f"{p}.status"] = f"error: {type(exc).__name__}: {exc}"
+
+        n_table, text = 0, []
+        for entry in log:
+            if entry[0] == "table":
+                _, df, kwargs = entry
+                tp = f"{p}.table{n_table}"
+                frame_figures(g, tp, df.reset_index(drop=True))
+                for key, value in kwargs.items():
+                    g[f"{tp}.{key}"] = scalar(value)
+                n_table += 1
+            else:
+                text.append(scalar(list(entry)))
+        g[f"{p}.tables"] = n_table
+        g[f"{p}.drawn"] = text
+
+
+# ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
     g: Dict[str, Any] = {}
@@ -240,6 +308,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
                                              int(meta["draft_team_id"]), gw)
                           if meta.get("draft_league_id") and meta.get("draft_team_id")
                           else None),
+        "hub": lambda: hub_figures(g),
         "classic": lambda: classic_home_figures(
             g, [int(x) for x in meta.get("classic_league_ids") or []],
             meta.get("classic_team_id"), gw),

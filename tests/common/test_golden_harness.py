@@ -199,3 +199,26 @@ class TestDiff:
 
     def test_identical_is_empty(self):
         assert diff({"a": [1, 2]}, {"a": [1, 2]}) == []
+
+
+def test_fake_st_answers_widgets_with_defaults_and_records_output():
+    """The Hub is frozen by running its renderers against this, so a widget
+    must answer as Streamlit would by default -- or the frozen page is not the
+    page a user sees."""
+    from scripts.golden.fake_st import FakeSt
+    import numpy as np
+    import plotly.graph_objects as go
+
+    log = []
+    st = FakeSt(log, {"horizon_view": "Fixtures"})
+    a, b = st.columns([2, 1])
+    assert a.text_input("Search") == ""
+    assert b.multiselect("Pos", ["G", "D"], default=[]) == []
+    assert st.radio("Show", ["Points", "Fixtures"], key="horizon_view") == "Fixtures"
+    assert st.selectbox("Sort", ["Total", "GW1"]) == "Total"
+    assert st.select_slider("Weeks", options=[2, 3, 4], value=4) == 4
+    with st.expander("x"):
+        st.caption("inside")
+    st.plotly_chart(go.Figure(go.Scatter(x=np.array([1.0, 2.0]), y=np.array([3.0, 4.0]))))
+    assert ("caption", "inside") in log
+    assert log[-1][0] == "plotly" and log[-1][1][0][1] == 2
