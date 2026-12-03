@@ -329,6 +329,20 @@ def waiver_figures(g: Dict[str, Any]) -> None:
                        also_st=("scripts.common.scraping",))
 
 
+#: The Trade Analyzer's views: the defaults, and with 3-for-3 searched too.
+TRADE_VIEWS = (
+    ("default", {}),
+    ("all_sizes", {"ta_trade_types": ["1-for-1", "2-for-2", "3-for-3"]}),
+)
+
+
+def trade_figures(g: Dict[str, Any]) -> None:
+    """The Draft Trade Analyzer as it renders, in each view of `TRADE_VIEWS`."""
+    for name, overrides in TRADE_VIEWS:
+        capture_render(g, f"trade.{name}", "scripts.draft.trade_analyzer",
+                       "show_trade_analyzer_page", overrides)
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -342,6 +356,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
                           else None),
         "hub": lambda: hub_figures(g),
         "waiver": lambda: (waiver_figures(g) if meta.get("draft_league_id") else None),
+        "trade": lambda: (trade_figures(g) if meta.get("draft_league_id") else None),
         "classic": lambda: classic_home_figures(
             g, [int(x) for x in meta.get("classic_league_ids") or []],
             meta.get("classic_team_id"), gw),

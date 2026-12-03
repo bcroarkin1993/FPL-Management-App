@@ -158,7 +158,9 @@ class FakeSt:
     def multiselect(self, label, options, default=None, key=None, **k):
         return self._override(label, key, list(default or []))
 
-    def slider(self, label, min_value=None, max_value=None, value=None, key=None, **k):
+    # Streamlit's own positional order: label, min, max, value, step.
+    def slider(self, label, min_value=None, max_value=None, value=None, step=None,
+               format=None, key=None, **k):
         return self._override(label, key, value if value is not None else min_value)
 
     def select_slider(self, label, options=(), value=None, key=None, **k):
@@ -166,7 +168,8 @@ class FakeSt:
         return self._override(label, key, value if value is not None
                               else (opts[0] if opts else None))
 
-    def number_input(self, label, min_value=None, max_value=None, value=None, key=None, **k):
+    def number_input(self, label, min_value=None, max_value=None, value=None, step=None,
+                     format=None, key=None, **k):
         return self._override(label, key, value if value is not None else min_value)
 
     def __getattr__(self, name):
