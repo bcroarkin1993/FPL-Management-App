@@ -127,11 +127,11 @@ class TestWaiverWirePage:
         `compute_healthy_form`, one HTTP request per player, came to run for
         real inside a test body wrapped in `except Exception: pass`."""
         with patch("scripts.draft.waiver_core.get_current_gameweek", return_value=25), \
-             patch("scripts.draft.waiver_wire.get_league_player_ownership", return_value={}), \
-             patch("scripts.draft.waiver_wire.get_league_element_states", return_value={}), \
-             patch("scripts.draft.waiver_wire.get_draft_transaction_window", return_value={}), \
-             patch("scripts.draft.waiver_wire.get_league_entries", return_value={}), \
-             patch("scripts.draft.waiver_wire.get_fpl_player_mapping", return_value={}), \
+             patch("scripts.draft.waiver_service.get_league_player_ownership", return_value={}), \
+             patch("scripts.draft.waiver_service.get_league_element_states", return_value={}), \
+             patch("scripts.draft.waiver_service.get_draft_transaction_window", return_value={}), \
+             patch("scripts.draft.waiver_service.get_league_entries", return_value={}), \
+             patch("scripts.draft.waiver_service.get_fpl_player_mapping", return_value={}), \
              patch("scripts.draft.waiver_core.get_fpl_player_mapping", return_value={}), \
              patch("scripts.draft.waiver_core.get_rotowire_player_projections", return_value=pd.DataFrame()), \
              patch("scripts.draft.waiver_core.merge_fpl_players_and_projections", return_value=pd.DataFrame()), \

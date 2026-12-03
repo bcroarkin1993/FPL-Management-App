@@ -115,6 +115,7 @@ from scripts.common.return_watch import (
     return_phrase,
     role_phrase,
 )
+from scripts.draft import waiver_service as svc
 from scripts.draft.waiver_core import (
     BOARD_NO_PROJECTIONS,
     WaiverDataUnavailable,
@@ -410,162 +411,59 @@ def _outlook_pill(band: str) -> str:
             f'font-size:0.8em;font-weight:bold;margin-left:8px;">{label}</span>')
 
 
+def _bold(text: str) -> str:
+    """The service's **bold** as HTML, for the cards drawn as markup."""
+    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
+
+
 def _render_waiver_queue(order: List[Dict], my_entry_id, stats: Optional[Dict] = None,
                          free_agency: bool = False):
-    """The league's waiver order, with this manager's slot marked.
-
-    Rendered because the number on the banner card ("pick 7 of 10") is only half
-    the story — which *teams* pick ahead of you is what makes a contested target
-    predictable.
-
-    ``waiver_pick`` is always the order for the **next** round, so in free agency
-    it is a forward-looking fact rather than a live one. It stays on the page —
-    planning the next round is exactly what you do during free agency — but the
-    title and caption say which round it describes, since the same number read as
-    current would imply a queue that is not running.
-    """
-    if not order:
+    """The league's waiver order, with this manager's slot marked
+    (`svc.queue_summary`). Which *teams* pick ahead of you is what makes a
+    contested target predictable."""
+    q = svc.queue_summary(order, my_entry_id, stats, free_agency)
+    if not q:
         return
-
-    pick = my_waiver_pick(order, my_entry_id)
-    n_ahead = len(managers_ahead(order, my_entry_id))
-    _when = "next waiver round" if free_agency else "waiver order"
-    title = (f"{_when.capitalize()} — you pick {pick} of {len(order)}"
-             if pick else f"{_when.capitalize()} ({len(order)} teams)")
-
-    with st.expander(title, expanded=False):
+    with st.expander(q["title"], expanded=False):
         rows = []
-        for row in order:
-            mine = row.get("entry_id") == my_entry_id
-            colour = "#4ecca3" if mine else "#e0e0e0"
-            marker = " &larr; you" if mine else ""
-            rows.append(
-                f'<div style="padding:4px 10px;color:{colour};">'
-                f'<b>{row["pick"]}.</b> {row["team_name"]}{marker}</div>'
-            )
+        for row in q["rows"]:
+            colour = "#4ecca3" if row["mine"] else "#e0e0e0"
+            marker = " &larr; you" if row["mine"] else ""
+            rows.append(f'<div style="padding:4px 10px;color:{colour};">'
+                        f'<b>{row["pick"]}.</b> {row["team"]}{marker}</div>')
         st.markdown(compact_html(
             '<div style="background:linear-gradient(135deg,#1a1a2e 0%,#16213e 100%);'
             'border:1px solid #333;border-radius:10px;padding:10px;color:#e0e0e0;">'
             + "".join(rows) + '</div>'
         ), unsafe_allow_html=True)
-
-        st.caption(
-            ("Free agency is open, so this applies to the **next** waiver round "
-             "rather than to anything you do today. " if free_agency else "")
-            + "FPL re-derives this order from the standings each gameweek — the "
-            "bottom team claims first — and a **successful** claim sends that "
-            "manager to the back of the queue for the rest of the round. A "
-            "**failed** claim costs nothing, so rank your claims by what you "
-            "actually want rather than by what you think you can get."
-        )
-
-        _rate = (stats or {}).get("participation_rate_recent")
-        if _rate is None:
-            _rate = (stats or {}).get("participation_rate")
-        if stats and _rate is not None and n_ahead:
-            gone = expected_gone_before(pick, _rate)
-            # The recent window, not the whole season. Measured live on this
-            # league the two were 63% and 71%: the rounds just after a draft are
-            # churn, and quoting them reports the league as more active than it is.
-            _recent = stats.get("recent_events") or []
-            _scope = (f"the last {len(_recent)} waiver round"
-                      f"{'s' if len(_recent) != 1 else ''}"
-                      if _recent else
-                      f"{stats['events_observed']} waiver round"
-                      f"{'s' if stats['events_observed'] != 1 else ''}")
-            line = (
-                f"Across {_scope} in this league, "
-                f"{_rate * 100:.0f}% of managers claimed in a "
-                f"given round — so expect roughly **{gone:.0f}** of the {n_ahead} "
-                f"managers ahead of you to take a player before your first claim "
-                f"is looked at."
-            )
-            _rates = stats.get("position_claim_rates") or {}
-            if _rates and n_ahead:
-                _per_pos = ", ".join(
-                    f"{POSITION_CODE_TO_LABEL.get(p, p)} {expected_taken_at_position(p, n_ahead, _rates):.1f}"
-                    for p in ("G", "D", "M", "F") if _rates.get(p) is not None
-                )
-                if _per_pos:
-                    line += (f" By position, the players they typically take are: "
-                             f"{_per_pos}.")
-                    # The badges are suppressed in free agency, so pointing at
-                    # them there would describe something not on the page.
-                    line += (" That is what the reachability badge on each "
-                             "suggestion is calibrated on, rather than how badly "
-                             "a rival is ranked somewhere."
-                             if not free_agency else
-                             " That is what the reachability badges will be "
-                             "calibrated on once the next waiver round opens.")
-            if stats.get("contested_share") is not None:
-                line += (f" {stats['contested_share'] * 100:.0f}% of successful "
-                         f"claims were for a player someone else also wanted")
-                peak = stats.get("max_contention") or 0
-                if peak > 1:
-                    line += f" (peak: {peak} managers on one player)"
-                line += "."
-            st.caption(line)
+        st.caption(q["caption"])
+        if q["stats_line"]:
+            st.caption(q["stats_line"])
 
 
 def _render_claim_plan(suggestions: List[Dict], free_agency: bool = False,
                        lane: str = LANE_HOLD, lane_label: str = ""):
-    """The priority-ordered list of claims to submit to FPL.
-
-    FPL asks you to rank your waiver requests, and the instinct is to lead with
-    something safe. That is backwards: processing walks down your list until one
-    claim succeeds, and only a *success* costs your slot — so a long shot at the
-    top is free. ``rank_claim_plan()`` carries that rule and its evidence.
-
-    **In free agency none of that applies**, so the framing changes rather than
-    the list. There is no queue to be processed in, no priority to spend and
-    nothing to be beaten to: each add simply happens. The ordering still earns
-    its place, because every add costs a drop and the pool shrinks as the rest of
-    the league acts, but presenting it as a ranked *request* list would describe
-    a mechanic that is not running.
-    """
-    # **One plan per lane.** A rental and a rest-of-season claim are not
-    # comparable in a single priority order -- they are ranked in different
-    # currencies and answer different questions -- so merging them would stamp a
-    # submission order on a list that has no single meaning. The caller renders
-    # one expander per lane and names which it is.
-    plan = rank_claim_plan([x for x in suggestions
-                            if x.get('lane', LANE_HOLD) == lane])
-    if len(plan) < 2:
+    """The priority-ordered list of claims to submit, one per lane
+    (`svc.claim_plan`). A long shot at the top is free: only a success costs
+    your slot."""
+    plan = svc.claim_plan(suggestions, lane, free_agency, lane_label)
+    if not plan:
         return
-
-    _suffix = f" — {lane_label}" if lane_label else ""
-    title = (f"Suggested pickup order ({len(plan)} moves){_suffix}" if free_agency
-             else f"Suggested claim order ({len(plan)} requests){_suffix}")
-    with st.expander(title, expanded=False):
-        st.caption(
-            "Free agency is open, so each of these processes the moment you make "
-            "it — there is no waiver priority to spend and nobody to beat. Work "
-            "down the list: every add costs you a drop, and the best targets go "
-            "first as the rest of the league picks over the same pool."
-            if free_agency else
-            "Submit these in this order. A failed claim does not cost your waiver "
-            "priority, so the long shots belong at the top — only a claim that "
-            "**succeeds** moves you to the back of the queue."
-        )
+    with st.expander(plan["title"], expanded=False):
+        st.caption(plan["caption"])
         rows = []
-        for row in plan:
-            band = row.get("outlook_band", "")
-            label = _OUTLOOK_STYLE.get(band, ("", "", "#888"))[0]
-            tag = f' <span style="color:#888;">({label})</span>' if label else ""
+        for row in plan["rows"]:
+            tag = f' <span style="color:#888;">({row["outlook"]})</span>' if row["outlook"] else ""
             rows.append(
                 f'<div style="padding:5px 10px;color:#e0e0e0;">'
-                f'<b>{row["claim_priority"]}.</b> Drop {row["drop_player"]} '
-                f'&rarr; claim <b>{row["add_player"]}</b> ({row["add_team"]}){tag}</div>'
+                f'<b>{row["priority"]}.</b> Drop {row["drop"]} '
+                f'&rarr; claim <b>{row["add"]}</b> ({row["add_team"]}){tag}</div>'
             )
         st.markdown(compact_html(
             '<div style="background:linear-gradient(135deg,#1a1a2e 0%,#16213e 100%);'
             'border:1px solid #333;border-radius:10px;padding:10px;">'
             + "".join(rows) + '</div>'
         ), unsafe_allow_html=True)
-
-
-
-
 
 
 #: Band -> (label, background, text colour). Ordered by how much the manager
@@ -604,8 +502,8 @@ def _render_returning_section(board, limit=None):
       not comparable is the cross-currency mistake `rank_claim_plan` already
       records.
     """
-    frame, notes = return_watch(board, limit=limit)
-    current_gw = getattr(board, "current_gw", None) or 0
+    data = svc.returning_cards(board, limit=limit)
+    frame = data["frame"]
 
     st.subheader("Returning from injury")
     st.caption(
@@ -616,72 +514,25 @@ def _render_returning_section(board, limit=None):
         "Ordered by **when you have to claim**, not by when he returns \u2014 the "
         "better a player is, the earlier the rest of the league takes him."
     )
+    for note in data["notes"]:
+        (st.warning if note["kind"] == "warning" else st.caption)(note["text"])
 
-    for severity, message in notes:
-        (st.warning if severity == "warning" else st.caption)(message)
-
-    if frame is None or frame.empty:
-        # An empty board is the ordinary state and the notes above already say
-        # why. What must never happen is rendering nothing at all, which reads
-        # as "we checked and there is nobody" when it may mean "we could not
-        # check" -- the distinction `week_check.STATUS_UNKNOWN` exists for.
-        if not notes:
+    if not data["cards"]:
+        # An empty board is the ordinary state and the notes say why. Rendering
+        # nothing would read as "nobody" when it may mean "could not check".
+        if not data["notes"]:
             st.info("No claimable player is returning from a spell out with the "
                     "pedigree to be worth a claim.")
         return frame
 
-    cards = []
-    for _, row in frame.iterrows():
-        label, bg, fg = _RETURN_BAND_STYLE.get(
-            row.get("Band"), ("", "#2a2a3e", "#9aa0b4"))
-        rung = _RETURN_RUNG_LABEL.get(row.get("Pedigree_Rung"), "")
-        pct = row.get("Pedigree")
-        rate = row.get("Pedigree_Rate")
-
-        bits = []
-        back = return_phrase(row)
-        if back:
-            bits.append(back)
-        phrase = role_phrase(row)
-        if phrase:
-            bits.append(phrase)
-        if pd.notna(rate) and rung:
-            bits.append("%.2f pts per start (%s)" % (float(rate), rung))
-        # How much of this season there is to go on. Load-bearing rather than
-        # decorative: a fit player with no appearances is *indistinguishable*
-        # from a returning one using FPL's fields alone -- Saliba carried no
-        # news at all -- so the board keeps him and the card says plainly how
-        # thin the evidence is, instead of asserting a role it cannot see.
-        apps = row.get("Appearances")
-        if pd.notna(apps):
-            bits.append("no appearances this season" if int(apps) == 0
-                        else "%d appearance%s this season"
-                             % (int(apps), "" if int(apps) == 1 else "s"))
-        if str(row.get("Draft_State") or "").lower() == "l":
-            bits.append("<b>locked</b> &mdash; claimable at the next waiver")
-        if row.get("Band") == BAND_IMMINENT and pd.notna(row.get("Return_GW")):
-            bits.append("back for <b>GW%d</b>" % int(row["Return_GW"]))
-        news = str(row.get("News") or "").strip()
-        if news:
-            bits.append(news)
-
-        # Every optional fragment is folded into one joined string rather than
-        # emitted on its own line: an empty fragment on a line of its own ends
-        # the HTML block and dumps the closing tag on screen as literal text.
-        # `compact_html` is the other half of that guard.
-        detail = " &middot; ".join(bits)
-
-        # The urgency is the badge, because it is what the list is ordered on --
-        # a board sorted by one number and captioned with another is the app
-        # disagreeing with itself.
-        urgency = claim_phrase(row, current_gw)
-        by = row.get("Claim_By_GW")
-        overdue = pd.notna(by) and int(by) < int(current_gw)
-        urgency_colour = "#ff8080" if overdue else (
-            "#f0c040" if pd.notna(by) and int(by) == int(current_gw) else "#4ecca3")
-        urgency = urgency.replace("claim now — already overdue", "claim NOW")
-        urgency = urgency.replace("claim this week", "claim this week")
-        cards.append(
+    urgency_colours = {"overdue": "#ff8080", "now": "#f0c040", "later": "#4ecca3"}
+    html_cards = []
+    for c in data["cards"]:
+        _label, bg, fg = _RETURN_BAND_STYLE.get(c["band"], ("", "#2a2a3e", "#9aa0b4"))
+        # One joined string: an empty fragment on a line of its own would end
+        # the HTML block and print the closing tag as text.
+        detail = " &middot; ".join(_bold(b) for b in c["detail"])
+        html_cards.append(
             '<div style="padding:8px 12px;border-bottom:1px solid #2a2a3e;">'
             '<div style="display:flex;justify-content:space-between;'
             'align-items:center;gap:10px;">'
@@ -696,20 +547,13 @@ def _render_returning_section(board, limit=None):
             '<span style="color:%s;font-weight:600;white-space:nowrap;">%s</span>'
             '</div></div>'
             '<div style="color:#9aa0b4;font-size:0.85em;margin-top:3px;">%s</div>'
-            '</div>' % (
-                _display_of(row),
-                row.get("Team"), row.get("Position"),
-                bg, fg, label,
-                max(1, int(round((1.0 - float(pct)) * 100))) if pd.notna(pct) else 0,
-                urgency_colour, urgency,
-                detail,
-            )
-        )
-
+            '</div>' % (c["player"], c["team"], c["position"], bg, fg, c["band_label"],
+                        c["top_pct"], urgency_colours[c["urgency_tone"]], c["urgency"],
+                        detail))
     st.markdown(compact_html(
         '<div style="background:linear-gradient(135deg,#1a1a2e 0%,#16213e 100%);'
         'border:1px solid #333;border-radius:10px;overflow:hidden;">'
-        + "".join(cards) + '</div>'
+        + "".join(html_cards) + '</div>'
     ), unsafe_allow_html=True)
 
     with st.expander("How this is worked out", expanded=False):
@@ -774,51 +618,17 @@ def _render_transfer_suggestions(
         st.info("No beneficial transfers found. Your roster looks strong at all positions.")
         return
 
-    shown = len(suggestions)
-    if total_found is not None and total_found > shown:
-        note = (f"Showing the top {shown} of {total_found} improving moves — "
-                f"switch **Show** to *All improvements* to see the rest.")
-    else:
-        note = f"{shown} improving move{'s' if shown != 1 else ''} found."
-    # Every add and every drop appears at most once, so this is a set of moves
-    # you can actually make rather than a list of alternatives competing for the
-    # same target. Worth saying: the cards used to repeat one standout player
-    # against each weak roster spot, which read as a plan but was one move.
-    if len(suggestions) > 1:
-        note += (" Each player appears once, so these can all be made — the best "
-                 "target goes to the player you most want to replace, and the "
-                 "next drop takes the next-best target. They are ordered by the "
-                 "**expected points** the swap adds per gameweek, which is the "
-                 "only way a goalkeeper move and a forward move can be compared "
-                 "— so a big upgrade over a weak player outranks a smaller one "
-                 "over a player who is already decent, even where the incoming "
-                 "player is the better footballer. **Every swap is "
-                 "position-locked**, which is FPL's rule rather than ours: a "
-                 "claim replaces a squad player with an unselected one at the "
-                 "*same* position, so a defender can never be swapped for a "
-                 "midfielder however much that would improve the squad.")
-    if free_agency:
-        # No reachability badges in this window, so say why: there is no queue to
-        # lose a player in. The exception is worth naming, because it is the one
-        # way an "available" player still cannot be had today.
-        _wv = f"GW{waiver_gw} waiver round" if waiver_gw else "next waiver round"
-        note += (" Free agency is open, so these are direct swaps that process "
-                 "immediately — no waiver priority and nobody to beat. The one "
-                 f"exception: a player dropped this week is locked until the {_wv} "
-                 "and cannot be picked up as a free agent.")
-    st.caption(note)
-
-    pos_labels = {'G': 'GK', 'D': 'DEF', 'M': 'MID', 'F': 'FWD'}
-    mgw_window = min(3, max(1, 38 - current_gw)) if current_gw > 0 else 3
-    mgw_label = "Next GW" if mgw_window == 1 else f"Next {mgw_window} GW"
+    st.caption(svc.suggestions_note(suggestions, total_found, free_agency, waiver_gw))
+    pos_labels = svc.POS_LABELS
+    mgw_label = svc.mgw_label(current_gw)
 
     # **Two lanes, drawn as two sections.** They answer different questions and
     # their gain figures are different quantities -- the hold lane's is points
     # per gameweek, the rental lane's is total points over the window -- so a
     # single merged list would be the cross-position percentile mistake one level
     # up: two numbers that look alike and are not comparable.
-    _hold = [x for x in suggestions if x.get('lane', LANE_HOLD) == LANE_HOLD]
-    _rent = [x for x in suggestions if x.get('lane') == LANE_RENT]
+    _lanes = svc.lanes(suggestions)
+    _hold, _rent = _lanes[LANE_HOLD], _lanes[LANE_RENT]
 
     for _lane_items, _lane in ((_hold, LANE_HOLD), (_rent, LANE_RENT)):
         if not _lane_items:
@@ -849,121 +659,35 @@ def _render_suggestion_cards(suggestions, pos_labels, mgw_label):
     """The cards for one lane. Split out of `_render_transfer_suggestions` so the
     two lanes can carry their own heading and caption without duplicating 120
     lines of card HTML."""
-    for s in suggestions:
-        pos_label = pos_labels.get(s['drop_position'], s['drop_position'])
-        score = s['transaction_score']
-
-        # The badge shows what the list is *ordered* by. It used to show the
-        # percentile gap, which is not a comparable quantity between positions --
-        # 0.10 was worth 0.091 expected points at GK and 0.405 at FWD on the live
-        # GW6 pool -- so two cards showing "+0.10" were not offering the same
-        # thing. The percentile gap is still what qualifies a swap, and stays on
-        # the card as a hover.
-        points_gain = float(s.get('points_gain', 0) or 0)
-        _is_rent = s.get('lane') == LANE_RENT
-        if points_gain > 0 and _is_rent:
-            # Total points over the window, not a per-gameweek rate: the add is
-            # held for one gameweek and the drop's cost runs for the rest of it.
-            badge = f"+{points_gain:.2f} pts"
-            _rc = s.get('release_cost')
-            badge_title = ("This gameweek's gain, less what releasing your player "
-                           "costs over the window"
-                           + (f" ({_rc:.2f} pts/GW)" if _rc is not None else ""))
-        elif points_gain > 0:
-            badge = f"+{points_gain:.2f} pts/GW"
-            badge_title = f"Score gap +{score:.3f} (positional percentile)"
-        else:
-            badge = f"+{score:.3f}"
-            badge_title = "Positional percentile gap — no projection to price the move"
-
-        # Urgency badge
-        urgency = s.get('urgency', '')
+    for sug in suggestions:
+        c = svc.suggestion_card(sug, mgw_label)
         urgency_html = ""
-        if urgency == "URGENT":
+        if c["urgency"] == "URGENT":
             urgency_html = ('<span style="background:#dc3545;color:#fff;padding:3px 10px;border-radius:12px;'
                             'font-size:0.8em;font-weight:bold;margin-left:8px;">URGENT</span>')
-        elif urgency == "LOW DEPTH":
+        elif c["urgency"] == "LOW DEPTH":
             urgency_html = ('<span style="background:#ff9800;color:#fff;padding:3px 10px;border-radius:12px;'
                             'font-size:0.8em;font-weight:bold;margin-left:8px;">LOW DEPTH</span>')
-
-        # Can you actually win this claim at your waiver priority? Renders to ""
-        # for an unknown outlook, which is why the card goes through compact_html:
-        # an empty fragment on its own line ends the HTML block and dumps the
-        # closing </div> on screen as literal text.
-        outlook_html = _outlook_pill(s.get('outlook_band', ''))
-        outlook_note = (
-            f'<div style="color:#888;font-size:0.78em;margin-top:4px;">'
-            f'{s["outlook_reason"]}</div>'
-            if s.get('outlook_reason') else ""
-        )
-
-        # Build GW projection display strings with data-quality indicator
-        drop_proj_str = (
-            f"{s['drop_proj_pts']:.1f} pts" if s.get('drop_has_data')
-            else '<span style="color:#e67e22;">No proj</span>'
-        )
-        add_proj_str = (
-            f"{s['add_proj_pts']:.1f} pts" if s.get('add_has_data')
-            else '<span style="color:#e67e22;">No proj</span>'
-        )
-        # Why a rental is cheap, on the card rather than only inside the ranking.
-        # Release cost is measured over a 3-gameweek window -- the only horizon
-        # the app has -- which *understates* the cost of releasing a genuinely
-        # good player, so the number is shown rather than buried.
-        #
-        # Whose absence this add's minutes rest on, and how well we know it.
-        #
-        # This and the two fragments below render to "" most of the time, which
-        # is exactly the optional-fragment case `compact_html` exists for: a
-        # blank line ends the HTML block and Markdown then prints the closing
-        # </div> on screen as literal text.
+        # An unknown outlook renders "" -- hence `compact_html` below: an empty
+        # fragment on a line of its own dumps the closing </div> as text.
+        outlook_html = _outlook_pill(c["outlook"]["band"]) if c["outlook"] else ""
+        outlook_note = (f'<div style="color:#888;font-size:0.78em;margin-top:4px;">'
+                        f'{c["outlook_reason"]}</div>' if c["outlook_reason"] else "")
+        no_proj = '<span style="color:#e67e22;">No proj</span>'
+        d, a_ = c["drop"], c["add"]
+        drop_proj_str = f"{d['proj']:.1f} pts" if d["proj"] is not None else no_proj
+        add_proj_str = f"{a_['proj']:.1f} pts" if a_["proj"] is not None else no_proj
         blocker_html = ""
-        if s.get('add_blocker'):
-            _w = s.get('add_blocker_weeks')
-            _src = s.get('add_blocker_source')
-            if _src == ABSENCE_FROM_NEWS and _w is not None:
-                _conf = "back in ~%d GW" % int(round(_w))
-                _tone = "#8ab4f8"
-                blocker_html = (
-                    f'<div style="color:{_tone};font-size:0.78em;margin-top:4px;">'
-                    f'Starts while {s["add_blocker"]} is out &mdash; {_conf}, '
-                    f'so his minutes are priced to end then.</div>')
-            else:
-                # The estimate came from a status code or a chance bucket, not
-                # from the text, so **nothing is capped** and the note must not
-                # assert a date. It is also the looser identification: a player
-                # with few starts who is suddenly in the XI may be deputising, or
-                # may simply be back from his own injury (live, Bruno Guimarães
-                # was flagged behind Bukayo Saka on exactly that signature). So
-                # this is a prompt to check, not a claim.
-                blocker_html = (
-                    f'<div style="color:#e0a33e;font-size:0.78em;margin-top:4px;">'
-                    f'May be starting while {s["add_blocker"]} is out '
-                    f'&mdash; no stated return date, so how long this lasts is '
-                    f'unknown and nothing here assumes it.</div>')
-
-        thin_html = ""
-        if s.get('thin_wire'):
-            _pl = pos_labels.get(s['drop_position'], s['drop_position'])
-            thin_html = (
-                f'<div style="color:#e0a33e;font-size:0.78em;margin-top:4px;">'
-                f'&#9888; Thin wire at {_pl} &mdash; too few available to price a '
-                f'replacement, so this is hard to undo.</div>')
-
-        release_html = ""
-        if _is_rent and s.get('release_cost') is not None:
-            _rc = float(s['release_cost'])
-            _fl = s.get('position_floor')
-            _verdict = ("the wire can replace him" if _rc <= 0.05
-                        else f"costs {_rc:.2f} pts/GW to lose")
-            _fl_txt = (f" &bull; {pos_labels.get(s['drop_position'], s['drop_position'])} "
-                       f"wire floor {_fl:.2f} pts/GW" if _fl is not None else "")
-            release_html = (
-                f'<div style="color:#8ab4f8;font-size:0.78em;margin-top:4px;">'
-                f'Release cost {_rc:.2f} pts/GW &mdash; {_verdict}{_fl_txt}</div>')
-
-        drop_mgw_str = f" &bull; {mgw_label}: {s['drop_3gw_proj']:.1f}" if s.get('drop_3gw_proj', 0) > 0 else ""
-        add_mgw_str = f" &bull; {mgw_label}: {s['add_3gw_proj']:.1f}" if s.get('add_3gw_proj', 0) > 0 else ""
+        if c["blocker"]:
+            tone = "#8ab4f8" if c["blocker"]["firm"] else "#e0a33e"
+            blocker_html = (f'<div style="color:{tone};font-size:0.78em;margin-top:4px;">'
+                            f'{c["blocker"]["text"]}</div>')
+        thin_html = (f'<div style="color:#e0a33e;font-size:0.78em;margin-top:4px;">'
+                     f'&#9888; {c["thin"]}</div>' if c["thin"] else "")
+        release_html = (f'<div style="color:#8ab4f8;font-size:0.78em;margin-top:4px;">'
+                        f'{c["release"]["text"]}</div>' if c["release"] else "")
+        drop_mgw_str = f" &bull; {mgw_label}: {d['mgw']:.1f}" if d["mgw"] else ""
+        add_mgw_str = f" &bull; {mgw_label}: {a_['mgw']:.1f}" if a_["mgw"] else ""
 
         card_html = f"""
         <div style="border: 1px solid #444; border-radius: 10px; padding: 16px; margin-bottom: 12px;
@@ -971,32 +695,32 @@ def _render_suggestion_cards(suggestions, pos_labels, mgw_label):
             <div style="display: flex; justify-content: space-between; margin-bottom: 10px;">
                 <div>
                     <span style="background: #0f3460; color: #e0e0e0; padding: 3px 12px; border-radius: 12px;
-                                 font-size: 0.85em; font-weight: bold;">{pos_label}</span>{urgency_html}{outlook_html}
+                                 font-size: 0.85em; font-weight: bold;">{c['position']}</span>{urgency_html}{outlook_html}
                 </div>
-                <span title="{badge_title}" style="background: #1a472a; color: #4ecca3; padding: 3px 12px;
-                             border-radius: 12px; font-size: 0.85em; font-weight: bold;">{badge}</span>
+                <span title="{c['badge_title']}" style="background: #1a472a; color: #4ecca3; padding: 3px 12px;
+                             border-radius: 12px; font-size: 0.85em; font-weight: bold;">{c['badge']}</span>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                 <div style="flex: 1;">
                     <div style="color: #e74c3c; font-weight: bold; font-size: 0.8em; margin-bottom: 2px;">DROP</div>
-                    <div style="color: #e0e0e0; font-weight: bold;">{s['drop_player']} ({s['drop_team']})</div>
+                    <div style="color: #e0e0e0; font-weight: bold;">{d['player']} ({d['team']})</div>
                     <div style="color: #999; font-size: 0.85em;">
-                        Keep: {s['drop_value']} &bull; GW: {drop_proj_str}{drop_mgw_str} &bull;
-                        Season: {s['drop_season_pts']} pts &bull; {s['drop_injury']}
+                        Keep: {d['value']} &bull; GW: {drop_proj_str}{drop_mgw_str} &bull;
+                        Season: {d['season_pts']} pts &bull; {d['injury']}
                     </div>
                 </div>
                 <div style="color: #888; font-size: 1.5em; padding: 0 16px;">&rarr;</div>
                 <div style="flex: 1; text-align: right;">
                     <div style="color: #4ecca3; font-weight: bold; font-size: 0.8em; margin-bottom: 2px;">ADD</div>
-                    <div style="color: #e0e0e0; font-weight: bold;">{s['add_player']} ({s['add_team']})</div>
+                    <div style="color: #e0e0e0; font-weight: bold;">{a_['player']} ({a_['team']})</div>
                     <div style="color: #999; font-size: 0.85em;">
-                        Score: {s['add_value']} &bull; GW: {add_proj_str}{add_mgw_str} &bull;
-                        Season: {s.get('add_season_pts', 0)} pts &bull; Form: {s['add_form']} &bull; {s['add_injury']}
+                        Score: {a_['value']} &bull; GW: {add_proj_str}{add_mgw_str} &bull;
+                        Season: {a_['season_pts']} pts &bull; Form: {a_['form']} &bull; {a_['injury']}
                     </div>
                 </div>
             </div>
             <div style="color: #aaa; font-size: 0.82em; font-style: italic; border-top: 1px solid #333;
-                        padding-top: 6px;">{s['rationale']}</div>{blocker_html}{thin_html}{release_html}{outlook_note}
+                        padding-top: 6px;">{c['rationale']}</div>{blocker_html}{thin_html}{release_html}{outlook_note}
         </div>
         """
         st.markdown(compact_html(card_html), unsafe_allow_html=True)
@@ -1010,11 +734,9 @@ def _render_suggestion_cards(suggestions, pos_labels, mgw_label):
 
 def _render_transfer_debug(debug_rows: List[Dict]):
     """Render a collapsed Transfer Analysis expander showing why each position did/didn't fire."""
-    if not debug_rows:
+    dbg = svc.debug_summary(debug_rows)
+    if not dbg:
         return
-
-    pos_labels = {'G': 'GK', 'D': 'DEF', 'M': 'MID', 'F': 'FWD'}
-
     with st.expander("Transfer Analysis", expanded=False):
         st.caption(
             "Shows how each position was evaluated. "
@@ -1022,31 +744,18 @@ def _render_transfer_debug(debug_rows: List[Dict]):
             "Adj. score = raw score × injury multiplier. "
             "🚫 = passed score threshold but vetoed by sanity check (ADD worse on raw metrics)."
         )
-
-        _locked_excluded = max(
-            (int(r.get('locked_excluded', 0) or 0) for r in debug_rows), default=0
-        )
-        if _locked_excluded:
+        if dbg["locked_excluded"]:
             st.caption(
-                f"🔒 {_locked_excluded} locked player(s) were excluded from consideration — "
+                f"🔒 {dbg['locked_excluded']} locked player(s) were excluded from consideration — "
                 "they were recently dropped or added and only become claimable at the "
                 "next waiver deadline."
             )
-
-        # Collected since this gate was written and never shown, which is half
-        # of why "why isn't X suggested?" was unanswerable from this panel: a
-        # player removed here produces no pair row at all, so he reads exactly
-        # like one that was evaluated and rejected.
-        _unavailable = max(
-            (int(r.get('unavailable_excluded', 0) or 0) for r in debug_rows), default=0
-        )
-        if _unavailable:
+        if dbg["unavailable_excluded"]:
             st.caption(
-                f"🚑 {_unavailable} player(s) were excluded as unable to play — "
+                f"🚑 {dbg['unavailable_excluded']} player(s) were excluded as unable to play — "
                 "injured, suspended or unavailable, so they cannot be scored "
                 "against anyone this gameweek."
             )
-
         st.caption(
             "A player missing from the lists below was **never evaluated**, "
             "which is not the same as rejected. The *Best per position* view "
@@ -1054,38 +763,13 @@ def _render_transfer_debug(debug_rows: List[Dict]):
             "best available and shows one move per position; every other view "
             "searches the whole roster against the whole pool."
         )
-
-        for row in debug_rows:
-            pos = row['pos']
-            label = pos_labels.get(pos, pos)
-            if row.get('skipped'):
-                st.markdown(f"**{label}** — skipped ({row.get('reason', '')})")
-                continue
-
-            pairs = row.get('pairs', [])
-            if not pairs:
-                st.markdown(f"**{label}** — no comparisons evaluated")
-                continue
-
-            lines = []
-            for p in pairs:
-                sanity = p.get('sanity', 'n/a')
-                gap_passed = p['gap'] > p['threshold']
-                if p['passed']:
-                    icon = "✅"
-                elif gap_passed and sanity not in ('n/a', 'ok', 'no data', 'injury override'):
-                    icon = "🚫"  # threshold passed but sanity vetoed
-                else:
-                    icon = "❌"
-                chance = p.get('add_chance')
-                chance_str = f" ({int(chance)}% chance)" if chance is not None and not pd.isna(chance) else ""
-                sanity_str = f" | Vetoed: {sanity}" if icon == "🚫" else ""
-                lines.append(
-                    f"{icon} **Drop** {p['drop']} (Keep {p['drop_keep']}, adj {p['drop_adj']}) → "
-                    f"**Add** {p['add']}{chance_str} (Transfer {p['add_transfer']}, adj {p['add_adj']}) "
-                    f"| Gap {p['gap']:+.3f} vs threshold {p['threshold']:.2f}{sanity_str}"
-                )
-            st.markdown(f"**{label}**\n" + "\n\n".join(lines))
+        for sec in dbg["sections"]:
+            if sec["skipped"] is not None:
+                st.markdown(f"**{sec['label']}** — skipped ({sec['skipped']})")
+            elif not sec["lines"]:
+                st.markdown(f"**{sec['label']}** — no comparisons evaluated")
+            else:
+                st.markdown(f"**{sec['label']}**\n" + "\n\n".join(sec["lines"]))
 
 
 # ---------------------------
@@ -1101,123 +785,12 @@ def _render_transfer_debug(debug_rows: List[Dict]):
 
 
 
-def _build_transfer_activity_summary(
-    transactions_df: pd.DataFrame,
-    team_names: Dict[int, str],
-    player_map: Dict[int, Dict]
-) -> pd.DataFrame:
-    """
-    Build a summary of transfer activity by team.
-
-    Returns DataFrame with columns:
-        Team, Free Transfers, Accepted Waivers, Failed Waivers, Total
-    """
-    if transactions_df.empty:
-        return pd.DataFrame(columns=['Team', 'Free Transfers', 'Accepted Waivers', 'Failed Waivers', 'Total'])
-
-    # Initialize counters for all teams
-    summary = {tid: {
-        'Team': tname,
-        'Free Transfers': 0,
-        'Accepted Waivers': 0,
-        'Failed Waivers': 0,
-    } for tid, tname in team_names.items()}
-
-    for _, tx in transactions_df.iterrows():
-        team_id = tx.get('entry')
-        kind = tx.get('kind')
-        result = tx.get('result')
-
-        if team_id not in summary:
-            continue
-
-        if kind == 'f' and result == 'a':
-            summary[team_id]['Free Transfers'] += 1
-        elif kind == 'w':
-            if result == 'a':
-                summary[team_id]['Accepted Waivers'] += 1
-            else:
-                summary[team_id]['Failed Waivers'] += 1
-
-    # Convert to DataFrame
-    rows = list(summary.values())
-    df = pd.DataFrame(rows)
-    df['Total'] = df['Free Transfers'] + df['Accepted Waivers']
-
-    # Sort by total transfers descending
-    df = df.sort_values('Total', ascending=False).reset_index(drop=True)
-
-    return df
+def _build_transfer_activity_summary(transactions_df, team_names, player_map=None):
+    """Moved to `svc.activity_summary`; kept for callers that read it here."""
+    return svc.activity_summary(transactions_df, team_names)
 
 
-def _build_transfer_history_table(
-    transactions_df: pd.DataFrame,
-    team_names: Dict[int, str],
-    player_map: Dict[int, Dict]
-) -> pd.DataFrame:
-    """
-    Build a detailed history of all transfers.
-
-    Returns DataFrame with columns:
-        GW, Team, Type, Result, Player In, Player Out, Date
-    """
-    if transactions_df.empty:
-        return pd.DataFrame(columns=['GW', 'Team', 'Type', 'Result', 'Player In', 'Player Out', 'Date'])
-
-    rows = []
-    for _, tx in transactions_df.iterrows():
-        team_id = tx.get('entry')
-        team_name = team_names.get(team_id, f"Team {team_id}")
-
-        kind = tx.get('kind')
-        kind_label = 'Waiver' if kind == 'w' else 'Free Transfer' if kind == 'f' else kind
-
-        result = tx.get('result')
-        result_map = {'a': 'Accepted', 'di': 'Denied', 'do': 'Dropped'}
-        result_label = result_map.get(result, result)
-
-        element_in = tx.get('element_in')
-        element_out = tx.get('element_out')
-
-        player_in_info = player_map.get(element_in, {})
-        player_out_info = player_map.get(element_out, {})
-
-        player_in = player_in_info.get('Player', f"Unknown ({element_in})")
-        player_in_team = player_in_info.get('Team', '')
-        player_out = player_out_info.get('Player', f"Unknown ({element_out})")
-        player_out_team = player_out_info.get('Team', '')
-
-        # Format player names with their team
-        player_in_display = f"{player_in} ({player_in_team})" if player_in_team else player_in
-        player_out_display = f"{player_out} ({player_out_team})" if player_out_team else player_out
-
-        # Parse date
-        added = tx.get('added', '')
-        if added:
-            try:
-                dt = datetime.fromisoformat(added.replace('Z', '+00:00'))
-                date_str = dt.strftime('%Y-%m-%d')
-            except Exception:
-                date_str = added[:10] if len(added) >= 10 else added
-        else:
-            date_str = ''
-
-        rows.append({
-            'GW': tx.get('event', ''),
-            'Team': team_name,
-            'Type': kind_label,
-            'Result': result_label,
-            'Player In': player_in_display,
-            'Player Out': player_out_display,
-            'Date': date_str,
-        })
-
-    df = pd.DataFrame(rows)
-
-    # Sort by GW descending, then date descending
-    df = df.sort_values(['GW', 'Date'], ascending=[False, False]).reset_index(drop=True)
-
-    return df
+_build_transfer_history_table = svc.activity_history
 
 
 def _render_transfer_activity_chart(summary_df: pd.DataFrame):
@@ -1289,83 +862,26 @@ def _render_transaction_window(window: Dict[str, Any], locked_count: int,
     only claimable once the next waiver round processes. Which window is open
     decides whether a suggestion is actionable today, so it belongs on the page.
     """
-    if not window or not window.get("mode"):
+    cards = svc.window_cards(window, locked_count, waiver_order, my_entry_id)
+    if not cards:
         return
+    colours = {"green": "#4ecca3", "blue": "#3498db", "orange": "#ff9800", "purple": "#9b7fd4"}
 
-    mode = window.get("mode")
-    next_gw = window.get("next_event") or window.get("current_event")
-
-    free_agency = mode == TRANSACTION_MODE_FREE_AGENCY
-    if free_agency:
-        window_icon, window_label = "🟢", "Free Agency open"
-        # The exception matters: an "available" player who was just dropped is
-        # locked, and that is the only way a free-agency add can still fail.
-        window_note = "Adds process immediately — except players just dropped"
-    else:
-        window_icon, window_label = "⏳", "Waivers pending"
-        window_note = "Requests process at the waiver deadline"
-
-    deadline = _next_waiver_deadline(next_gw)
-    if deadline is not None:
-        # **The date, not just the weekday.** This read "Fri 6:00 AM ET", which a
-        # manager takes to mean *this* Friday -- and during an international break
-        # it does not. Measured 2026-09-26 the GW6 waiver deadline was Friday 9
-        # October, thirteen days out, and GW6 and GW7 rendered identically.
-        deadline_value = format_deadline_stamp(deadline)
-
-        _notes = [f"GW{next_gw} waiver deadline" if next_gw else "Next waiver deadline"]
-        _until = format_time_until(deadline)
-        if _until:
-            _notes.append(_until)
-        deadline_note = " · ".join(_notes)
-    else:
-        deadline_value = "—"
-        deadline_note = "Deadline unavailable"
-
-    locked_note = (
-        f"Enter the GW{next_gw} waiver round" if next_gw else "Claimable at the next waiver"
-    )
-
-    # Where you sit in the queue decides whether a suggested claim is a plan or a
-    # wish. FPL publishes it on every league entry; nothing here read it until now.
-    pick = my_waiver_pick(waiver_order or [], my_entry_id)
-    if pick is not None:
-        n_ahead = len(managers_ahead(waiver_order, my_entry_id))
-        pick_value = f"{pick} of {len(waiver_order)}"
-        pick_note = (
-            "You claim first" if n_ahead == 0
-            else f"{n_ahead} manager{'s' if n_ahead != 1 else ''} claim before you"
-        )
-        # `waiver_pick` is always the *next* round's order, so during free agency
-        # it is a plan rather than a live constraint. Unlabelled it reads as a
-        # queue you are sitting in today, which is the thing that is not running.
-        if free_agency:
-            pick_note = f"Next round · {pick_note}"
-    else:
-        pick_value = "—"
-        pick_note = "Waiver order unavailable"
-
-    def _card(icon: str, value: str, label: str, note: str, color: str) -> str:
+    def _card(c) -> str:
         return (
             '<div style="flex:1;text-align:center;padding:14px 12px;color:#e0e0e0;'
             'background:linear-gradient(135deg,#1a1a2e 0%,#16213e 100%);'
             'border:1px solid #333;border-radius:10px;margin:0 6px;">'
-            f'<div style="font-size:1.3em;margin-bottom:4px;color:#e0e0e0;">{icon}</div>'
-            f'<div style="color:{color};font-size:1.05em;font-weight:bold;">{value}</div>'
-            f'<div style="color:#e0e0e0;font-size:0.85em;margin-top:4px;">{label}</div>'
-            f'<div style="color:#888;font-size:0.75em;margin-top:2px;">{note}</div>'
+            f'<div style="font-size:1.3em;margin-bottom:4px;color:#e0e0e0;">{c["icon"]}</div>'
+            f'<div style="color:{colours[c["tone"]]};font-size:1.05em;font-weight:bold;">{c["value"]}</div>'
+            f'<div style="color:#e0e0e0;font-size:0.85em;margin-top:4px;">{c["label"]}</div>'
+            f'<div style="color:#888;font-size:0.75em;margin-top:2px;">{c["note"]}</div>'
             '</div>'
         )
 
-    st.markdown(
-        '<div style="display:flex;margin-bottom:1rem;">'
-        + _card(window_icon, window_label, "Transaction window", window_note, "#4ecca3")
-        + _card("⏰", deadline_value, "Next deadline", deadline_note, "#3498db")
-        + _card("🔒", str(locked_count), "Locked players", locked_note, "#ff9800")
-        + _card("🎟️", pick_value, "Your waiver pick", pick_note, "#9b7fd4")
-        + '</div>',
-        unsafe_allow_html=True,
-    )
+    st.markdown('<div style="display:flex;margin-bottom:1rem;">'
+                + "".join(_card(c) for c in cards) + '</div>',
+                unsafe_allow_html=True)
 
 
 # ---------------------------
@@ -1380,54 +896,20 @@ def show_waiver_wire_page():
     window_container = st.container()
     suggestion_container = st.container()
 
-    # --- Team picker (moved up so suggestions can use it) ---
-    # Load ownership first for team picker
-    try:
-        ownership = get_league_player_ownership(config.FPL_DRAFT_LEAGUE_ID)
-    except Exception as e:
-        st.error(f"Unable to load league ownership: {e}")
-        ownership = {}
-
-    # Per-player transaction state (owned / available / locked). Both readers fail
-    # open: an empty result means the page behaves as it did before states existed.
-    try:
-        element_states = get_league_element_states(config.FPL_DRAFT_LEAGUE_ID)
-    except Exception:
-        _logger.warning("Unable to load Draft element states", exc_info=True)
-        element_states = {}
-    try:
-        transaction_window = get_draft_transaction_window(config.FPL_DRAFT_LEAGUE_ID)
-    except Exception:
-        _logger.warning("Unable to load Draft transaction window", exc_info=True)
-        transaction_window = {}
-
-    try:
-        waiver_order = get_league_waiver_order(config.FPL_DRAFT_LEAGUE_ID)
-    except Exception:
-        _logger.warning("Unable to load Draft waiver order", exc_info=True)
-        waiver_order = []
-
-    locked_count = sum(
-        1 for s in element_states.values() if s.get("status") == ELEMENT_STATE_LOCKED
-    )
-
-    my_entry_id = getattr(config, "FPL_DRAFT_TEAM_ID", None)
-
-    # Which window is open decides whether reachability is a question at all: in
-    # free agency an available player is simply added, so there is no queue to be
-    # beaten in. An unreadable mode is *not* treated as free agency — see
-    # `_build_waiver_context`.
-    _mode = transaction_window.get("mode")
-    _free_agency = _mode == TRANSACTION_MODE_FREE_AGENCY
-    _waiver_gw = (transaction_window.get("next_event")
-                  or transaction_window.get("current_event"))
+    # --- League state, read once (see `svc.page_context`) ---
+    ctx = svc.page_context(config.FPL_DRAFT_LEAGUE_ID)
+    if ctx["ownership_error"]:
+        st.error(f"Unable to load league ownership: {ctx['ownership_error']}")
+    ownership = ctx["ownership"]
+    transaction_window, waiver_order = ctx["window"], ctx["order"]
+    locked_count, my_entry_id = ctx["locked_count"], ctx["my_entry_id"]
+    _free_agency, _waiver_gw = ctx["free_agency"], ctx["waiver_gw"]
 
     with window_container:
         _render_transaction_window(transaction_window, locked_count,
                                    waiver_order, my_entry_id)
-        _render_waiver_queue(waiver_order, my_entry_id, _waiver_claim_stats(
-            config.FPL_DRAFT_LEAGUE_ID, len(waiver_order)
-        ), free_agency=_free_agency)
+        _render_waiver_queue(waiver_order, my_entry_id, ctx["claim_stats"],
+                             free_agency=_free_agency)
 
     # Suggestion view controls. They render inside the suggestion container at the
     # top of the page, but have to be *created* here — before the search runs —
@@ -1477,19 +959,8 @@ def show_waiver_wire_page():
         HOLD_KEEP: (LANE_HOLD,),
     }.get(sugg_hold, (LANE_HOLD, LANE_RENT))
 
-    team_options = []
-    for tid, blob in ownership.items():
-        tname = blob.get("team_name", f"Team {tid}")
-        team_options.append((int(tid), f"{tname} ({tid})"))
-    team_options = sorted(team_options, key=lambda x: x[1].lower())
-
-    default_tid = getattr(config, "FPL_DRAFT_TEAM_ID", None)
-    default_idx = 0
-    if default_tid is not None:
-        for i, (tid, label) in enumerate(team_options):
-            if str(tid) == str(default_tid):
-                default_idx = i
-                break
+    team_options = [(o["id"], o["label"]) for o in svc.team_options(ownership)]
+    default_idx = svc.default_team_index(svc.team_options(ownership))
 
     if team_options:
         choice_label = st.selectbox(
@@ -1526,9 +997,9 @@ def show_waiver_wire_page():
                    "A score of 0.85 = top 15% at this position. Weights auto-adjust by gameweek.")
 
     # Quick visibility
-    owned_sample = _flatten_owned_names(ownership)
-    st.caption(f"Ownership snapshot: {len(owned_sample)} owned player names found.")
-    if len(owned_sample) == 0:
+    _n_owned = svc.owned_name_count(ownership)
+    st.caption(f"Ownership snapshot: {_n_owned} owned player names found.")
+    if _n_owned == 0:
         st.info(
             "No owned players detected. If the season hasn't started or the API returns no element owners, this is expected.")
 
@@ -1621,40 +1092,14 @@ def show_waiver_wire_page():
     # ---------------------------
     # MY ROSTER SECTION (with depth card)
     # ---------------------------
-    if not my_roster.empty:
-        # Scores already computed above; compute if not yet done (e.g. empty avail_all path)
-        if "Keep Score" not in my_roster.columns:
-            my_roster = _compute_keep_score(my_roster, fpl_stats, current_gw=current_gw, depth_map=depth_map)
-        my_roster = my_roster.sort_values("Keep Score", ascending=False).reset_index(drop=True)
-
+    roster_show = svc.roster_table(board)
+    if roster_show is not None:
         st.subheader(f"Your Squad — {my_team.get('team_name', '(unknown)')}")
-
-        # Compact depth card next to roster header
         if depth_map:
             _render_depth_card(depth_map)
-
-        _display_roster = my_roster.copy()
-        # Render the common name, not the roster feed's legal one -- see
-        # _attach_display_names(). ("Daniel Munoz Mejia" -> "Daniel Munoz")
-        _display_roster["Player"] = _display_names(_display_roster)
-        _display_roster["Pos_Rank"] = positional_rank(
-            _display_roster, fpl_stats, "Season_Points", ref_value_col="Season_Points"
-        )
-        for col in _display_roster.select_dtypes(include=[np.number]).columns:
-            _display_roster[col] = _display_roster[col].round(2)
-
-        # "Proj Pts" is the blend that the 1GW score is computed from, not raw
-        # Rotowire. These tables used to print the raw number beside scores
-        # derived from a different one, so a player could look mediocre in the
-        # column and strong in the score with nothing to explain the gap.
-        display_cols_roster = ["Player", "Team", "Position", "Pos_Rank", "Season_Points", "Proj", "Proj_Src", "Form", "AvgFDRNextN", "1GW", "ROS", "Keep Score"]
-        display_cols_roster = [c for c in display_cols_roster if c in _display_roster.columns]
-        roster_show = _display_roster[display_cols_roster].rename(
-            columns={"Pos_Rank": "Pos Rank", "Proj": "Proj Pts", "Proj_Src": "Src"})
         render_styled_table(
             roster_show,
-            col_formats={"Proj Pts": "{:.1f}", "Form": "{:.1f}", "AvgFDRNextN": "{:.1f}",
-                         "1GW": "{:.2f}", "ROS": "{:.2f}", "Keep Score": "{:.2f}"},
+            col_formats=svc.ROSTER_FORMATS,
             positive_color_cols=["1GW", "ROS", "Keep Score"],
         )
 
@@ -1668,32 +1113,7 @@ def show_waiver_wire_page():
     # AVAILABLE PLAYERS SECTION
     # ---------------------------
     # Waiver Score for available players (apply position filter for display)
-    avail_display = avail_all.copy()
-    if pos_filter:
-        avail_display = avail_display[avail_display["Position"].isin(pos_filter)]
-    if hide_locked and "Draft_State" in avail_display.columns:
-        avail_display = avail_display[avail_display["Draft_State"] != ELEMENT_STATE_LOCKED]
-    # Scores already computed above; compute if not yet done
-    if "Transfer Score" not in avail_display.columns:
-        avail_display = _compute_waiver_score(avail_display, fpl_stats, current_gw=current_gw)
-    avail_display = avail_display.sort_values("Transfer Score", ascending=False).reset_index(drop=True)
-
-    _display_avail = avail_display.copy()
-    # Render the common name ("Savio"), not the source's legal one
-    # ("Savio Moreira de Oliveira") -- see _attach_display_names().
-    _display_avail["Player"] = _display_names(_display_avail)
-    for col in _display_avail.select_dtypes(include=[np.number]).columns:
-        _display_avail[col] = _display_avail[col].round(2)
-
-    # Availability badge. Locked players stay in the table on purpose — they are
-    # the next waiver round's targets — but they are never suggested as transfers.
-    if "Draft_State" in _display_avail.columns:
-        _locked_label = f"🔒 Locked (GW{_waiver_gw} waiver)" if _waiver_gw else "🔒 Locked"
-        _display_avail["Status"] = np.where(
-            _display_avail["Draft_State"] == ELEMENT_STATE_LOCKED,
-            _locked_label,
-            "✅ Free agent",
-        )
+    _display_avail = svc.available_table(board, pos_filter, hide_locked, _waiver_gw)
 
     st.subheader("Available Players (ranked)")
     _avail_pos_labels = st.multiselect(
@@ -1714,30 +1134,11 @@ def show_waiver_wire_page():
             if _avail_pos_labels else "Select at least one position to see the board."
         )
     else:
-        # Counted after filtering: a caption reporting the locked players in the
-        # whole pool while the table shows one position is a different number
-        # from the one on screen.
-        _n_locked_shown = int(
-            _display_avail.get("Status", pd.Series(dtype=str)).str.startswith("🔒").sum()
-        ) if "Status" in _display_avail.columns else 0
-        _shown = (f"Showing {len(_display_avail)} of {_total_avail} available players."
-                  if len(_display_avail) != _total_avail else
-                  f"{_total_avail} available players.")
-        if _n_locked_shown:
-            _shown += (
-                f" 🔒 {_n_locked_shown} are locked — recently dropped or added, so they "
-                "cannot be picked up until the next waiver deadline. They are ranked here "
-                "for waiver planning but are never proposed as transfers."
-            )
-        st.caption(_shown)
+        st.caption(svc.available_caption(_display_avail, _total_avail))
 
-        display_cols_avail = ["Player", "Team", "Position", "Status", "Proj", "Proj_Src", "Form", "AvgFDRNextN", "Season_Points", "1GW", "ROS", "Transfer Score"]
-        display_cols_avail = [c for c in display_cols_avail if c in _display_avail.columns]
         render_styled_table(
-            _display_avail[display_cols_avail].reset_index(drop=True).rename(
-                columns={"Proj": "Proj Pts", "Proj_Src": "Src"}),
-            col_formats={"Proj Pts": "{:.1f}", "Form": "{:.1f}", "AvgFDRNextN": "{:.1f}",
-                         "1GW": "{:.2f}", "ROS": "{:.2f}", "Transfer Score": "{:.2f}"},
+            svc.available_display(_display_avail),
+            col_formats=svc.AVAILABLE_FORMATS,
             positive_color_cols=["1GW", "ROS", "Transfer Score"],
             max_height=500,
         )
@@ -1748,23 +1149,15 @@ def show_waiver_wire_page():
     st.divider()
     st.header("📊 League Transfer Activity")
 
-    # Fetch transaction data
-    transactions_df = _fetch_all_transactions(config.FPL_DRAFT_LEAGUE_ID)
+    activity = svc.transfer_activity(config.FPL_DRAFT_LEAGUE_ID)
 
-    if transactions_df.empty:
+    if activity is None:
         st.info("No transaction data available for this league.")
     else:
-        # Get team names and player mapping
-        team_names = get_league_entries(config.FPL_DRAFT_LEAGUE_ID)
-        player_map = get_fpl_player_mapping()
-
-        # Build summary for chart
-        summary_df = _build_transfer_activity_summary(transactions_df, team_names, player_map)
-
-        # Summary stats as styled cards (above chart)
-        total_free = summary_df['Free Transfers'].sum()
-        total_waivers = summary_df['Accepted Waivers'].sum()
-        total_failed = summary_df['Failed Waivers'].sum()
+        summary_df = activity["summary"]
+        total_free = activity["totals"]["free"]
+        total_waivers = activity["totals"]["accepted"]
+        total_failed = activity["totals"]["failed"]
 
         def _stat_card(label, value, color, icon):
             return (
@@ -1791,7 +1184,7 @@ def show_waiver_wire_page():
         # Build and display transfer history table
         st.subheader("Transfer History")
 
-        history_df = _build_transfer_history_table(transactions_df, team_names, player_map)
+        history_df = activity["history"]
 
         # Filters for the history table
         with st.expander("Filter History", expanded=False):

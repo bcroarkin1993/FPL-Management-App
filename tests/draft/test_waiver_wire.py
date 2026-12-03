@@ -1181,10 +1181,8 @@ class TestEverySuggestionIsPositionLocked:
     def test_the_caption_says_so(self):
         """The reported confusion was a reasonable inference from a page that
         never stated the rule."""
-        import inspect
-        from scripts.draft import waiver_wire as ww
-        src = inspect.getsource(ww._render_transfer_suggestions)
-        assert "position-locked" in src
+        from scripts.draft import waiver_service as svc
+        assert "position-locked" in svc.suggestions_note([{}, {}])
 
 
 class TestOwnedPlayersAreExcludedByCode:
