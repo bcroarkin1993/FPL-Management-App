@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, is_dataclass
+import contextlib
 from typing import Any, Dict, Iterable, List, Optional
 from unittest import mock
 
@@ -250,51 +251,82 @@ _TABLE_KWARGS = ("col_formats", "positive_color_cols", "negative_color_cols",
                  "color_range_overrides", "color_values", "title")
 
 
-def hub_figures(g: Dict[str, Any]) -> None:
-    """Every Hub section, through its legacy renderer, against `FakeSt`.
+def capture_render(g: Dict[str, Any], p: str, module: str, renderer: str,
+                   overrides: Dict[str, Any], also_st: Iterable[str] = ()) -> None:
+    """Run ``module.renderer()`` against `FakeSt` and freeze what it draws.
 
-    The Hub assembled its boards inline in its render functions, so there was no
-    data function to freeze before extracting one. What is frozen instead is
-    what the page *draws* -- every table (all cells, plus the colour and format
-    rules), every message, tile and chart trace, in order -- with each widget
-    at its default. The legacy page renders from the service once the logic
-    moves, so an unchanged recording is the proof the move changed nothing.
+    Every table (all cells, plus its colour and format rules), every message,
+    block of markup and chart trace, in order, under ``p``. ``also_st`` names
+    further modules whose ``st`` the renderer draws through (a shared render
+    helper such as `scraping.render_ffp_status`).
     """
-    from scripts.fpl import player_projections as pp
+    import importlib
     from scripts.golden.fake_st import FakeSt, StopRender
 
+    mod = importlib.import_module(module)
+    log: List[tuple] = []
+    fake = FakeSt(log, overrides)
+
+    def table(df, *a, **k):
+        log.append(("table", df, {key: k.get(key) for key in _TABLE_KWARGS
+                                  if k.get(key) is not None}))
+
+    patches = [mock.patch.object(mod, "st", fake),
+               mock.patch.object(mod, "render_styled_table", table)]
+    for extra in also_st:
+        patches.append(mock.patch.object(importlib.import_module(extra), "st", fake))
+    with contextlib.ExitStack() as stack:
+        for pt in patches:
+            stack.enter_context(pt)
+        try:
+            getattr(mod, renderer)()
+            g[f"{p}.status"] = "ok"
+        except StopRender:
+            g[f"{p}.status"] = "stopped"
+        except Exception as exc:  # a broken section is a figure
+            g[f"{p}.status"] = f"error: {type(exc).__name__}: {exc}"
+
+    n_table, text = 0, []
+    for entry in log:
+        if entry[0] == "table":
+            _, df, kwargs = entry
+            tp = f"{p}.table{n_table}"
+            frame_figures(g, tp, df.reset_index(drop=True))
+            for key, value in kwargs.items():
+                g[f"{tp}.{key}"] = scalar(value)
+            n_table += 1
+        else:
+            text.append(scalar(list(entry)))
+    g[f"{p}.tables"] = n_table
+    g[f"{p}.drawn"] = text
+
+
+def hub_figures(g: Dict[str, Any]) -> None:
+    """Every Hub section, through its legacy renderer (see `capture_render`).
+
+    The Hub assembled its boards inline in its render functions, so there was no
+    data function to freeze before extracting one. What is frozen is what the
+    page *draws*; the legacy page renders from the service once the logic moves,
+    so an unchanged recording proves the move changed nothing.
+    """
     for name, renderer, overrides in HUB_SECTIONS:
-        p = f"hub.{name}"
-        log: List[tuple] = []
-        fake = FakeSt(log, overrides)
+        capture_render(g, f"hub.{name}", "scripts.fpl.player_projections",
+                       renderer, overrides)
 
-        def table(df, *a, **k):
-            log.append(("table", df, {key: k.get(key) for key in _TABLE_KWARGS
-                                      if k.get(key) is not None}))
 
-        with mock.patch.object(pp, "st", fake), \
-                mock.patch.object(pp, "render_styled_table", table):
-            try:
-                getattr(pp, renderer)()
-                g[f"{p}.status"] = "ok"
-            except StopRender:
-                g[f"{p}.status"] = "stopped"
-            except Exception as exc:  # a broken section is a figure
-                g[f"{p}.status"] = f"error: {type(exc).__name__}: {exc}"
+#: The Waiver Wire's views: the defaults, and the rental lane over the full scan.
+WAIVER_VIEWS = (
+    ("default", {}),
+    ("rent_all", {"Hold for": "Just this week", "Show": "All improvements"}),
+)
 
-        n_table, text = 0, []
-        for entry in log:
-            if entry[0] == "table":
-                _, df, kwargs = entry
-                tp = f"{p}.table{n_table}"
-                frame_figures(g, tp, df.reset_index(drop=True))
-                for key, value in kwargs.items():
-                    g[f"{tp}.{key}"] = scalar(value)
-                n_table += 1
-            else:
-                text.append(scalar(list(entry)))
-        g[f"{p}.tables"] = n_table
-        g[f"{p}.drawn"] = text
+
+def waiver_figures(g: Dict[str, Any]) -> None:
+    """The Draft Waiver Wire as it renders, in each view of `WAIVER_VIEWS`."""
+    for name, overrides in WAIVER_VIEWS:
+        capture_render(g, f"waiver.{name}", "scripts.draft.waiver_wire",
+                       "show_waiver_wire_page", overrides,
+                       also_st=("scripts.common.scraping",))
 
 
 # ---------------------------------------------------------------------------
@@ -309,6 +341,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
                           if meta.get("draft_league_id") and meta.get("draft_team_id")
                           else None),
         "hub": lambda: hub_figures(g),
+        "waiver": lambda: (waiver_figures(g) if meta.get("draft_league_id") else None),
         "classic": lambda: classic_home_figures(
             g, [int(x) for x in meta.get("classic_league_ids") or []],
             meta.get("classic_team_id"), gw),
