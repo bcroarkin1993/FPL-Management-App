@@ -74,7 +74,7 @@ class TestWeeklyScoreStd:
 class TestEstimateScoreStd:
     def test_falls_back_to_prior_when_history_is_unusable(self, monkeypatch):
         monkeypatch.setattr(
-            "scripts.draft.fixture_projections.get_historical_team_scores",
+            "scripts.draft.fixture_service.get_historical_team_scores",
             lambda _lid: _grid(played_events=set()),
         )
         monkeypatch.setattr(pd, "read_csv", lambda *_a, **_k: pd.DataFrame())

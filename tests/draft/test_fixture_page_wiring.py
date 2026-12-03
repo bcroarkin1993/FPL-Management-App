@@ -18,6 +18,7 @@ import pandas as pd
 import pytest
 
 import scripts.draft.fixture_projections as fx
+import scripts.draft.fixture_service as svc
 
 
 @pytest.fixture
@@ -38,16 +39,17 @@ def captured_analysis_calls(mock_streamlit):
         "Matchup": ["ARS v CHE"], "Pos Rank": [1],
     })
 
-    with patch.object(fx, "analyze_fixture_projections", side_effect=_record), \
-         patch.object(fx, "get_rotowire_player_projections", return_value=rotowire_sentinel), \
-         patch.object(fx, "get_ffp_feed", return_value=ffp_feed_sentinel), \
-         patch.object(fx, "get_gameweek_fixtures", return_value=["Team A vs Team B"]), \
-         patch.object(fx, "get_current_gameweek", return_value=1), \
+    with patch.object(svc, "analyze_fixture_projections", side_effect=_record), \
+         patch.object(svc, "get_rotowire_player_projections", return_value=rotowire_sentinel), \
+         patch.object(svc, "get_ffp_feed", return_value=ffp_feed_sentinel), \
+         patch.object(svc, "get_gameweek_fixtures", return_value=["Team A vs Team B"]), \
+         patch.object(svc, "get_current_gameweek", return_value=1), \
          patch.object(fx, "is_gameweek_live", return_value=False), \
-         patch.object(fx, "_estimate_score_std", return_value=(15.0, 300)), \
-         patch.object(fx, "get_live_gameweek_stats", return_value={}), \
-         patch.object(fx, "get_fpl_player_mapping", return_value={}), \
-         patch.object(fx, "compute_key_differentials", return_value=pd.DataFrame()), \
+         patch.object(svc, "is_gameweek_live", return_value=False), \
+         patch.object(svc, "_estimate_score_std", return_value=(15.0, 300)), \
+         patch.object(svc, "get_live_gameweek_stats", return_value={}), \
+         patch.object(svc, "get_fpl_player_mapping", return_value={}), \
+         patch.object(svc, "compute_key_differentials", return_value=pd.DataFrame()), \
          patch.object(fx, "render_key_differentials", MagicMock()), \
          patch.object(fx, "render_ffp_status", MagicMock()), \
          patch.object(fx, "components", MagicMock()):

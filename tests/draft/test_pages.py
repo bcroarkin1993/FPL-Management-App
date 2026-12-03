@@ -92,25 +92,26 @@ class TestDraftHomePage:
 
 class TestDraftFixtureProjectionsPage:
     def test_smoke(self, mock_all_utils):
-        with patch("scripts.draft.fixture_projections.get_current_gameweek", return_value=25), \
-             patch("scripts.draft.fixture_projections.get_gameweek_fixtures", return_value=[]), \
-             patch("scripts.draft.fixture_projections.get_team_composition_for_gameweek", return_value={}), \
-             patch("scripts.draft.fixture_projections.get_rotowire_player_projections", return_value=pd.DataFrame()), \
-             patch("scripts.draft.fixture_projections.merge_fpl_players_and_projections", return_value=pd.DataFrame()), \
-             patch("scripts.draft.fixture_projections.find_optimal_lineup", return_value=pd.DataFrame()), \
-             patch("scripts.draft.fixture_projections.format_team_name", side_effect=lambda x: x), \
-             patch("scripts.draft.fixture_projections.normalize_apostrophes", side_effect=lambda x: x), \
-             patch("scripts.draft.fixture_projections.get_team_id_by_name", return_value=0), \
-             patch("scripts.draft.fixture_projections.get_historical_team_scores", return_value=pd.DataFrame()), \
-             patch("scripts.draft.fixture_projections.get_draft_h2h_record", return_value={"wins": 0, "draws": 0, "losses": 0, "record_str": "0-0-0", "matches": []}), \
-             patch("scripts.draft.fixture_projections.get_live_gameweek_stats", return_value={}), \
+        with patch("scripts.draft.fixture_service.get_current_gameweek", return_value=25), \
+             patch("scripts.draft.fixture_service.get_gameweek_fixtures", return_value=[]), \
+             patch("scripts.draft.fixture_service.get_team_composition_for_gameweek", return_value={}), \
+             patch("scripts.draft.fixture_service.get_rotowire_player_projections", return_value=pd.DataFrame()), \
+             patch("scripts.draft.fixture_service.merge_fpl_players_and_projections", return_value=pd.DataFrame()), \
+             patch("scripts.draft.fixture_service.find_optimal_lineup", return_value=pd.DataFrame()), \
+             patch("scripts.draft.fixture_service.format_team_name", side_effect=lambda x: x), \
+             patch("scripts.draft.fixture_service.normalize_apostrophes", side_effect=lambda x: x), \
+             patch("scripts.draft.fixture_service.get_team_id_by_name", return_value=0), \
+             patch("scripts.draft.fixture_service.get_historical_team_scores", return_value=pd.DataFrame()), \
+             patch("scripts.draft.fixture_service.get_draft_h2h_record", return_value={"wins": 0, "draws": 0, "losses": 0, "record_str": "0-0-0", "matches": []}), \
+             patch("scripts.draft.fixture_service.get_live_gameweek_stats", return_value={}), \
+             patch("scripts.draft.fixture_service.is_gameweek_live", return_value=False), \
              patch("scripts.draft.fixture_projections.is_gameweek_live", return_value=False), \
-             patch("scripts.draft.fixture_projections.get_fpl_player_mapping", return_value={}), \
-             patch("scripts.draft.fixture_projections.get_team_actual_lineup", return_value=pd.DataFrame()), \
-             patch("scripts.draft.fixture_projections.get_gw_finished_teams", return_value=set()), \
-             patch("scripts.draft.fixture_projections.simulate_auto_subs", return_value=(pd.DataFrame(), [])), \
-             patch("scripts.draft.fixture_projections.get_classic_bootstrap_static", return_value={"elements": [], "teams": []}), \
-             patch("scripts.draft.fixture_projections.compute_key_differentials", return_value=([], [])), \
+             patch("scripts.draft.fixture_service.get_fpl_player_mapping", return_value={}), \
+             patch("scripts.draft.fixture_service.get_team_actual_lineup", return_value=pd.DataFrame()), \
+             patch("scripts.draft.fixture_service.get_gw_finished_teams", return_value=set()), \
+             patch("scripts.draft.fixture_service.simulate_auto_subs", return_value=(pd.DataFrame(), [])), \
+             patch("scripts.draft.fixture_service.get_classic_bootstrap_static", return_value={"elements": [], "teams": []}), \
+             patch("scripts.draft.fixture_service.compute_key_differentials", return_value=([], [])), \
              patch("scripts.draft.fixture_projections.render_key_differentials"):
             from scripts.draft.fixture_projections import show_fixtures_page
             show_fixtures_page()

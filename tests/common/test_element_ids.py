@@ -187,6 +187,6 @@ class TestLiveStatsMappingIsClassicKeyed:
         """`live_stats` comes from the Classic `event/{gw}/live/` endpoint, so
         the name -> id fallback has to produce Classic ids."""
         import inspect
-        from scripts.draft import fixture_projections as fp
-        src = inspect.getsource(fp.show_fixtures_page)
+        from scripts.draft import fixture_service as fp
+        src = inspect.getsource(fp.page_context)
         assert "draft_to_classic_ids" in src
