@@ -336,7 +336,13 @@ def suggestion_card(s: Dict[str, Any], mgw: str) -> Dict[str, Any]:
     blocker = None
     if s.get('add_blocker'):
         w, src = s.get('add_blocker_weeks'), s.get('add_blocker_source')
-        if src == ABSENCE_FROM_NEWS and w is not None:
+        if src == ABSENCE_FROM_NEWS and w is not None and round(w) < 1:
+            # Due back before the next deadline: "back in ~0 GW" said nothing.
+            blocker = {"firm": True, "text": (
+                f"Starts while {s['add_blocker']} is out — but {s['add_blocker']} "
+                "is due back for the next gameweek, so his minutes are priced to "
+                "end now.")}
+        elif src == ABSENCE_FROM_NEWS and w is not None:
             blocker = {"firm": True, "text": (
                 f"Starts while {s['add_blocker']} is out — back in ~{int(round(w))} GW, "
                 "so his minutes are priced to end then.")}
@@ -455,7 +461,10 @@ def returning_cards(board, limit=None) -> Dict[str, Any]:
     Ordered by when you have to claim, which is what ``urgency`` says.
     """
     frame, notes = return_watch(board, limit=limit)
-    current_gw = getattr(board, "current_gw", None) or 0
+    # "Claim now / this week / by GWn" is relative to the next deadline's
+    # gameweek -- the one a claim can still be made for.
+    current_gw = (getattr(board, "waiver_gw", None)
+                  or getattr(board, "current_gw", None) or 0)
     cards = []
     if frame is not None and not frame.empty:
         for _, row in frame.iterrows():

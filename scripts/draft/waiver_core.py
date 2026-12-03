@@ -2865,6 +2865,8 @@ def return_watch(board: "WaiverBoard", *, limit=None):
         pool,
         _code_states(getattr(board, "element_states", None)),
         current_gw=getattr(board, "current_gw", None),
+        # Returns and claim urgency count from the next deadline's gameweek.
+        next_gw=getattr(board, "waiver_gw", None),
         prior_rates=rates,
         deadlines=deadlines,
         limit=limit,

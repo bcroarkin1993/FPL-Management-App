@@ -148,6 +148,7 @@ def build_return_watch(
     code_states,
     *,
     current_gw,
+    next_gw=None,
     prior_rates=None,
     deadlines=None,
     limit=None,
@@ -225,6 +226,17 @@ def build_return_watch(
         return _empty(notes, "No player pool, so no returning players can be found.")
 
     elapsed = max(1, current_gw - 1)
+    # **Returns are counted from the next deadline's gameweek**, not the current
+    # one. `news_stated_games_to_miss` counts deadlines from *now*, so a player
+    # due back before the next deadline misses 0 -- and between a gameweek's
+    # deadline and its last match, the next deadline belongs to the gameweek
+    # after `current_gw`. Measured 2026-12-03: Gakpo, back 5 Dec for GW14,
+    # read "back for GW13 · claim NOW". Elapsed-games arithmetic (start rates)
+    # stays on `current_gw`, which is what has been played.
+    try:
+        base_gw = int(next_gw) if next_gw is not None else current_gw
+    except (TypeError, ValueError):
+        base_gw = current_gw
     df = pool.copy()
 
     code = _col(df, "Player_Code", "code")
@@ -486,10 +498,10 @@ def build_return_watch(
 
         if bool(explicitly_cleared.get(idx, False)):
             bands.append(BAND_CLEARED)
-            return_gws.append(current_gw)
+            return_gws.append(base_gw)
         elif stated is not None and 0 <= int(stated) <= horizon:
             bands.append(BAND_IMMINENT)
-            return_gws.append(current_gw + int(stated))
+            return_gws.append(base_gw + int(stated))
         else:
             bands.append(BAND_WATCH)
             return_gws.append(np.nan)
@@ -550,7 +562,7 @@ def build_return_watch(
     # CLAUDE.md is explicit are a guess. It is fit to *sort* by and must never
     # be rendered as a stated return, which is what `Basis` is for.
     expected = pd.to_numeric(cand["Out_For"], errors="coerce").fillna(0)
-    cand["Expected_Return_GW"] = current_gw + expected
+    cand["Expected_Return_GW"] = base_gw + expected
     cand["Claim_Lead"] = (
         pd.to_numeric(cand["Pedigree"], errors="coerce").fillna(0.0)
         * float(claim_lead)

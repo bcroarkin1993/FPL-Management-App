@@ -65,3 +65,17 @@ def test_rent_and_hold_come_back_as_separate_lanes(client):
     assert [c["add"]["player"] for c in body["rent"]] == ["B2"]
     assert body["rent"][0]["badge"] == "+1.00 pts"          # window total
     assert body["hold"][0]["badge"] == "+1.00 pts/GW"       # per gameweek
+
+
+def test_an_incumbent_back_next_gameweek_is_not_back_in_zero():
+    from scripts.common.injury_helpers import ABSENCE_FROM_NEWS
+    from scripts.draft import waiver_service as svc
+    base = {"transaction_score": 0.1, "points_gain": 1.0, "drop_position": "M",
+            "drop_player": "A", "drop_team": "X", "add_player": "B", "add_team": "Y",
+            "drop_value": 0.4, "drop_season_pts": 1, "drop_injury": "Fit",
+            "add_value": 0.6, "add_form": 1, "add_injury": "Fit", "rationale": "r",
+            "add_blocker": "Cody Gakpo", "add_blocker_source": ABSENCE_FROM_NEWS}
+    soon = svc.suggestion_card(dict(base, add_blocker_weeks=0), "Next 3 GW")["blocker"]
+    later = svc.suggestion_card(dict(base, add_blocker_weeks=2), "Next 3 GW")["blocker"]
+    assert "~0" not in soon["text"] and "next gameweek" in soon["text"]
+    assert "back in ~2 GW" in later["text"]

@@ -599,6 +599,22 @@ class TestBands:
         assert row["Basis"] == "stated"
         assert row["Return_GW"] >= GW
 
+    def test_a_return_before_the_next_deadline_is_the_next_gameweek(self):
+        """Mid-gameweek the next deadline is the *next* gameweek's. Gakpo, back
+        5 Dec before GW14's deadline, read "back for GW13 · claim NOW"."""
+        pool = _pool([dict(SALIBA, status="i", chance_of_playing_next_round=0,
+                           news="Calf injury - Expected back 5 Dec")]
+                     + _starters())
+        deadlines = [pd.Timestamp("2026-12-05T11:00:00Z"),
+                     pd.Timestamp("2026-12-12T11:00:00Z")]
+        out = build_return_watch(pool, _states(pool), current_gw=13, next_gw=14,
+                                 prior_rates=SALIBA_PRIOR, deadlines=deadlines,
+                                 now=pd.Timestamp("2026-12-03T16:00:00Z").to_pydatetime())
+        row = out[out["Player_Code"] == 462424].iloc[0]
+        assert row["Band"] == BAND_IMMINENT
+        assert row["Return_GW"] == 14
+        assert return_phrase(row) == "back for GW14"
+
     def test_an_unknown_return_is_watch_and_asserts_no_date(self):
         """`estimate_games_to_miss`' chance and status rungs infer a duration
         from a code, so "Unknown return date" must not become a gameweek."""
