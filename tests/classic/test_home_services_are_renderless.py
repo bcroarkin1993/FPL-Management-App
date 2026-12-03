@@ -32,3 +32,18 @@ def test_no_streamlit_in_the_service_itself(path):
         elif isinstance(node, ast.Name) and node.id == "st":
             offenders.append("st (line %d)" % node.lineno)
     assert offenders == [], offenders
+
+
+def test_two_teams_with_one_name_stay_two_lines():
+    """Two "Change Name" squads were drawn as one line and pooled as one
+    manager in the sigma sample, because histories were keyed on the name."""
+    import pandas as pd
+    from scripts.classic.home_service import unique_team_labels
+
+    df = pd.DataFrame({"entry_id": [1, 2, 3],
+                       "Team": ["Change Name", "Change Name", "Narlos"],
+                       "Manager": ["Edries Omar", "Dirty Jackman", "Carlos"]})
+    labels = unique_team_labels(df)
+    assert labels == {1: "Change Name (Edries Omar)",
+                      2: "Change Name (Dirty Jackman)", 3: "Narlos"}
+    assert len(set(labels.values())) == 3

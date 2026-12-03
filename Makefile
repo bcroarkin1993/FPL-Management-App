@@ -1,4 +1,4 @@
-.PHONY: setup run test test-unit test-smoke waiver-alerts golden-record golden-check golden-freeze
+.PHONY: setup run dev api web check test test-unit test-smoke waiver-alerts golden-record golden-check golden-freeze
 
 VENV := venv
 PYTHON := $(VENV)/bin/python
@@ -16,6 +16,20 @@ setup:
 # Launch the Streamlit app
 run:
 	$(STREAMLIT) run main.py
+
+# The React app: API on :8000 + web on :5173 (see ./app)
+dev:
+	./app dev
+
+api:
+	./app api
+
+web:
+	./app web
+
+# Offline tests, golden check, typecheck and web build
+check:
+	./app check
 
 # Run the full test suite
 test:

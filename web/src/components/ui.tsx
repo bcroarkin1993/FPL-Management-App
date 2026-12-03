@@ -1,0 +1,80 @@
+import type { ReactNode } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
+import type { Message } from "../lib/api";
+
+/** One place for "loading" and "failed", so every query on every page says
+ *  the same thing in the same way -- and a failure always says why. */
+export function QueryState<T>({
+  q,
+  children,
+  loading = "Loading…",
+}: {
+  q: UseQueryResult<T>;
+  children: (data: T) => ReactNode;
+  loading?: string;
+}) {
+  if (q.isPending) return <Skeleton label={loading} />;
+  if (q.isError) return <Notice kind="warning" text={(q.error as Error).message} />;
+  return <>{children(q.data)}</>;
+}
+
+export function Skeleton({ label }: { label: string }) {
+  return (
+    <div className="animate-pulse rounded-lg border border-border/60 bg-panel/40 px-4 py-6 text-sm text-dim">
+      {label}
+    </div>
+  );
+}
+
+const NOTICE: Record<string, string> = {
+  info: "border-[#1c83e1]/40 bg-[#1c83e1]/10 text-[#9ecbf5]",
+  success: "border-accent/40 bg-accent/10 text-accent-alt",
+  warning: "border-warn/40 bg-warn/10 text-warn",
+  caption: "border-transparent bg-transparent px-0 text-muted",
+};
+
+export function Notice({ kind, text }: Message) {
+  return (
+    <div className={`rounded-md border px-3 py-2 text-sm ${NOTICE[kind] ?? NOTICE.info}`}>
+      <Md text={text} />
+    </div>
+  );
+}
+
+/** The only Markdown the services emit is **bold**. */
+export function Md({ text }: { text: string }) {
+  const parts = text.split(/\*\*(.+?)\*\*/g);
+  return <>{parts.map((p, i) => (i % 2 ? <strong key={i}>{p}</strong> : p))}</>;
+}
+
+export function Caption({ children }: { children: ReactNode }) {
+  return <p className="mt-2 text-xs leading-relaxed text-muted">{children}</p>;
+}
+
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: readonly T[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="inline-flex rounded-lg border border-border bg-panel p-0.5 text-sm">
+      {options.map((o) => (
+        <button
+          key={o}
+          onClick={() => onChange(o)}
+          className={`rounded-md px-3 py-1 ${o === value ? "bg-panel-2 text-accent" : "text-muted hover:text-text"}`}
+        >
+          {o}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function SectionTitle({ children }: { children: ReactNode }) {
+  return <h3 className="mb-2 mt-1 text-base font-semibold">{children}</h3>;
+}

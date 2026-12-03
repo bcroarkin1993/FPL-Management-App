@@ -8,7 +8,7 @@ cannot disagree about a number.
 Local and single-user: bound to 127.0.0.1 by ``make api`` / ``./app``, with no
 authentication. Do not expose it on a network interface as it stands.
 
-Run: ``venv/bin/uvicorn api.app:app --reload --port 8000``
+Run: ``./app dev`` (API on 127.0.0.1:8100, web on :5180).
 """
 
 from __future__ import annotations

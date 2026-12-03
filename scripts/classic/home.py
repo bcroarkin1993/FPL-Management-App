@@ -402,9 +402,12 @@ def show_classic_home_page():
                     with st.spinner("Replaying every fixture..."):
                         luck_df = get_classic_h2h_luck_adjusted(league_id, standings)
                     render_luck_adjusted_table(luck_df)
-                    st.caption("**Luck +/-** is the gap between your real record "
-                               "and your all-play one: positive means the "
-                               "schedule has helped.")
+                    # Actual rank minus all-play rank, so positive is a team
+                    # ranked *below* its all-play place -- unlucky. The caption
+                    # once said the opposite while the colours said this.
+                    st.caption("**Luck +/-** is your actual rank minus your "
+                               "all-play rank: positive means the schedule has "
+                               "cost you places, negative that it has helped.")
                 else:
                     display_df = home_service.standings_with_streaks(df, h2h_streaks_df)
                     render_standings_table(display_df, is_h2h=True)

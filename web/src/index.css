@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+/* The legacy app's dark palette (scripts/common/cards.py), so the two
+   frontends can be compared side by side without the colours getting in the
+   way. Token names follow cards.py's constants. */
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-ground: #0e1117;      /* Streamlit's dark background */
+  --color-panel: #1a1a2e;
+  --color-panel-2: #16213e;
+  --color-border: #333333;
+  --color-rule: #2a2a3e;
+  --color-text: #e0e0e0;
+  --color-muted: #9ca3af;
+  --color-dim: #6b7280;
+
+  --color-accent: #00ff87;      /* cards.ACCENT */
+  --color-accent-alt: #4ecca3;  /* cards.ACCENT_ALT */
+  --color-warn: #ffa502;        /* cards.WARN */
+  --color-bad: #ff4757;         /* cards.BAD */
+}
+
+html, body, #root { height: 100%; }
+body {
+  background: var(--color-ground);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+}
+
+.card {
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+  display: flex;
+  flex-direction: column;
+}
+.eyebrow {
+  color: var(--color-muted);
+  font-size: 0.74em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.9px;
+  margin-bottom: 6px;
+}

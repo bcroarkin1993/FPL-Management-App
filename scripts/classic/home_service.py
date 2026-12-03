@@ -225,11 +225,32 @@ def with_league_average(history_df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def unique_team_labels(standings_df: pd.DataFrame) -> Dict[int, str]:
+    """``{entry_id: label}``, with a clashing team name disambiguated.
+
+    The histories are keyed on this label, and the charts draw one line per
+    label -- so two managers who never renamed their squad ("Change Name")
+    were drawn as one line through both their points, and pooled as one
+    manager in the total-points league's sigma sample. A name is not a join
+    key; where two collide, the manager's name is added.
+    """
+    if standings_df is None or standings_df.empty:
+        return {}
+    counts = standings_df["Team"].value_counts()
+    labels = {}
+    for _, row in standings_df.iterrows():
+        team = row["Team"]
+        if counts.get(team, 0) > 1 and row.get("Manager"):
+            team = "%s (%s)" % (team, row["Manager"])
+        labels[row["entry_id"]] = team
+    return labels
+
+
 def progression(standings_df: pd.DataFrame, teams: int) -> pd.DataFrame:
     """The top ``teams`` managers' histories, with league-average columns."""
     top = standings_df.head(teams)
     history = fetch_team_histories(top["entry_id"].tolist(),
-                                   dict(zip(top["entry_id"], top["Team"])))
+                                   unique_team_labels(top))
     return with_league_average(history)
 
 
@@ -260,7 +281,7 @@ def season_odds(league_id: int, current_gw: int, data: dict,
     if standings_df.empty:
         return compute_classic_points_season_odds(league_id, current_gw, standings_df)
     ids = standings_df["entry_id"].head(SIGMA_SAMPLE_SIZE).tolist()
-    names = dict(zip(standings_df["entry_id"], standings_df["Team"]))
+    names = unique_team_labels(standings_df)
     try:
         sample = fetch_team_histories(ids, names)
     except Exception:

@@ -1,0 +1,158 @@
+/**
+ * The API client and the response shapes.
+ *
+ * Every shape here mirrors a router in api/routers/. Keep them in step: the
+ * server is the source of truth for every number, and this file only says what
+ * arrives.
+ */
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(init.headers ?? {}) },
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      /* non-JSON error body: keep the status text */
+    }
+    throw new ApiError(res.status, detail);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const get = <T,>(path: string) => request<T>(path);
+export const post = <T,>(path: string, body: unknown) =>
+  request<T>(path, { method: "POST", body: JSON.stringify(body) });
+
+// ---------------------------------------------------------------------------
+// Shapes
+// ---------------------------------------------------------------------------
+export type Cell = string | number | boolean | null;
+export type Row = Record<string, Cell>;
+export interface Table {
+  columns: string[];
+  rows: Row[];
+}
+
+export interface LeagueOption {
+  id: number;
+  name: string;
+  display: string;
+}
+export interface Leagues {
+  leagues: LeagueOption[];
+  gameweek: number;
+  team_id: number | null;
+}
+
+export interface LeagueSummary {
+  name: string;
+  scoring_type: "H2H" | "Classic";
+  managers: number;
+  gameweek: number;
+  my_rank: number | null;
+  my_rank_text: string | null;
+  my_total: number | null;
+}
+export interface League {
+  league_id: number;
+  summary: LeagueSummary;
+  scoring_type: "H2H" | "Classic";
+  has_next: boolean;
+  entry_ids: number[];
+  standings: Table;
+  streaks: Table | null;
+}
+
+export type Odds =
+  | { status: "ok"; table: Table; playoff_places: number; caption: string; notes: Message[] }
+  | { status: "message"; messages: Message[] }
+  | { status: "error"; error: string };
+export interface Message {
+  kind: "info" | "success" | "warning" | "caption";
+  text: string;
+}
+
+export interface HistoryRow {
+  Team: string;
+  Gameweek: number;
+  GW_Points: number;
+  Total_Points: number;
+  Overall_Rank: number | null;
+  GW_Rank: number | null;
+  Points_vs_Avg: number;
+  GW_Pts_vs_Avg: number;
+}
+export interface Progression {
+  rows: HistoryRow[];
+  teams_available: number;
+}
+
+export interface SeasonRecord {
+  title: string;
+  value: string;
+  who: string;
+  detail: string;
+  accent: string;
+}
+
+export interface MyTeam {
+  team_id: number;
+  name: string;
+  manager: string;
+  loaded: boolean;
+  total_points?: number | null;
+  gameweek?: number | null;
+  gw_points?: number | null;
+  rank_text?: string;
+  chips?: { name: string; event: number | null }[];
+}
+
+export type WeekStatus = "ok" | "unknown" | "warn" | "act";
+export interface WeekItem {
+  key: string;
+  title: string;
+  status: WeekStatus;
+  verdict: string;
+  detail: string;
+  page: string;
+  section: string;
+  evidence: Record<string, unknown>;
+  flagged: boolean;
+  pill: string;
+}
+export interface PlanSummary {
+  error?: string | null;
+  hold?: boolean;
+  gain_net?: number | null;
+  n_changes?: number | null;
+  horizon?: number | null;
+  frontier?: Row[];
+  legs?: { out: string; in: string; net: number }[];
+}
+export type Week =
+  | { available: false; reason: "no_team" | "failed" }
+  | {
+      available: true;
+      team_id: number;
+      target_gw: number;
+      authed: boolean;
+      signature: string;
+      caveat: string;
+      deadline_stamp: string;
+      can_confirm_xi: boolean;
+      worst: WeekStatus;
+      items: WeekItem[];
+      flagged: string[];
+      plan: PlanSummary;
+    };

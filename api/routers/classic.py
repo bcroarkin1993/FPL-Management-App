@@ -24,7 +24,7 @@ import config
 from api.serialize import jsonable, table
 from scripts.classic import home_service as svc
 from scripts.classic import week_service
-from scripts.common import lineup_confirm, week_check
+from scripts.common import lineup_confirm, week_check, week_render
 from scripts.common.fpl_draft_api import get_current_gameweek
 from scripts.common.season_odds import caption_text, odds_table
 
@@ -178,6 +178,8 @@ def week(league_id: Optional[int] = None, scoring_type: str = "") -> dict:
         "authed": view.authed,
         "signature": view.signature,
         "caveat": week_service.squad_caveat(view),
+        # "GW14 · Sat Dec 6, 6:30 AM ET · in 3 days", formatted once, server-side.
+        "deadline_stamp": week_render.deadline_stamp(view.items).replace("&middot;", "·"),
         "can_confirm_xi": week_service.can_confirm_xi(view),
         "worst": week_check.worst_status(view.items),
         "items": [dict(
