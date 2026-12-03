@@ -17,11 +17,9 @@ here before porting a page, freeze, then port.
 
 from __future__ import annotations
 
-import contextlib
 import math
 from dataclasses import asdict, is_dataclass
-from typing import Any, Callable, Dict, Iterable, List, Optional
-from unittest import mock
+from typing import Any, Dict, Iterable, List, Optional
 
 import pandas as pd
 
@@ -98,53 +96,20 @@ def week_items(g: Dict[str, Any], prefix: str, items: Iterable[Any]) -> None:
     g[f"{prefix}.order"] = order
 
 
-class _Capture:
-    """Stands in for `st` inside a renderer and records what it was asked to say."""
+def odds_result_figures(g: Dict[str, Any], prefix: str, result: Any) -> None:
+    """A computed `OddsResult`, under the keys the render capture produced.
 
-    def __init__(self):
-        self.messages: List[tuple] = []
-
-    def __getattr__(self, name):
-        def record(*args, **kwargs):
-            self.messages.append((name, scalar(args[0]) if args else None))
-            return mock.MagicMock()
-        return record
-
-
-@contextlib.contextmanager
-def _captured_season_odds():
-    """Run a Season Odds renderer and keep the simulation it would have drawn.
-
-    Phase 0 deliberately does not refactor: the odds pipeline lives inside the
-    render functions, so the harness swaps their `st` and `_render` rather than
-    re-implementing the glue -- a second copy of it would freeze the copy.
+    `messages` is what the renderer would have said through `st` with `_render`
+    stubbed out: the reason when nothing was simulated, else the notes after it.
     """
-    from scripts.common import season_odds
-
-    out: Dict[str, Any] = {}
-    cap = _Capture()
-
-    def fake_render(sim, names, **kwargs):
-        out["sim"] = sim
-        out["kwargs"] = kwargs
-
-    with mock.patch.object(season_odds, "st", cap), \
-            mock.patch.object(season_odds, "_render", fake_render):
-        yield out
-    out["messages"] = cap.messages
-
-
-def season_odds_figures(g: Dict[str, Any], prefix: str, run: Callable[[], None]) -> None:
-    with _captured_season_odds() as out:
-        run()
-    g[f"{prefix}.messages"] = scalar(out.get("messages"))
-    sim = out.get("sim")
-    if sim is None:
+    g[f"{prefix}.messages"] = scalar(list(result.messages))
+    if result.sim is None:
         g[f"{prefix}.simulated"] = False
         return
     g[f"{prefix}.simulated"] = True
-    for k, v in sorted((out.get("kwargs") or {}).items()):
+    for k, v in sorted(result.kwargs.items()):
         g[f"{prefix}.kwargs.{k}"] = scalar(v)
+    sim = result.sim
     key = next((c for c in ("league_entry", "entry", "Team_ID", "team")
                 if c in sim.columns), None)
     frame_figures(g, f"{prefix}.sim", sim, key=key)
@@ -181,34 +146,33 @@ def engine_figures(g: Dict[str, Any], gameweek: int, rotowire_url: str) -> None:
 # ---------------------------------------------------------------------------
 def draft_home_figures(g: Dict[str, Any], league_id: int, team_id: int,
                        gameweek: int) -> None:
+    """Through the Draft Home services, which both frontends call."""
     from scripts.common.fpl_draft_api import (get_draft_transaction_window,
                                               get_league_waiver_order)
-    from scripts.common.season_odds import render_draft_season_odds
-    from scripts.draft import home as draft_home
-    from scripts.draft import my_week as draft_week
+    from scripts.common.season_odds import compute_draft_season_odds
+    from scripts.draft import home_service as svc
+    from scripts.draft import week_service
 
     p = "draft"
-    standings = draft_home.get_fpl_draft_league_standings(
-        league_id, show_luck_adjusted_stats=False)
     # No entry id on this frame, and Rank ties (method="min"), so rows are keyed
     # by position -- which is also the order the table renders in.
-    frame_figures(g, f"{p}.standings", standings)
+    frame_figures(g, f"{p}.standings", svc.standings(league_id))
+    frame_figures(g, f"{p}.luck", svc.luck_adjusted(league_id))
 
-    luck = draft_home.get_fpl_draft_league_standings(
-        league_id, show_luck_adjusted_stats=True)
-    frame_figures(g, f"{p}.luck", luck)
+    # Frozen as {team name: streak}, the shape the page once keyed on; the
+    # page now joins on the entry id, and the values must not move.
+    streaks = svc.streaks_frame(league_id)
+    g[f"{p}.streaks"] = scalar({} if streaks.empty else
+                               dict(zip(streaks["Team"], streaks["Current_Streak"])))
 
-    g[f"{p}.streaks"] = scalar(draft_home._compute_draft_current_streaks(league_id))
-
-    window = get_draft_transaction_window(league_id)
-    g[f"{p}.window"] = scalar(window)
+    g[f"{p}.window"] = scalar(get_draft_transaction_window(league_id))
     g[f"{p}.waiver_order"] = scalar(get_league_waiver_order(league_id))
 
-    season_odds_figures(g, f"{p}.season_odds",
-                        lambda: render_draft_season_odds(league_id, gameweek))
+    odds_result_figures(g, f"{p}.season_odds",
+                        compute_draft_season_odds(league_id, gameweek))
 
-    signature = draft_week._squad_signature(league_id, team_id, gameweek)
-    items, size, has_xi, plan, sig = draft_week._assemble(
+    signature = week_service._squad_signature(league_id, team_id, gameweek)
+    items, size, has_xi, plan, sig = week_service._assemble(
         league_id, team_id, gameweek, {}, confirmed=False, signature=signature)
     g[f"{p}.week.squad_size"] = int(size)
     g[f"{p}.week.has_xi"] = bool(has_xi)
@@ -219,25 +183,6 @@ def draft_home_figures(g: Dict[str, Any], league_id: int, team_id: int,
 # ---------------------------------------------------------------------------
 # Classic Home (+ My Week), per configured league
 # ---------------------------------------------------------------------------
-def odds_result_figures(g: Dict[str, Any], prefix: str, result: Any) -> None:
-    """A computed `OddsResult`, under the keys the render capture produced.
-
-    `messages` is what the renderer would have said through `st` with `_render`
-    stubbed out: the reason when nothing was simulated, else the notes after it.
-    """
-    g[f"{prefix}.messages"] = scalar(list(result.messages))
-    if result.sim is None:
-        g[f"{prefix}.simulated"] = False
-        return
-    g[f"{prefix}.simulated"] = True
-    for k, v in sorted(result.kwargs.items()):
-        g[f"{prefix}.kwargs.{k}"] = scalar(v)
-    sim = result.sim
-    key = next((c for c in ("league_entry", "entry", "Team_ID", "team")
-                if c in sim.columns), None)
-    frame_figures(g, f"{prefix}.sim", sim, key=key)
-
-
 def classic_home_figures(g: Dict[str, Any], league_ids: List[int], team_id: Optional[int],
                          gameweek: int) -> None:
     """Through the Phase 2 services, which both frontends call."""

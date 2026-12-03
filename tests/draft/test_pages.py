@@ -25,16 +25,16 @@ class TestDraftHomePage:
 
     def test_smoke(self, mock_all_utils):
         with patch("scripts.draft.home.get_current_gameweek", return_value=25), \
-             patch("scripts.draft.home.get_draft_league_details", return_value={"matches": [], "league_entries": [], "standings": []}), \
+             patch("scripts.draft.home_service.get_draft_league_details", return_value={"matches": [], "league_entries": [], "standings": []}), \
              patch("scripts.draft.home.is_draft_league_reachable", return_value=True), \
-             patch("scripts.draft.home.extract_draft_gw_scores", return_value=pd.DataFrame()), \
-             patch("scripts.draft.home.calculate_all_play_standings", return_value=pd.DataFrame()), \
+             patch("scripts.draft.home_service.extract_draft_gw_scores", return_value=pd.DataFrame()), \
+             patch("scripts.draft.home_service.calculate_all_play_standings", return_value=pd.DataFrame()), \
              patch("scripts.draft.home.render_luck_adjusted_table"), \
              patch("scripts.draft.home.render_standings_table"), \
-             patch("scripts.draft.home.build_draft_history_df", return_value=pd.DataFrame()), \
+             patch("scripts.draft.home_service.history_for_charts", return_value=pd.DataFrame()), \
              patch("scripts.draft.home.build_week_view", return_value=None), \
-             patch("scripts.draft.home.get_draft_transaction_window", return_value={}), \
-             patch("scripts.draft.home.get_league_waiver_order", return_value=[]), \
+             patch("scripts.draft.home_service.get_draft_transaction_window", return_value={}), \
+             patch("scripts.draft.home_service.get_league_waiver_order", return_value=[]), \
              patch("scripts.draft.home.get_fpl_draft_league_standings",
                    return_value=pd.DataFrame()):
             from scripts.draft.home import show_home_page
@@ -56,16 +56,16 @@ class TestDraftHomePage:
         assert dmw.week_card_html(view)                  # renders without raising
 
         with patch("scripts.draft.home.get_current_gameweek", return_value=25), \
-             patch("scripts.draft.home.get_draft_league_details",
+             patch("scripts.draft.home_service.get_draft_league_details",
                    return_value={"matches": [], "league_entries": [], "standings": []}), \
              patch("scripts.draft.home.is_draft_league_reachable", return_value=True), \
              patch("scripts.draft.home.render_standings_table"), \
              patch("scripts.draft.home.render_luck_adjusted_table"), \
-             patch("scripts.draft.home.build_draft_history_df", return_value=pd.DataFrame()), \
+             patch("scripts.draft.home_service.history_for_charts", return_value=pd.DataFrame()), \
              patch("scripts.draft.home.build_week_view", return_value=view), \
-             patch("scripts.draft.home.get_draft_transaction_window",
+             patch("scripts.draft.home_service.get_draft_transaction_window",
                    return_value={"mode": "waivers"}), \
-             patch("scripts.draft.home.get_league_waiver_order", return_value=[]), \
+             patch("scripts.draft.home_service.get_league_waiver_order", return_value=[]), \
              patch("scripts.draft.home.get_fpl_draft_league_standings",
                    return_value=pd.DataFrame()):
             from scripts.draft.home import show_home_page
