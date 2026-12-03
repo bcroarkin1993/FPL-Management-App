@@ -11,6 +11,13 @@ ninth tab on Draft League Analysis, where Streamlit's tab strip overflows and
 pushed it off-screen entirely -- and the odds belong next to the standings they
 re-order anyway, behind a toggle like "Show Luck Adjusted Standings".
 
+**Computing is separate from rendering.** Each league shape has a pure
+``compute_*`` returning an :class:`OddsResult` -- the simulation, the names, the
+parameters the caption states, and any message to show instead -- and
+``render_*`` draws it. The FastAPI layer calls ``compute_*`` and
+``odds_payload``; the legacy page calls ``render_*``. One computation, so the two
+frontends cannot disagree about a probability.
+
 Three leagues, two simulations:
 
 * **Draft** and **Classic H2H** play fixtures, so ``simulate_season`` plays the
@@ -24,7 +31,8 @@ Three leagues, two simulations:
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 from scripts.common.lazy_streamlit import st  # render module; see lazy_streamlit
@@ -39,36 +47,31 @@ _logger = logging.getLogger("fpl_app.season_odds")
 FINAL_GW = 38
 
 
-def _render(sim: pd.DataFrame, entry_names: Dict[Any, str], *,
-            playoff_places: int, sigma: float, sigma_n: int,
-            remaining: int, remaining_noun: str, played: int) -> None:
-    """The table plus the two things that keep it honest."""
-    issues = check_season_odds(sim, playoff_places=playoff_places,
-                               remaining_fixtures=remaining)
-    for issue in issues:
-        if issue.severity == "error":
-            _logger.error("season odds: %s %s", issue.message, issue.hint)
-            st.warning("The simulation did not come out consistent, so it is "
-                       "not shown: %s" % issue.message)
-            return
-        _logger.warning("season odds: %s", issue.message)
+@dataclass
+class OddsResult:
+    """One season-odds computation, before anything is drawn.
 
-    table = season_sim.summarise(sim, entry_names, playoff_places=playoff_places)
-    top_col = "Top %d" % playoff_places
-    render_styled_table(
-        table,
-        col_formats={"Title": "{:.1f}%", top_col: "{:.1f}%", "Last": "{:.1f}%",
-                     "Proj Pts": "{:.1f}", "Avg Finish": "{:.2f}", "PPG": "{:.1f}"},
-        positive_color_cols=["Title", top_col],
-        text_align={c: "center" for c in table.columns if c != "Team"},
-    )
+    ``sim`` is None when there is nothing to simulate, and ``messages`` then
+    says why, as ``(kind, text)`` with kind one of ``info`` / ``success`` /
+    ``warning``. When there *is* a simulation, ``messages`` holds notes shown
+    after the table (the truncated-league disclosure).
+    """
 
+    sim: Optional[pd.DataFrame] = None
+    names: Dict[Any, str] = field(default_factory=dict)
+    kwargs: Dict[str, Any] = field(default_factory=dict)
+    messages: List[Tuple[str, str]] = field(default_factory=list)
+
+
+def caption_text(*, sigma: float, sigma_n: int, remaining: int,
+                 remaining_noun: str, played: int, **_ignored) -> str:
+    """What keeps the table honest: sigma's provenance and the standard error."""
     sigma_note = ("σ≈%.1f measured from %d past scores" % (sigma, sigma_n)
                   if sigma_n else "σ≈%.1f (default — no history to measure)" % sigma)
     # The caption carries the standard error because it is the reason these
     # numbers are not more confident, and a reader is entitled to check it.
     se = sigma / max(1.0, float(played) ** 0.5) if played else sigma
-    st.caption(
+    return (
         "%d %s left, %s. Each run also re-draws every manager's underlying "
         "scoring rate from its own sampling distribution, because that rate "
         "rests on **%d %s** — the standard error on it is about %.1f points, so "
@@ -80,9 +83,74 @@ def _render(sim: pd.DataFrame, entry_names: Dict[Any, str], *,
     )
 
 
-def render_draft_season_odds(league_id: int, current_gw: int,
-                             playoff_places: int = 3,
-                             n_sims: int = season_sim.DEFAULT_SIMS) -> None:
+def odds_table(result: OddsResult) -> Tuple[Optional[pd.DataFrame], Optional[str]]:
+    """``(table, error)``: the summarised table, or why it must not be shown.
+
+    The exact-identity checks run here, on both frontends, so a simulation that
+    did not come out consistent is withheld everywhere rather than on one page.
+    """
+    kw = result.kwargs
+    issues = check_season_odds(result.sim, playoff_places=kw["playoff_places"],
+                               remaining_fixtures=kw["remaining"])
+    for issue in issues:
+        if issue.severity == "error":
+            _logger.error("season odds: %s %s", issue.message, issue.hint)
+            return None, issue.message
+        _logger.warning("season odds: %s", issue.message)
+    table = season_sim.summarise(result.sim, result.names,
+                                 playoff_places=kw["playoff_places"])
+    if "league_entry" in result.sim.columns:
+        table.insert(0, "entry", result.sim["league_entry"].values)
+    return table, None
+
+
+def _render(sim: pd.DataFrame, entry_names: Dict[Any, str], *,
+            playoff_places: int, sigma: float, sigma_n: int,
+            remaining: int, remaining_noun: str, played: int) -> None:
+    """The table plus the two things that keep it honest."""
+    result = OddsResult(sim=sim, names=entry_names, kwargs=dict(
+        playoff_places=playoff_places, sigma=sigma, sigma_n=sigma_n,
+        remaining=remaining, remaining_noun=remaining_noun, played=played))
+    table, error = odds_table(result)
+    if error:
+        st.warning("The simulation did not come out consistent, so it is "
+                   "not shown: %s" % error)
+        return
+    table = table.drop(columns=["entry"], errors="ignore")
+    top_col = "Top %d" % playoff_places
+    render_styled_table(
+        table,
+        col_formats={"Title": "{:.1f}%", top_col: "{:.1f}%", "Last": "{:.1f}%",
+                     "Proj Pts": "{:.1f}", "Avg Finish": "{:.2f}", "PPG": "{:.1f}"},
+        positive_color_cols=["Title", top_col],
+        text_align={c: "center" for c in table.columns if c != "Team"},
+    )
+    st.caption(caption_text(**result.kwargs))
+
+
+def render_odds(result: OddsResult) -> None:
+    """Render a computed result: a message instead of a table, or the table."""
+    if result.sim is None:
+        for kind, text in result.messages:
+            getattr(st, kind)(text)
+        return
+    _render(result.sim, result.names, **result.kwargs)
+    for kind, text in result.messages:
+        getattr(st, kind)(text)
+
+
+def _say(kind: str, text: str) -> OddsResult:
+    return OddsResult(messages=[(kind, text)])
+
+
+_NO_SCHEDULE = "Season odds need the league's schedule, which is not available yet."
+_NO_HISTORY = "Not enough league history to simulate from yet."
+_ALL_PLAYED = "Every fixture has been played — the table is final."
+
+
+def compute_draft_season_odds(league_id: int, current_gw: int,
+                              playoff_places: int = 3,
+                              n_sims: int = season_sim.DEFAULT_SIMS) -> OddsResult:
     """Draft: head-to-head fixtures, 3 for a win and 1 for a draw."""
     from scripts.common.fpl_draft_api import get_draft_league_details
     from scripts.draft.fixture_projections import _estimate_score_std
@@ -90,39 +158,42 @@ def render_draft_season_odds(league_id: int, current_gw: int,
     try:
         details = get_draft_league_details(league_id)
     except Exception as exc:
-        st.warning("Could not load the league schedule: %s" % exc)
-        return
+        return _say("warning", "Could not load the league schedule: %s" % exc)
     standings = (details or {}).get("standings") or []
     matches = (details or {}).get("matches") or []
     if not standings or not matches:
-        st.info("Season odds need the league's schedule, which is not available yet.")
-        return
+        return _say("info", _NO_SCHEDULE)
 
     remaining = season_sim.remaining_matches(matches, from_gw=current_gw)
     if not remaining:
-        st.success("Every fixture has been played — the table is final.")
-        return
+        return _say("success", _ALL_PLAYED)
 
     sigma, sigma_n = _estimate_score_std(league_id)
     sim = season_sim.simulate_season(
         standings, matches, sigma=sigma, n_sims=n_sims, from_gw=current_gw,
         league_id=league_id, gameweek=current_gw, playoff_places=playoff_places)
     if sim.empty:
-        st.info("Not enough league history to simulate from yet.")
-        return
+        return _say("info", _NO_HISTORY)
 
     names = {e["id"]: e.get("entry_name", "Entry %s" % e["id"])
              for e in (details.get("league_entries") or [])}
-    _render(sim, names, playoff_places=playoff_places, sigma=sigma,
-            sigma_n=sigma_n, remaining=len(remaining), remaining_noun="fixtures",
-            played=int(sim["n_played"].max()))
+    return OddsResult(sim=sim, names=names, kwargs=dict(
+        playoff_places=playoff_places, sigma=sigma, sigma_n=sigma_n,
+        remaining=len(remaining), remaining_noun="fixtures",
+        played=int(sim["n_played"].max())))
 
 
-def render_classic_h2h_season_odds(league_id: int, current_gw: int,
-                                   standings_results: Sequence[Dict[str, Any]],
-                                   matches: Sequence[Dict[str, Any]],
-                                   playoff_places: int = 3,
-                                   n_sims: int = season_sim.DEFAULT_SIMS) -> None:
+def render_draft_season_odds(league_id: int, current_gw: int,
+                             playoff_places: int = 3,
+                             n_sims: int = season_sim.DEFAULT_SIMS) -> None:
+    render_odds(compute_draft_season_odds(league_id, current_gw, playoff_places, n_sims))
+
+
+def compute_classic_h2h_season_odds(league_id: int, current_gw: int,
+                                    standings_results: Sequence[Dict[str, Any]],
+                                    matches: Sequence[Dict[str, Any]],
+                                    playoff_places: int = 3,
+                                    n_sims: int = season_sim.DEFAULT_SIMS) -> OddsResult:
     """Classic H2H: the same simulation, from Classic's payload shape.
 
     Classic names its sides ``entry_1_entry`` / ``entry_2_entry`` and its
@@ -132,8 +203,7 @@ def render_classic_h2h_season_odds(league_id: int, current_gw: int,
     kind this codebase has been bitten by, so the mapping is explicit.
     """
     if not standings_results or not matches:
-        st.info("Season odds need the league's schedule, which is not available yet.")
-        return
+        return _say("info", _NO_SCHEDULE)
 
     standings = [{
         "league_entry": r.get("entry"),
@@ -158,8 +228,7 @@ def render_classic_h2h_season_odds(league_id: int, current_gw: int,
 
     remaining = season_sim.remaining_matches(fixtures, from_gw=current_gw)
     if not remaining:
-        st.success("Every fixture has been played — the table is final.")
-        return
+        return _say("success", _ALL_PLAYED)
 
     # **Sigma is measurable here, and was being defaulted.** Classic's H2H
     # payload carries each manager's score for every played fixture, which is
@@ -184,22 +253,30 @@ def render_classic_h2h_season_odds(league_id: int, current_gw: int,
         standings, fixtures, sigma=sigma, n_sims=n_sims, from_gw=current_gw,
         league_id=league_id, gameweek=current_gw, playoff_places=playoff_places)
     if sim.empty:
-        st.info("Not enough league history to simulate from yet.")
-        return
+        return _say("info", _NO_HISTORY)
 
     names = {r.get("entry"): r.get("entry_name", "Entry %s" % r.get("entry"))
              for r in standings_results}
-    _render(sim, names, playoff_places=playoff_places,
-            sigma=sigma, sigma_n=sigma_n,
-            remaining=len(remaining), remaining_noun="fixtures",
-            played=int(sim["n_played"].max()))
+    return OddsResult(sim=sim, names=names, kwargs=dict(
+        playoff_places=playoff_places, sigma=sigma, sigma_n=sigma_n,
+        remaining=len(remaining), remaining_noun="fixtures",
+        played=int(sim["n_played"].max())))
 
 
-def render_classic_points_season_odds(league_id: int, current_gw: int,
-                                      standings_df: pd.DataFrame,
-                                      sigma_sample: Optional[pd.DataFrame] = None,
-                                      playoff_places: int = 3,
-                                      n_sims: int = season_sim.DEFAULT_SIMS) -> None:
+def render_classic_h2h_season_odds(league_id: int, current_gw: int,
+                                   standings_results: Sequence[Dict[str, Any]],
+                                   matches: Sequence[Dict[str, Any]],
+                                   playoff_places: int = 3,
+                                   n_sims: int = season_sim.DEFAULT_SIMS) -> None:
+    render_odds(compute_classic_h2h_season_odds(league_id, current_gw, standings_results,
+                                          matches, playoff_places, n_sims))
+
+
+def compute_classic_points_season_odds(league_id: int, current_gw: int,
+                                       standings_df: pd.DataFrame,
+                                       sigma_sample: Optional[pd.DataFrame] = None,
+                                       playoff_places: int = 3,
+                                       n_sims: int = season_sim.DEFAULT_SIMS) -> OddsResult:
     """Classic total-points: no fixtures, so the table is ordered on the total.
 
     **Means come from the totals and sigma from a sample, and the split is
@@ -219,13 +296,12 @@ def render_classic_points_season_odds(league_id: int, current_gw: int,
     is the first page rather than the whole thing. That is said on the page, the
     same disclosure the Rival Tracker carries for its truncated EO.
     """
+    no_standings = "Season odds need the league standings, which are not available yet."
     if standings_df is None or standings_df.empty:
-        st.info("Season odds need the league standings, which are not available yet.")
-        return
+        return _say("info", no_standings)
     gws_left = max(0, FINAL_GW - int(current_gw or 0))
     if gws_left == 0:
-        st.success("The season is complete — the table is final.")
-        return
+        return _say("success", "The season is complete — the table is final.")
 
     sigma, sigma_n = (season_sim.weekly_score_sigma(sigma_sample)
                       if sigma_sample is not None else (None, 0))
@@ -242,17 +318,27 @@ def render_classic_points_season_odds(league_id: int, current_gw: int,
         entries.append({"entry": eid, "total": total,
                         "mean_score": total / played, "n_played": played})
     if not entries:
-        st.info("Season odds need the league standings, which are not available yet.")
-        return
+        return _say("info", no_standings)
 
     sim = season_sim.simulate_points_league(
         entries, gameweeks_left=gws_left, sigma=sigma, n_sims=n_sims,
         league_id=league_id, gameweek=current_gw, playoff_places=playoff_places)
     names = dict(zip(standings_df["entry_id"], standings_df["Team"]))
-    _render(sim, names, playoff_places=playoff_places, sigma=sigma,
-            sigma_n=sigma_n, remaining=gws_left, remaining_noun="gameweeks",
-            played=played)
+    notes = []
     if len(standings_df) and bool(standings_df.attrs.get("truncated")):
-        st.caption("These odds are over the managers shown above. A large "
-                   "league returns one page of standings, so this is a finish "
-                   "within that group rather than within the whole league.")
+        notes.append(("caption",
+                      "These odds are over the managers shown above. A large "
+                      "league returns one page of standings, so this is a finish "
+                      "within that group rather than within the whole league."))
+    return OddsResult(sim=sim, names=names, messages=notes, kwargs=dict(
+        playoff_places=playoff_places, sigma=sigma, sigma_n=sigma_n,
+        remaining=gws_left, remaining_noun="gameweeks", played=played))
+
+
+def render_classic_points_season_odds(league_id: int, current_gw: int,
+                                      standings_df: pd.DataFrame,
+                                      sigma_sample: Optional[pd.DataFrame] = None,
+                                      playoff_places: int = 3,
+                                      n_sims: int = season_sim.DEFAULT_SIMS) -> None:
+    render_odds(compute_classic_points_season_odds(league_id, current_gw, standings_df,
+                                             sigma_sample, playoff_places, n_sims))

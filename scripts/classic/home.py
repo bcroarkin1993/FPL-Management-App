@@ -8,10 +8,21 @@ for Classic FPL leagues. Supports multiple leagues via dropdown.
 import config
 import pandas as pd
 import plotly.express as px
-import random
 import streamlit as st
-from typing import Optional, Dict, List
+from typing import Optional
 
+from scripts.classic import home_service
+from scripts.classic.home_service import (  # noqa: F401 -- re-exported
+    _compact_rank,
+    _ordinal,
+    _season_records,
+    _total_players,
+    fetch_standings_data,
+    format_classic_standings,
+    format_h2h_standings,
+    get_classic_h2h_luck_adjusted,
+    get_league_display_options,
+)
 from scripts.classic.my_week import (
     build_week_view,
     render_week_actions,
@@ -20,175 +31,16 @@ from scripts.classic.my_week import (
 )
 from scripts.common import cards
 from scripts.common import charts
-from scripts.common.error_helpers import get_logger
+from scripts.common.error_helpers import get_logger, show_api_error
 from scripts.common.luck_analysis import (
-    extract_classic_h2h_gw_scores,
-    calculate_all_play_standings,
-    calculate_h2h_streaks,
-    build_classic_h2h_weekly_scores,
-    format_streak_html,
     render_luck_adjusted_table,
     render_standings_table,
 )
-from scripts.common.error_helpers import show_api_error
-from scripts.common.season_odds import (
-    render_classic_h2h_season_odds,
-    render_classic_points_season_odds,
-)
+from scripts.common.season_odds import render_odds
 from scripts.common.styled_tables import render_styled_table
-from scripts.common.utils import (
-    get_league_standings,
-    get_classic_team_history,
-    get_entry_details,
-    get_current_gameweek,
-    get_all_h2h_league_matches,
-)
-
-
-# ---------------------------
-# LEAGUE DATA FUNCTIONS
-# ---------------------------
+from scripts.common.utils import get_current_gameweek
 
 _logger = get_logger("fpl_app.classic.home")
-
-
-def get_league_display_options() -> list:
-    """
-    Build list of league options for the dropdown.
-    Returns list of dicts with 'id', 'name', 'display' keys.
-    """
-    leagues = config.FPL_CLASSIC_LEAGUE_IDS or []
-    options = []
-
-    for league in leagues:
-        league_id = league["id"]
-        # Use configured name or fetch from API
-        if league.get("name"):
-            name = league["name"]
-        else:
-            # Try to fetch name from API
-            data = get_league_standings(league_id)
-            if data and "league" in data:
-                name = data["league"].get("name", f"League {league_id}")
-            else:
-                name = f"League {league_id}"
-
-        options.append({
-            "id": league_id,
-            "name": name,
-            "display": f"{name} ({league_id})"
-        })
-
-    return options
-
-
-def fetch_standings_data(league_id: int) -> Optional[dict]:
-    """
-    Fetch league standings and metadata.
-    Returns dict with 'league_info', 'standings', 'scoring_type'.
-    """
-    data = get_league_standings(league_id)
-
-    if not data:
-        return None
-
-    league_info = data.get("league", {})
-    standings_data = data.get("standings", {})
-
-    # Determine scoring type
-    league_type = league_info.get("league_type", "x")
-    scoring = league_info.get("scoring", "c")
-
-    if league_type == "s" or scoring == "h":
-        scoring_type = "H2H"
-    else:
-        scoring_type = "Classic"
-
-    return {
-        "league_info": league_info,
-        "standings": standings_data,
-        "scoring_type": scoring_type
-    }
-
-
-def format_classic_standings(standings_data: dict) -> pd.DataFrame:
-    """Format classic (total points) league standings."""
-    results = standings_data.get("results", [])
-
-    if not results:
-        return pd.DataFrame()
-
-    rows = []
-    for entry in results:
-        rows.append({
-            "Rank": entry.get("rank", "-"),
-            "Team": entry.get("entry_name", "Unknown"),
-            "Manager": entry.get("player_name", "Unknown"),
-            "GW Pts": entry.get("event_total", 0),
-            "Total Pts": entry.get("total", 0),
-            "entry_id": entry.get("entry", 0),
-        })
-
-    return pd.DataFrame(rows)
-
-
-def format_h2h_standings(standings_data: dict) -> pd.DataFrame:
-    """Format H2H league standings."""
-    results = standings_data.get("results", [])
-
-    if not results:
-        return pd.DataFrame()
-
-    rows = []
-    for entry in results:
-        rows.append({
-            "Rank": entry.get("rank", "-"),
-            "Team": entry.get("entry_name", "Unknown"),
-            "Manager": entry.get("player_name", "Unknown"),
-            "W": entry.get("matches_won", 0),
-            "D": entry.get("matches_drawn", 0),
-            "L": entry.get("matches_lost", 0),
-            "PF": entry.get("points_for", 0),
-            "PA": entry.get("points_against", 0),
-            "Pts": entry.get("total", 0),
-            "entry_id": entry.get("entry", 0),
-        })
-
-    return pd.DataFrame(rows)
-
-
-def get_classic_h2h_luck_adjusted(league_id: int, standings_data: dict) -> pd.DataFrame:
-    """
-    Calculate luck-adjusted standings for a Classic H2H league using All-Play Record.
-
-    Parameters:
-    - league_id: The H2H FPL league ID.
-    - standings_data: The standings dict from the league API (passed to avoid re-fetching).
-
-    Returns:
-    - DataFrame with All-Play standings.
-    """
-    matches = get_all_h2h_league_matches(league_id)
-    if not matches:
-        return pd.DataFrame()
-
-    gw_scores = extract_classic_h2h_gw_scores(matches)
-    if gw_scores.empty:
-        return pd.DataFrame()
-
-    # Build actual standings from formatted H2H standings
-    h2h_df = format_h2h_standings(standings_data)
-    if h2h_df.empty:
-        return calculate_all_play_standings(gw_scores)
-
-    actual_standings = h2h_df[['entry_id', 'Team', 'Rank', 'Pts']].rename(columns={
-        'entry_id': 'team_id',
-        'Team': 'team',
-        'Rank': 'actual_rank',
-        'Pts': 'actual_pts',
-    })
-
-    return calculate_all_play_standings(gw_scores, actual_standings)
 
 
 # ---------------------------
@@ -199,34 +51,6 @@ def get_classic_h2h_luck_adjusted(league_id: int, standings_data: dict) -> pd.Da
 # byte-identical to Draft Home's, so the alias is a provable no-op --
 # scripts/common/charts.py carries the rationale and the two that diverged.
 _DARK_CHART_LAYOUT = charts.DARK_LAYOUT_BIG_TITLE
-
-@st.cache_data(ttl=600)
-def fetch_team_histories(team_ids: List[int], team_names: Dict[int, str]) -> pd.DataFrame:
-    """
-    Fetch gameweek history for multiple teams.
-    Returns DataFrame with columns: Team, Gameweek, GW_Points, Total_Points, Overall_Rank
-    """
-    all_data = []
-
-    for team_id in team_ids:
-        history = get_classic_team_history(team_id)
-        if not history or not history.get("current"):
-            continue
-
-        team_name = team_names.get(team_id, f"Team {team_id}")
-
-        for gw_data in history["current"]:
-            all_data.append({
-                "Team": team_name,
-                "Gameweek": gw_data.get("event"),
-                "GW_Points": gw_data.get("points", 0),
-                "Total_Points": gw_data.get("total_points", 0),
-                "Overall_Rank": gw_data.get("overall_rank"),
-                "GW_Rank": gw_data.get("rank"),
-            })
-
-    return pd.DataFrame(all_data)
-
 
 def plot_total_points_over_time(history_df: pd.DataFrame) -> Optional[px.line]:
     """Create line chart of total points over time."""
@@ -261,12 +85,7 @@ def plot_total_points_vs_avg(history_df: pd.DataFrame) -> Optional[px.line]:
     if history_df.empty:
         return None
 
-    # Calculate league average total points per gameweek
-    avg_by_gw = history_df.groupby("Gameweek")["Total_Points"].mean().reset_index()
-    avg_by_gw.rename(columns={"Total_Points": "Avg_Total_Points"}, inplace=True)
-
-    df = history_df.merge(avg_by_gw, on="Gameweek")
-    df["Points_vs_Avg"] = df["Total_Points"] - df["Avg_Total_Points"]
+    df = home_service.with_league_average(history_df)
 
     fig = px.line(
         df,
@@ -327,11 +146,7 @@ def plot_gw_points_vs_avg(history_df: pd.DataFrame) -> Optional[px.line]:
     if history_df.empty:
         return None
 
-    avg_by_gw = history_df.groupby("Gameweek")["GW_Points"].mean().reset_index()
-    avg_by_gw.rename(columns={"GW_Points": "Avg_GW_Points"}, inplace=True)
-
-    df = history_df.merge(avg_by_gw, on="Gameweek")
-    df["GW_Pts_vs_Avg"] = df["GW_Points"] - df["Avg_GW_Points"]
+    df = home_service.with_league_average(history_df)
 
     fig = px.line(
         df,
@@ -403,30 +218,23 @@ def plot_rank_progression(history_df: pd.DataFrame, use_overall_rank: bool = Fal
 
 def _league_card(league_name: str, scoring_type: str, standings: dict,
                  current_gw: int) -> str:
-    """The selected league: what it is, how big, and where you are in it.
-
-    Was a bare `### heading` plus a `st.metric("Format")`, which said less and
-    did not line up with anything beside it.
-    """
-    results = (standings or {}).get("results") or []
-    mine = None
-    team_id = getattr(config, "FPL_CLASSIC_TEAM_ID", None)
-    if team_id:
-        mine = next((r for r in results
-                     if str(r.get("entry")) == str(team_id)), None)
+    """The selected league: what it is, how big, and where you are in it."""
+    d = home_service.league_summary(league_name, scoring_type, standings,
+                                    current_gw,
+                                    getattr(config, "FPL_CLASSIC_TEAM_ID", None))
     body = (
         cards.eyebrow("League")
         + f'<div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;">'
-          f'{cards.headline(league_name)}'
+          f'{cards.headline(d["name"])}'
           f'{cards.badge(scoring_type, cards.ACCENT_ALT if scoring_type == "H2H" else cards.ACCENT)}'
           f'</div>'
         + cards.note("%d manager%s &middot; gameweek %d"
-                     % (len(results), "" if len(results) == 1 else "s", current_gw))
+                     % (d["managers"], "" if d["managers"] == 1 else "s", current_gw))
     )
-    if mine is not None:
+    if d["my_rank_text"] is not None:
         body += cards.push(cards.stats([
-            cards.stat(_ordinal(mine.get("rank")), "your rank", cards.ACCENT),
-            cards.stat("%s" % mine.get("total", 0), "total pts"),
+            cards.stat(d["my_rank_text"], "your rank", cards.ACCENT),
+            cards.stat("%s" % d["my_total"], "total pts"),
         ]))
     return cards.card(body)
 
@@ -434,50 +242,27 @@ def _league_card(league_name: str, scoring_type: str, standings: dict,
 def _my_team_card(standings: dict) -> str:
     """Your own team, at the top of the page rather than the bottom of it.
 
-    This was four `st.metric`s inside a collapsed expander below three
-    dividers -- the most personal data on the page in the least reachable place,
-    in the one widget style the rest of the app replaced with cards. Returns ""
-    when no team is configured, so the band closes up rather than holding an
-    empty card.
+    Returns "" when no team is configured, so the band closes up rather than
+    holding an empty card.
     """
-    team_id = getattr(config, "FPL_CLASSIC_TEAM_ID", None)
-    if not team_id:
+    d = home_service.my_team_summary(getattr(config, "FPL_CLASSIC_TEAM_ID", None))
+    if d is None:
         return ""
-    entry = get_entry_details(team_id) or {}
-    history = get_classic_team_history(team_id) or {}
-    weeks = history.get("current") or []
-    latest = weeks[-1] if weeks else {}
-
-    manager = ("%s %s" % (entry.get("player_first_name", ""),
-                          entry.get("player_last_name", ""))).strip()
-    body = cards.eyebrow("My team") + cards.headline(
-        entry.get("name") or "Your team")
-    if manager:
-        body += cards.note(manager, cards.MUTED)
-
-    if latest:
-        overall = latest.get("overall_rank")
-        # A rank means little without the field it is out of -- "2.1m" reads as
-        # bad until you know it is 2.1m of 10.8m. FPL publishes the count on the
-        # bootstrap, which is already cached for this page.
-        total_players = _total_players()
-        rank_text = _compact_rank(overall) if overall else "—"
-        if overall and total_players:
-            rank_text += " / %s" % _compact_rank(total_players)
+    body = cards.eyebrow("My team") + cards.headline(d["name"])
+    if d["manager"]:
+        body += cards.note(d["manager"], cards.MUTED)
+    if d["loaded"]:
         body += cards.stats([
-            cards.stat("%s" % latest.get("total_points", "—"), "total pts",
-                       cards.ACCENT),
-            cards.stat(("%s" % latest.get("points", "—")),
-                       "GW%s pts" % latest.get("event", "")),
-            cards.stat(rank_text, "overall rank"),
+            cards.stat("%s" % (d["total_points"] if d["total_points"] is not None else "—"),
+                       "total pts", cards.ACCENT),
+            cards.stat("%s" % (d["gw_points"] if d["gw_points"] is not None else "—"),
+                       "GW%s pts" % (d["gameweek"] or "")),
+            cards.stat(d["rank_text"], "overall rank"),
         ])
-        chips = history.get("chips") or []
-        if chips:
-            names = {"wildcard": "WC", "freehit": "FH", "bboost": "BB",
-                     "3xc": "TC"}
+        if d["chips"]:
             body += cards.push(cards.note("Chips: " + ", ".join(
-                "%s GW%s" % (names.get(c.get("name"), c.get("name")),
-                             c.get("event", "?")) for c in chips)))
+                "%s GW%s" % (c["name"], c["event"] if c["event"] is not None else "?")
+                for c in d["chips"])))
         else:
             body += cards.push(cards.note("No chips played yet."))
     else:
@@ -485,92 +270,11 @@ def _my_team_card(standings: dict) -> str:
     return cards.card(body)
 
 
-def _season_records(weekly_scores: pd.DataFrame) -> list:
-    """The season's superlatives, as ``(title, value, who, detail, accent)``.
-
-    **"Closest win", not "closest match".** The row is the smallest *positive*
-    margin, so a draw -- which is closer still, and this league has had some --
-    cannot win the slot by construction. The old title claimed more than the
-    data: it named a match when what it had found was a win.
-
-    Pure, so the titles can be tested against the rows they are drawn from.
-    """
-    if weekly_scores is None or weekly_scores.empty:
-        return []
-    ws = weekly_scores.copy()
-    ws["Margin"] = ws["Points"] - ws["Opp_Points"]
-
-    best = ws.loc[ws["Points"].idxmax()]
-    worst = ws.loc[ws["Points"].idxmin()]
-    records = [
-        ("Highest GW score", "%d pts" % int(best["Points"]),
-         "%s (GW%d)" % (best["Team"], int(best["Gameweek"])),
-         "against %d" % int(best["Opp_Points"]), cards.ACCENT),
-        ("Lowest GW score", "%d pts" % int(worst["Points"]),
-         "%s (GW%d)" % (worst["Team"], int(worst["Gameweek"])),
-         "against %d" % int(worst["Opp_Points"]), "#f87171"),
-    ]
-
-    wins = ws[ws["Margin"] > 0]
-    if not wins.empty:
-        big = wins.loc[wins["Margin"].idxmax()]
-        close = wins.loc[wins["Margin"].idxmin()]
-        records.append(
-            ("Biggest win", "%d-%d" % (int(big["Points"]), int(big["Opp_Points"])),
-             "%s (GW%d)" % (big["Team"], int(big["Gameweek"])),
-             "+%d margin" % int(big["Margin"]), cards.ACCENT_ALT))
-        records.append(
-            ("Closest win", "%d-%d" % (int(close["Points"]), int(close["Opp_Points"])),
-             "%s (GW%d)" % (close["Team"], int(close["Gameweek"])),
-             "by %d pt%s" % (int(close["Margin"]),
-                             "" if int(close["Margin"]) == 1 else "s"),
-             "#facc15"))
-    return records
-
-
 def _top_band(league_html: str, team_html: str, week_html: str) -> str:
     """The three top cards as one CSS grid. See `cards.band`, which Draft Home
     shares -- a second copy of the grid is how the two pages come to disagree
     about what a card looks like."""
     return cards.band(league_html, team_html, week_html)
-
-
-def _total_players() -> int:
-    """How many managers are playing, for the overall rank to be out of.
-
-    Returns 0 when the bootstrap cannot be read, which renders the rank alone
-    rather than a rank out of nothing.
-    """
-    try:
-        from scripts.common.fpl_classic_api import get_classic_bootstrap_static
-        return int((get_classic_bootstrap_static() or {}).get("total_players") or 0)
-    except Exception:
-        _logger.warning("Could not read the player count", exc_info=True)
-        return 0
-
-
-def _compact_rank(value) -> str:
-    """412,345 -> 412k. An overall rank is read for its order of magnitude."""
-    try:
-        n = int(value)
-    except (TypeError, ValueError):
-        return "—"
-    if n >= 1_000_000:
-        return "%.1fm" % (n / 1_000_000)
-    if n >= 10_000:
-        return "%dk" % (n // 1_000)
-    return "{:,}".format(n)
-
-
-def _ordinal(value) -> str:
-    """1 -> 1st. Rendered beside a league position, so the suffix matters."""
-    try:
-        n = int(value)
-    except (TypeError, ValueError):
-        return "—"
-    if 10 <= n % 100 <= 20:
-        return "%dth" % n
-    return "%d%s" % (n, {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th"))
 
 
 def show_classic_home_page():
@@ -676,10 +380,8 @@ def show_classic_home_page():
 
             # Computed once for the table's streak column, the panels under it
             # and the records row below.
-            h2h_matches = get_all_h2h_league_matches(league_id)
-            h2h_weekly_scores = build_classic_h2h_weekly_scores(h2h_matches)
-            h2h_streaks_df = (calculate_h2h_streaks(h2h_weekly_scores)
-                              if not h2h_weekly_scores.empty else None)
+            h2h_matches, h2h_weekly_scores, h2h_streaks_df = \
+                home_service.h2h_weekly_and_streaks(league_id)
 
             st.subheader("League Standings")
             if df.empty:
@@ -704,25 +406,7 @@ def show_classic_home_page():
                                "and your all-play one: positive means the "
                                "schedule has helped.")
                 else:
-                    display_df = df.drop(columns=["entry_id"], errors="ignore")
-                    if h2h_streaks_df is not None and not h2h_streaks_df.empty:
-                        # On the entry id: two managers who never renamed their
-                        # squad are both "Change Name", and a name join gave
-                        # them each other's streak.
-                        display_df = display_df.copy()
-                        if ("Team_ID" in h2h_streaks_df.columns
-                                and "entry_id" in df.columns):
-                            streak_map = dict(zip(h2h_streaks_df["Team_ID"],
-                                                  h2h_streaks_df["Current_Streak"]))
-                            display_df["Streak"] = df["entry_id"].map(streak_map).fillna("-")
-                        else:
-                            streak_map = dict(zip(h2h_streaks_df["Team"],
-                                                  h2h_streaks_df["Current_Streak"]))
-                            display_df["Streak"] = display_df["Team"].map(streak_map).fillna("-")
-                        cols = list(display_df.columns)
-                        l_idx = cols.index("L")
-                        cols.insert(l_idx + 1, cols.pop(cols.index("Streak")))
-                        display_df = display_df[cols]
+                    display_df = home_service.standings_with_streaks(df, h2h_streaks_df)
                     render_standings_table(display_df, is_h2h=True)
 
                 # Under the table, side by side: both are narrow, and neither
@@ -734,19 +418,14 @@ def show_classic_home_page():
                 odds_col, streak_col = st.columns(2, gap="medium")
                 with odds_col:
                     st.markdown("##### 🔮 Season Odds")
-                    render_classic_h2h_season_odds(
-                        league_id, current_gw,
-                        standings.get("results") or [], h2h_matches or [])
+                    render_odds(home_service.season_odds(
+                        league_id, current_gw, data, df, h2h_matches))
                 with streak_col:
                     st.markdown("##### 🔥 Streaks")
                     if h2h_streaks_df is not None and not h2h_streaks_df.empty:
                         streaks_display = h2h_streaks_df.drop(
-                            columns=["Team_ID"], errors="ignore").rename(columns={
-                                "Current_Streak": "Current",
-                                "Longest_Win_Streak": "Best Win Run",
-                                "Longest_Unbeaten_Streak": "Best Unbeaten Run",
-                                "Longest_Loss_Streak": "Worst Loss Run",
-                            })
+                            columns=["Team_ID"], errors="ignore").rename(
+                                columns=home_service.STREAK_LABELS)
                         render_styled_table(
                             streaks_display,
                             text_align={c: "center" for c in
@@ -771,21 +450,7 @@ def show_classic_home_page():
                     df.drop(columns=["entry_id"], errors="ignore"), is_h2h=False)
 
                 st.markdown("##### 🔮 Season Odds")
-                # Sigma is measured from a sample of manager histories, which
-                # is a cached fetch shared with the progression charts below.
-                # It is a league-level noise parameter, so a sample is a sound
-                # basis for it -- unlike the means, which come from every
-                # manager's own total.
-                _sample_ids = df["entry_id"].head(10).tolist()
-                _sample_names = dict(zip(df["entry_id"], df["Team"]))
-                try:
-                    _sample = fetch_team_histories(_sample_ids, _sample_names)
-                except Exception:
-                    _sample = None
-                _odds_df = df.copy()
-                _odds_df.attrs["truncated"] = bool(standings.get("has_next"))
-                render_classic_points_season_odds(
-                    league_id, current_gw, _odds_df, sigma_sample=_sample)
+                render_odds(home_service.season_odds(league_id, current_gw, data, df))
 
         # Show pagination info
         has_next = standings.get("has_next", False)
@@ -816,14 +481,8 @@ def show_classic_home_page():
         else:
             teams_to_show = num_teams
 
-        # Get top N teams for charts
-        top_teams_df = df.head(teams_to_show)
-        team_ids = top_teams_df["entry_id"].tolist()
-        team_names = dict(zip(top_teams_df["entry_id"], top_teams_df["Team"]))
-
-        # Fetch history for these teams
         with st.spinner("Loading team histories..."):
-            history_df = fetch_team_histories(team_ids, team_names)
+            history_df = home_service.progression(df, teams_to_show)
 
         if history_df.empty:
             st.info("No gameweek data available yet. Charts will appear once games are played.")

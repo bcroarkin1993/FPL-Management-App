@@ -219,19 +219,34 @@ def draft_home_figures(g: Dict[str, Any], league_id: int, team_id: int,
 # ---------------------------------------------------------------------------
 # Classic Home (+ My Week), per configured league
 # ---------------------------------------------------------------------------
+def odds_result_figures(g: Dict[str, Any], prefix: str, result: Any) -> None:
+    """A computed `OddsResult`, under the keys the render capture produced.
+
+    `messages` is what the renderer would have said through `st` with `_render`
+    stubbed out: the reason when nothing was simulated, else the notes after it.
+    """
+    g[f"{prefix}.messages"] = scalar(list(result.messages))
+    if result.sim is None:
+        g[f"{prefix}.simulated"] = False
+        return
+    g[f"{prefix}.simulated"] = True
+    for k, v in sorted(result.kwargs.items()):
+        g[f"{prefix}.kwargs.{k}"] = scalar(v)
+    sim = result.sim
+    key = next((c for c in ("league_entry", "entry", "Team_ID", "team")
+                if c in sim.columns), None)
+    frame_figures(g, f"{prefix}.sim", sim, key=key)
+
+
 def classic_home_figures(g: Dict[str, Any], league_ids: List[int], team_id: Optional[int],
                          gameweek: int) -> None:
-    from scripts.classic import home as classic_home
-    from scripts.classic import my_week as classic_week
-    from scripts.common.luck_analysis import (build_classic_h2h_weekly_scores,
-                                              calculate_h2h_streaks)
-    from scripts.common.season_odds import (render_classic_h2h_season_odds,
-                                            render_classic_points_season_odds)
-    from scripts.common.fpl_classic_api import get_all_h2h_league_matches
+    """Through the Phase 2 services, which both frontends call."""
+    from scripts.classic import home_service as svc
+    from scripts.classic import week_service
 
     for league_id in league_ids:
         p = f"classic.{league_id}"
-        data = classic_home.fetch_standings_data(league_id)
+        data = svc.fetch_standings_data(league_id)
         if not data:
             g[f"{p}.loaded"] = False
             continue
@@ -241,39 +256,23 @@ def classic_home_figures(g: Dict[str, Any], league_ids: List[int], team_id: Opti
         g[f"{p}.scoring_type"] = scoring
         g[f"{p}.has_next"] = bool(standings.get("has_next"))
 
+        df = svc.format_standings(data)
+        frame_figures(g, f"{p}.standings", df, key="entry_id")
         if scoring == "H2H":
-            df = classic_home.format_h2h_standings(standings)
-            frame_figures(g, f"{p}.standings", df, key="entry_id")
-            matches = get_all_h2h_league_matches(league_id)
-            weekly = build_classic_h2h_weekly_scores(matches)
-            streaks = calculate_h2h_streaks(weekly) if not weekly.empty else None
+            matches, weekly, streaks = svc.h2h_weekly_and_streaks(league_id)
             frame_figures(g, f"{p}.streaks", streaks,
                           key="Team_ID" if streaks is not None and "Team_ID" in streaks.columns else None)
             frame_figures(g, f"{p}.luck",
-                          classic_home.get_classic_h2h_luck_adjusted(league_id, standings))
-            g[f"{p}.records"] = scalar(classic_home._season_records(weekly))
-            season_odds_figures(g, f"{p}.season_odds", lambda: render_classic_h2h_season_odds(
-                league_id, gameweek, standings.get("results") or [], matches or []))
-        else:
-            df = classic_home.format_classic_standings(standings)
-            frame_figures(g, f"{p}.standings", df, key="entry_id")
-
-            def points_odds():
-                ids = df["entry_id"].head(10).tolist()
-                names = dict(zip(df["entry_id"], df["Team"]))
-                try:
-                    sample = classic_home.fetch_team_histories(ids, names)
-                except Exception:
-                    sample = None
-                odds_df = df.copy()
-                odds_df.attrs["truncated"] = bool(standings.get("has_next"))
-                render_classic_points_season_odds(league_id, gameweek, odds_df,
-                                                  sigma_sample=sample)
-            if not df.empty:
-                season_odds_figures(g, f"{p}.season_odds", points_odds)
+                          svc.get_classic_h2h_luck_adjusted(league_id, standings))
+            g[f"{p}.records"] = scalar(svc._season_records(weekly))
+            odds_result_figures(g, f"{p}.season_odds",
+                                svc.season_odds(league_id, gameweek, data, df, matches))
+        elif not df.empty:
+            odds_result_figures(g, f"{p}.season_odds",
+                                svc.season_odds(league_id, gameweek, data, df))
 
         if team_id:
-            items, plan, size, has_xi, sig = classic_week._assemble(
+            items, plan, size, has_xi, sig = week_service._assemble(
                 int(team_id), gameweek, league_id, scoring == "H2H", "")
             g[f"{p}.week.squad_size"] = int(size)
             g[f"{p}.week.has_xi"] = bool(has_xi)

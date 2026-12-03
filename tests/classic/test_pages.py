@@ -94,13 +94,13 @@ class TestClassicHomePage:
     """
 
     def test_smoke(self, mock_all_utils):
-        with patch("scripts.classic.home.get_league_standings", return_value=None), \
-             patch("scripts.classic.home.get_classic_team_history", return_value=None), \
-             patch("scripts.classic.home.get_entry_details", return_value={"name": "Test", "id": 1}), \
+        with patch("scripts.classic.home_service.get_league_standings", return_value=None), \
+             patch("scripts.classic.home_service.get_classic_team_history", return_value=None), \
+             patch("scripts.classic.home_service.get_entry_details", return_value={"name": "Test", "id": 1}), \
              patch("scripts.classic.home.get_current_gameweek", return_value=25), \
-             patch("scripts.classic.home.get_all_h2h_league_matches", return_value=[]), \
-             patch("scripts.classic.home.extract_classic_h2h_gw_scores", return_value=pd.DataFrame()), \
-             patch("scripts.classic.home.calculate_all_play_standings", return_value=pd.DataFrame()), \
+             patch("scripts.classic.home_service.get_all_h2h_league_matches", return_value=[]), \
+             patch("scripts.classic.home_service.extract_classic_h2h_gw_scores", return_value=pd.DataFrame()), \
+             patch("scripts.classic.home_service.calculate_all_play_standings", return_value=pd.DataFrame()), \
              patch("scripts.classic.home.render_luck_adjusted_table"), \
              patch("scripts.classic.home.render_standings_table"):
             from scripts.classic.home import show_classic_home_page
@@ -136,6 +136,7 @@ class TestClassicHomeShowsTheWeek:
         handles = {}
         with ExitStack() as stack:
             mod = "scripts.classic.home"
+            svc = "scripts.classic.home_service"
             for name, value in {
                 "get_classic_team_history": {"current": [
                     {"event": 11, "points": 60, "total_points": 742,
@@ -143,13 +144,14 @@ class TestClassicHomeShowsTheWeek:
                 "get_entry_details": {"name": "Test XI", "id": 1,
                                       "player_first_name": "A",
                                       "player_last_name": "Tester"},
-                "get_current_gameweek": 12,
                 "get_all_h2h_league_matches": [],
                 "extract_classic_h2h_gw_scores": pd.DataFrame(),
                 "calculate_all_play_standings": pd.DataFrame(),
             }.items():
-                stack.enter_context(patch(f"{mod}.{name}", return_value=value))
-            stack.enter_context(patch(f"{mod}.get_league_standings",
+                stack.enter_context(patch(f"{svc}.{name}", return_value=value))
+            stack.enter_context(patch(f"{mod}.get_current_gameweek",
+                                      return_value=12))
+            stack.enter_context(patch(f"{svc}.get_league_standings",
                                       return_value=self._standings(scoring)))
             stack.enter_context(patch(f"{mod}.render_luck_adjusted_table"))
             handles["table"] = stack.enter_context(
@@ -220,22 +222,22 @@ class TestClassicHomeShowsTheWeek:
         played = [{"event": 1, "finished": True,
                    "entry_1_entry": 1, "entry_1_name": "A", "entry_1_points": 60,
                    "entry_2_entry": 2, "entry_2_name": "B", "entry_2_points": 50}]
-        with patch("scripts.classic.home.render_classic_h2h_season_odds") as odds, \
+        with patch("scripts.classic.home.render_odds") as odds, \
              patch("scripts.classic.home.render_styled_table") as table, \
              patch("streamlit.checkbox", return_value=False):
             # Passed as an `extra` so it is applied *after* `_run`'s own patch
             # of the same name and actually wins -- otherwise there are no
             # played fixtures and the streaks column renders its caption.
             self._run("H2H", extra=(patch(
-                "scripts.classic.home.get_all_h2h_league_matches",
+                "scripts.classic.home_service.get_all_h2h_league_matches",
                 return_value=played),))
         assert odds.called                      # season odds, no control pressed
         assert table.called                     # the streaks table beside it
 
     def test_a_points_league_renders_its_odds_too(self, mock_all_utils):
-        with patch("scripts.classic.home.render_classic_points_season_odds") as odds, \
+        with patch("scripts.classic.home.render_odds") as odds, \
              patch("streamlit.checkbox", return_value=False), \
-             patch("scripts.classic.home.fetch_team_histories",
+             patch("scripts.classic.home_service.fetch_team_histories",
                    return_value=pd.DataFrame()):
             self._run("Classic")
         assert odds.called
@@ -1458,7 +1460,7 @@ class TestMyWeekSection:
         Returns ``(build_transfer_plan mock, WeekView or None)``.
         """
         import scripts.classic.my_week as mw
-        mod = "scripts.classic.my_week"
+        mod = "scripts.classic.week_service"
         targets = {
             "get_classic_bootstrap_static": self.BOOTSTRAP,
             "get_classic_team_history": {"chips": [], "current": []},
@@ -1672,9 +1674,9 @@ class TestMyWeekSection:
 
     def test_a_failure_builds_no_view_rather_than_raising(self, mock_all_utils):
         """Home renders the league around it, so the week must fail quietly."""
-        with patch("scripts.classic.my_week._assemble",
+        with patch("scripts.classic.week_service._assemble",
                    side_effect=RuntimeError("everything is on fire")), \
-             patch("scripts.classic.my_week.config.FPL_CLASSIC_TEAM_ID", 1,
+             patch("scripts.classic.week_service.config.FPL_CLASSIC_TEAM_ID", 1,
                    create=True):
             from scripts.classic.my_week import build_week_view
             assert build_week_view(league_id=1, scoring_type="Classic",
@@ -1682,7 +1684,7 @@ class TestMyWeekSection:
 
     def test_no_team_configured_offers_the_setup_page(self, mock_all_utils):
         import streamlit as st
-        with patch("scripts.classic.my_week.config.FPL_CLASSIC_TEAM_ID", None,
+        with patch("scripts.classic.week_service.config.FPL_CLASSIC_TEAM_ID", None,
                    create=True):
             from scripts.classic.my_week import build_week_view, render_week_detail
             view = build_week_view(league_id=1, scoring_type="Classic",
