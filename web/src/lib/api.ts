@@ -83,7 +83,9 @@ export interface Message {
   text: string;
 }
 
-export interface HistoryRow {
+// A type alias, not an interface: the shared LineChart takes rows with an
+// index signature, which only an alias satisfies.
+export type HistoryRow = {
   Team: string;
   Gameweek: number;
   GW_Points: number;
@@ -92,7 +94,7 @@ export interface HistoryRow {
   GW_Rank: number | null;
   Points_vs_Avg: number;
   GW_Pts_vs_Avg: number;
-}
+};
 export interface Progression {
   rows: HistoryRow[];
   teams_available: number;
@@ -155,4 +157,58 @@ export type Week =
       items: WeekItem[];
       flagged: string[];
       plan: PlanSummary;
+    };
+
+// ---------------------------------------------------------------------------
+// Draft (api/routers/draft.py)
+// ---------------------------------------------------------------------------
+export interface DraftLeague {
+  league_id: number;
+  summary: { name: string; teams: number; gameweek: number; window_mode: string | null; window_label: string };
+  season_complete: boolean;
+  /** Set when the table is a placeholder, with the reason. */
+  notice: string | null;
+  standings: Table;
+  streaks: Table | null;
+  results_gameweek: number;
+}
+export interface DraftMe {
+  team: {
+    team: string;
+    manager: string;
+    rank: number;
+    rank_text: string;
+    record: string;
+    points_for: number;
+    waiver_pick: number | null;
+  } | null;
+}
+export interface DraftResults {
+  gameweek: number;
+  results: Table | null;
+  message: string;
+}
+export type DraftHistoryRow = {
+  Team: string;
+  Gameweek: number;
+  GW_Points: number;
+  Total_Points: number;
+  League_Pts: number;
+  League_Position: number;
+  Points_vs_Avg: number;
+  GW_Pts_vs_Avg: number;
+};
+export type DraftWeek =
+  | { available: false; reason: "no_team" | "failed" }
+  | {
+      available: true;
+      team_id: number;
+      target_gw: number;
+      signature: string;
+      deadline_stamp: string;
+      can_confirm_xi: boolean;
+      claim_checked: boolean;
+      claim_plan: Row[];
+      items: WeekItem[];
+      flagged: string[];
     };
