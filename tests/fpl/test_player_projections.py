@@ -156,12 +156,11 @@ class TestBlendedPosRankIsLeagueWide:
 
         captured = []
         with contextlib.ExitStack() as stack:
-            stack.enter_context(patch.object(
-                pp, "get_rotowire_player_projections",
+            stack.enter_context(patch.object(pp.svc, "get_rotowire_player_projections",
                 return_value=pd.DataFrame({"Player": ["Big Mid"], "Points": [8.0]})))
-            stack.enter_context(patch.object(pp, "get_ffp_feed",
+            stack.enter_context(patch.object(pp.svc, "get_ffp_feed",
                                              return_value=_FeedStub()))
-            stack.enter_context(patch.object(pp, "_blended_pool",
+            stack.enter_context(patch.object(pp.svc, "_blended_pool",
                                              return_value=self._pool()))
             # The source audit is now data (`_source_rows`) plus two
             # presentations. Stubbing the rows keeps `analytics._lineup_xis`
@@ -171,8 +170,7 @@ class TestBlendedPosRankIsLeagueWide:
             stack.enter_context(patch.object(pp, "_render_source_detail"))
             # The trust tile reads `archive/projections/`, which measured 0.61s
             # when this page rendered it eagerly. No test should pay for it.
-            stack.enter_context(patch.object(
-                pp, "_trust_figures",
+            stack.enter_context(patch.object(pp.svc, "_trust_figures",
                 return_value={"ok": False, "reason": "stubbed in tests"}))
             stack.enter_context(patch.object(pp, "_sparkline_column",
                                              return_value={}))
@@ -561,7 +559,7 @@ class TestInsightTiles:
     def test_the_trust_tile_reports_the_skill_figure(self):
         from unittest.mock import patch
         from scripts.fpl import player_projections as pp
-        with patch.object(pp, "_trust_figures", return_value={
+        with patch.object(pp.svc, "_trust_figures", return_value={
                 "ok": True, "skill": 0.618, "brier": 0.0845,
                 "baseline": 0.2213, "n": 5308, "gameweeks": 8}):
             html = pp._tile_trust()
@@ -575,7 +573,7 @@ class TestInsightTiles:
     def test_the_trust_tile_states_the_reason_when_it_cannot_answer(self):
         from unittest.mock import patch
         from scripts.fpl import player_projections as pp
-        with patch.object(pp, "_trust_figures", return_value={
+        with patch.object(pp.svc, "_trust_figures", return_value={
                 "ok": False, "reason": "only 2 of 5 pre-deadline gameweeks "
                                        "scored so far"}):
             html = pp._tile_trust()
@@ -590,7 +588,7 @@ class TestInsightTiles:
         the Accuracy section already says so about MAE."""
         from unittest.mock import patch
         from scripts.fpl import player_projections as pp
-        with patch.object(pp, "_trust_figures", return_value={
+        with patch.object(pp.svc, "_trust_figures", return_value={
                 "ok": True, "skill": -0.08, "brier": 0.24, "baseline": 0.2215,
                 "n": None, "gameweeks": 6}):
             html = pp._tile_trust()
@@ -717,8 +715,8 @@ class TestSparklineColumn:
             def gameweeks(self):
                 return [12, 13, 14]
 
-        with patch.object(pp, "get_ffp_horizon", return_value=_Horizon()), \
-             patch.object(pp, "_horizon_frames",
+        with patch.object(pp.svc, "get_ffp_horizon", return_value=_Horizon()), \
+             patch.object(pp.svc, "_horizon_frames",
                           return_value=(points, None, None, None)):
             got = pp._sparkline_column(pd.DataFrame(), 12)
         assert set(got) == {1, 2}
@@ -729,7 +727,7 @@ class TestSparklineColumn:
         import pandas as pd
         from unittest.mock import patch
         from scripts.fpl import player_projections as pp
-        with patch.object(pp, "get_ffp_horizon", side_effect=OSError("down")):
+        with patch.object(pp.svc, "get_ffp_horizon", side_effect=OSError("down")):
             assert pp._sparkline_column(pd.DataFrame(), 12) == {}
 
     def test_a_single_gameweek_window_is_not_a_sparkline(self):
@@ -743,8 +741,8 @@ class TestSparklineColumn:
                 return [12]
 
         points = pd.DataFrame({12: [7.0]}, index=pd.Index([1], name="Player_ID"))
-        with patch.object(pp, "get_ffp_horizon", return_value=_Horizon()), \
-             patch.object(pp, "_horizon_frames",
+        with patch.object(pp.svc, "get_ffp_horizon", return_value=_Horizon()), \
+             patch.object(pp.svc, "_horizon_frames",
                           return_value=(points, None, None, None)):
             assert pp._sparkline_column(pd.DataFrame(), 12) == {}
 
@@ -761,17 +759,14 @@ class TestBoardSparklineWiring:
 
         captured = []
         with contextlib.ExitStack() as stack:
-            stack.enter_context(patch.object(
-                pp, "get_rotowire_player_projections", return_value=pd.DataFrame()))
-            stack.enter_context(patch.object(pp, "get_ffp_feed",
+            stack.enter_context(patch.object(pp.svc, "get_rotowire_player_projections", return_value=pd.DataFrame()))
+            stack.enter_context(patch.object(pp.svc, "get_ffp_feed",
                                              return_value=_FeedStub()))
-            stack.enter_context(patch.object(
-                pp, "_blended_pool",
+            stack.enter_context(patch.object(pp.svc, "_blended_pool",
                 return_value=TestBlendedPosRankIsLeagueWide._pool()))
             stack.enter_context(patch.object(pp, "_source_rows", return_value=[]))
             stack.enter_context(patch.object(pp, "_render_source_detail"))
-            stack.enter_context(patch.object(
-                pp, "_trust_figures", return_value={"ok": False, "reason": "stub"}))
+            stack.enter_context(patch.object(pp.svc, "_trust_figures", return_value={"ok": False, "reason": "stub"}))
             stack.enter_context(patch.object(pp, "_sparkline_column",
                                              return_value=sparks))
             stack.enter_context(patch.object(pp, "_owned_player_codes",
@@ -1276,20 +1271,17 @@ class TestOwnedPlayerCodes:
                                            create=True))
             st_.enter_context(patch.object(cfg, "FPL_CLASSIC_TEAM_ID", classic_team,
                                            create=True))
-            st_.enter_context(patch.object(
-                pp, "get_league_element_states",
+            st_.enter_context(patch.object(pp.svc, "get_league_element_states",
                 side_effect=OSError("down") if draft_raises
                 else (lambda _lid: states or {})))
-            st_.enter_context(patch.object(pp, "get_fpl_player_mapping",
+            st_.enter_context(patch.object(pp.svc, "get_fpl_player_mapping",
                                            return_value=player_map or {}))
-            st_.enter_context(patch.object(pp, "get_classic_bootstrap_static",
+            st_.enter_context(patch.object(pp.svc, "get_classic_bootstrap_static",
                                            return_value={}))
-            st_.enter_context(patch.object(
-                pp, "resolve_classic_squad",
+            st_.enter_context(patch.object(pp.svc, "resolve_classic_squad",
                 side_effect=OSError("down") if classic_raises
                 else (lambda *a, **k: _Res(picks))))
-            st_.enter_context(patch.object(
-                pp, "code_maps",
+            st_.enter_context(patch.object(pp.svc, "code_maps",
                 return_value=type("M", (), {"classic_id_to_code": to_code or {}})()))
             return pp._owned_player_codes(11)
 

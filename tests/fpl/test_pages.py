@@ -271,10 +271,10 @@ class TestAvailabilityPage:
 
 class TestPlayerProjectionsPage:
     def test_smoke(self, mock_all_utils):
-        with patch("scripts.fpl.player_projections.get_rotowire_player_projections", return_value=pd.DataFrame()), \
+        with patch("scripts.fpl.projections_service.get_rotowire_player_projections", return_value=pd.DataFrame()), \
              patch("scripts.fpl.player_projections.get_rotowire_rankings_url", return_value="https://example.com"), \
              patch("scripts.fpl.player_projections.get_ffp_feed", return_value=_empty_ffp_feed()), \
-             patch("scripts.fpl.player_projections.get_ffp_horizon", return_value=_empty_ffp_horizon()), \
+             patch("scripts.fpl.projections_service.get_ffp_horizon", return_value=_empty_ffp_horizon()), \
              patch("scripts.fpl.player_projections.get_ffp_goalscorer_odds", return_value=pd.DataFrame()), \
              patch("scripts.fpl.player_projections.get_ffp_clean_sheet_odds", return_value=pd.DataFrame()), \
              patch("scripts.fpl.player_projections.get_odds_api_match_odds", return_value=pd.DataFrame()):
@@ -298,13 +298,13 @@ class TestHorizonTab:
         }
 
     def test_it_renders_a_populated_grid(self, mock_all_utils):
-        with patch("scripts.fpl.player_projections.get_ffp_horizon",
+        with patch("scripts.fpl.projections_service.get_ffp_horizon",
                    return_value=_ffp_horizon()), \
              patch("scripts.fpl.player_projections.get_ffp_feed",
                    return_value=_empty_ffp_feed()), \
-             patch("scripts.fpl.player_projections.get_rotowire_player_projections",
+             patch("scripts.fpl.projections_service.get_rotowire_player_projections",
                    return_value=pd.DataFrame()), \
-             patch("scripts.fpl.player_projections.get_classic_bootstrap_static",
+             patch("scripts.fpl.projections_service.get_classic_bootstrap_static",
                    return_value=self._bootstrap()), \
              patch("scripts.common.player_pool.get_ffp_feed",
                    return_value=_empty_ffp_feed()), \
@@ -378,11 +378,11 @@ class TestHorizonTab:
         captured = []
         with contextlib.ExitStack() as stack:
             for target, value in (
-                ("scripts.fpl.player_projections.get_ffp_horizon", _ffp_horizon()),
+                ("scripts.fpl.projections_service.get_ffp_horizon", _ffp_horizon()),
                 ("scripts.fpl.player_projections.get_ffp_feed", _empty_ffp_feed()),
-                ("scripts.fpl.player_projections.get_rotowire_player_projections",
+                ("scripts.fpl.projections_service.get_rotowire_player_projections",
                  pd.DataFrame()),
-                ("scripts.fpl.player_projections.get_classic_bootstrap_static",
+                ("scripts.fpl.projections_service.get_classic_bootstrap_static",
                  self._bootstrap()),
                 ("scripts.common.player_pool.get_ffp_feed", _empty_ffp_feed()),
                 ("scripts.common.player_pool.get_rotowire_player_projections",
@@ -446,7 +446,7 @@ class TestHorizonTab:
         assert "_search_name" not in grid.columns
 
     def test_an_unavailable_horizon_does_not_raise(self, mock_all_utils):
-        with patch("scripts.fpl.player_projections.get_ffp_horizon",
+        with patch("scripts.fpl.projections_service.get_ffp_horizon",
                    return_value=_empty_ffp_horizon()):
             from scripts.fpl.player_projections import render_horizon
             render_horizon()
@@ -456,13 +456,13 @@ class TestHorizonTab:
         horizon = _ffp_horizon()
         df = horizon.df.copy()
         df["Player_ID"] = None
-        with patch("scripts.fpl.player_projections.get_ffp_horizon",
+        with patch("scripts.fpl.projections_service.get_ffp_horizon",
                    return_value=horizon._replace(df=df)), \
              patch("scripts.fpl.player_projections.get_ffp_feed",
                    return_value=_empty_ffp_feed()), \
-             patch("scripts.fpl.player_projections.get_rotowire_player_projections",
+             patch("scripts.fpl.projections_service.get_rotowire_player_projections",
                    return_value=pd.DataFrame()), \
-             patch("scripts.fpl.player_projections.get_classic_bootstrap_static",
+             patch("scripts.fpl.projections_service.get_classic_bootstrap_static",
                    return_value=self._bootstrap()), \
              patch("scripts.common.player_pool.get_ffp_feed",
                    return_value=_empty_ffp_feed()), \
@@ -842,9 +842,9 @@ class TestHorizonPosRank:
         from scripts.fpl import player_projections as pp
         captured = []
         with contextlib.ExitStack() as stack:
-            stack.enter_context(patch.object(pp, "get_ffp_horizon",
+            stack.enter_context(patch.object(pp.svc, "get_ffp_horizon",
                                              return_value=_ffp_horizon()))
-            stack.enter_context(patch.object(pp, "_blended_pool",
+            stack.enter_context(patch.object(pp.svc, "_blended_pool",
                                              return_value=pd.DataFrame()))
             stack.enter_context(patch.object(
                 pp, "render_styled_table",
@@ -894,13 +894,16 @@ class TestHubSections:
     def _patches(self):
         from scripts.fpl import player_projections as pp
         return [
-            patch.object(pp, "get_rotowire_player_projections", return_value=pd.DataFrame()),
+            patch.object(pp.svc, "get_rotowire_player_projections", return_value=pd.DataFrame()),
             patch.object(pp, "get_rotowire_rankings_url", return_value="https://example.com"),
+            # Both: the board reads FFP through the service, the FFP and odds
+            # tabs still read it on the page.
             patch.object(pp, "get_ffp_feed", return_value=_empty_ffp_feed()),
-            patch.object(pp, "get_ffp_horizon", return_value=_empty_ffp_horizon()),
-            patch.object(pp, "get_ffp_goalscorer_odds", return_value=pd.DataFrame()),
-            patch.object(pp, "get_ffp_clean_sheet_odds", return_value=pd.DataFrame()),
-            patch.object(pp, "get_odds_api_match_odds", return_value=pd.DataFrame()),
+            patch.object(pp.svc, "get_ffp_feed", return_value=_empty_ffp_feed()),
+            patch.object(pp.svc, "get_ffp_horizon", return_value=_empty_ffp_horizon()),
+            patch.object(pp.svc, "get_ffp_goalscorer_odds", return_value=pd.DataFrame()),
+            patch.object(pp.svc, "get_ffp_clean_sheet_odds", return_value=pd.DataFrame()),
+            patch.object(pp.svc, "get_odds_api_match_odds", return_value=pd.DataFrame()),
         ]
 
     @pytest.mark.parametrize("section", [
