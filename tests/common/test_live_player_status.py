@@ -227,3 +227,18 @@ class TestMergeCarriesElementIds:
             fpl, self._projections(), carry_cols=["Player_ID"]
         )
         assert "Player_ID" not in out.columns
+
+
+def test_the_element_id_is_never_overruled_by_a_shared_name():
+    """A row indexed "Rayan" carrying Cherki's id read Bournemouth's Rayan's
+    live points, because the name lookup ran after the id and won."""
+    import pandas as pd
+    from scripts.draft.fixture_service import _blend_live_with_projections
+    team = pd.DataFrame({"Team": ["MCI"], "Position": ["M"], "Points": [3.0],
+                         "Player_ID": [399]}, index=["Rayan"])
+    mapping = {67: {"Player": "Rayan Vitor Simplício Rocha", "Web_Name": "Rayan", "Team": "BOU"},
+               399: {"Player": "Rayan Cherki", "Web_Name": "Cherki", "Team": "MCI"}}
+    live = {67: {"points": 3, "has_played": True, "fixture_started": True, "fixture_finished": True},
+            399: {"points": 0, "has_played": False, "fixture_started": False, "fixture_finished": False}}
+    out = _blend_live_with_projections(team, live, mapping)
+    assert out.at["Rayan", "Live_Points"] == 0 and not out.at["Rayan", "Has_Played"]

@@ -1235,12 +1235,14 @@ class TestOwnedPlayersAreExcludedByCode:
             return W._available_from_projections(
                 self.PROJ.copy(), self.STATS.copy(), ownership, states)
 
-    def test_the_name_chain_alone_would_offer_him(self):
-        """The control. With no element-status the page has only the names, and
-        "Oli McBurnie" does not reach "Oliver McBurnie" -- so this asserts the
-        gap the id path closes, rather than assuming it."""
+    def test_the_name_chain_now_resolves_him_too(self):
+        """The control, inverted. The old fuzzy ladder could not take "Oli
+        McBurnie" to "Oliver McBurnie" and offered him; since the squad merge
+        moved onto `_claim_reference_rows`, the club-and-position-scoped
+        surname tier does. The id path stays as the union behind it."""
         avail = self._run({1: {"players": ["Oli McBurnie"]}}, None)
-        assert "Oliver McBurnie" in set(avail["Player"])
+        assert "Oliver McBurnie" not in set(avail["Player"])
+        assert "Free Agent" in set(avail["Player"])
 
     def test_element_status_excludes_him_despite_the_name_mismatch(self):
         states = {295: {"status": "o", "owner": 56086},

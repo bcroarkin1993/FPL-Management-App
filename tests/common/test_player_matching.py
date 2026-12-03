@@ -271,3 +271,27 @@ class TestInitialPlusSurname:
     def test_it_never_leaves_the_club(self):
         m = self._matcher([("Yehor Yarmoliuk", "BRE", "M")])
         assert m.match("Y. Yarmolyuk", "FUL", "M") is None
+
+
+class TestSquadMergeClaimsEachRowOnce:
+    """merge_fpl_players_and_projections let one projection row be claimed by
+    several players and matched across clubs on a shared token: live, four
+    Rayans shared Bournemouth's row and Zubimendi held Odegaard's."""
+
+    PROJ = pd.DataFrame([
+        {"Player": "Rayan", "Team": "BOU", "Position": "M", "Points": 4.84, "Matchup": "BOU v BHA", "Pos Rank": 17},
+        {"Player": "Martin Odegaard", "Team": "ARS", "Position": "M", "Points": 5.1, "Matchup": "ARS v CHE", "Pos Rank": 3},
+    ])
+
+    def test_a_row_goes_to_one_player_and_never_across_clubs(self):
+        from scripts.common.player_matching import merge_fpl_players_and_projections
+        squad = pd.DataFrame([
+            {"Player": "Rayan Vitor Simplício Rocha", "Team": "BOU", "Position": "M", "Player_ID": 67},
+            {"Player": "Rayan Cherki", "Team": "MCI", "Position": "M", "Player_ID": 399},
+            {"Player": "Martín Zubimendi Ibáñez", "Team": "ARS", "Position": "M", "Player_ID": 19},
+            {"Player": "Martin Ødegaard", "Team": "ARS", "Position": "M", "Player_ID": 15},
+        ])
+        out = merge_fpl_players_and_projections(squad, self.PROJ).set_index("Player_ID")
+        assert out.at[67, "Points"] == 4.84 and out.at[15, "Points"] == 5.1
+        assert pd.isna(out.at[399, "Points"]) and out.at[399, "Team"] == "MCI"
+        assert pd.isna(out.at[19, "Points"])

@@ -154,199 +154,8 @@ def merge_fpl_players_and_projections(fpl_players_df, projections_df,
 
     proj_norm = _normalize_proj(projections_df)
 
-    # guard: candidates for fuzzy
     if 'Player' not in proj_norm.columns:
         raise ValueError(f"Normalized projections missing 'Player' column. Have: {list(proj_norm.columns)}")
-
-    # Add normalized name column for matching (strips accents, lowercase, etc.)
-    proj_norm['__norm_name'] = proj_norm['Player'].apply(canonical_normalize)
-
-    # Build lookup dict: normalized_name -> list of original Player names
-    norm_to_players = {}
-    for _, row in proj_norm.iterrows():
-        norm = row['__norm_name']
-        player = row['Player']
-        if norm and pd.notna(player):
-            if norm not in norm_to_players:
-                norm_to_players[norm] = []
-            if player not in norm_to_players[norm]:
-                norm_to_players[norm].append(player)
-
-    # Normalized candidates for fuzzy matching fallback
-    normalized_candidates = list(norm_to_players.keys())
-
-    # Build team-filtered lookup for prioritized matching
-    # Maps (norm_name, team) -> list of original Player names
-    norm_team_to_players = {}
-    for _, row in proj_norm.iterrows():
-        norm = row['__norm_name']
-        player = row['Player']
-        team = str(row.get('Team', ''))
-        if norm and pd.notna(player):
-            key = (norm, team)
-            if key not in norm_team_to_players:
-                norm_team_to_players[key] = []
-            if player not in norm_team_to_players[key]:
-                norm_team_to_players[key].append(player)
-
-    # -------- matching strategy --------
-    def _has_significant_token_overlap(fpl_name: str, proj_name: str) -> bool:
-        """
-        Check if the projection name is a valid match for the FPL name.
-        Prevents false matches like "Pedro Porro Sauceda" -> "Joao Pedro"
-        where only one common token "Pedro" causes high fuzzy scores.
-
-        Valid matches:
-        - "João Pedro Junqueira de Jesus" -> "Joao Pedro" (proj tokens subset of fpl)
-        - "Carlos Henrique Casimiro" -> "Casemiro" (proj is single token ~= casimiro)
-        - "Pedro Lomba Neto" -> "Pedro Neto" (proj tokens subset of fpl)
-
-        Invalid matches:
-        - "Pedro Porro Sauceda" -> "Joao Pedro" (proj has "joao" not in fpl)
-        """
-        fpl_tokens = set(fpl_name.lower().split())
-        proj_tokens = set(proj_name.lower().split())
-        if not fpl_tokens or not proj_tokens:
-            return False
-
-        def token_matches_any(token: str, token_set: set) -> bool:
-            """Check if token matches any token in the set (exact or fuzzy)."""
-            if token in token_set:
-                return True
-            # Allow fuzzy match for similar tokens (e.g., "casemiro" vs "casimiro")
-            for t in token_set:
-                # Use ratio for single token comparison - require 85%+ similarity
-                if fuzz.ratio(token, t) >= 85:
-                    return True
-            return False
-
-        def all_tokens_match(source_tokens: set, target_tokens: set) -> bool:
-            """Check if all source tokens have a match in target tokens."""
-            return all(token_matches_any(t, target_tokens) for t in source_tokens)
-
-        # For a valid match, all tokens in the projection name should be in the FPL name
-        # This handles: "Joao Pedro" in "João Pedro Junqueira de Jesus" ✓
-        # But rejects: "Joao Pedro" from "Pedro Porro Sauceda" ✗ (no "joao" in fpl)
-        # Also handles: "Casemiro" matching "Casimiro" with fuzzy matching
-        if all_tokens_match(proj_tokens, fpl_tokens):
-            return True
-
-        # Also allow if FPL tokens are subset of proj (shorter FPL name)
-        # E.g., "Pedro Neto" matching "Pedro Lomba Neto"
-        if all_tokens_match(fpl_tokens, proj_tokens):
-            return True
-
-        # Allow if there's significant overlap (both share most tokens)
-        # Require at least 2 common tokens or >66% of smaller set
-        # Use fuzzy matching for overlap count
-        fuzzy_overlap = sum(1 for t in fpl_tokens if token_matches_any(t, proj_tokens))
-        smaller_len = min(len(fpl_tokens), len(proj_tokens))
-        return fuzzy_overlap >= 2 and fuzzy_overlap >= smaller_len * 0.66
-
-    def _best_match(fpl_player, fpl_team, fpl_position):
-        """
-        Match strategy:
-        0. Check PLAYER_ALIASES for known difficult matches (Brazilian players, etc.)
-        1. Try exact match on canonically normalized name (O(1) lookup)
-        2. Try fuzzy match WITHIN the same team first (prioritize team context)
-        3. Fall back to fuzzy match across all players
-        Uses lower threshold when team+position agree for context-aware matching.
-        Cross-team matches also require significant token overlap to prevent false matches.
-        """
-        if not normalized_candidates:
-            return None
-
-        fpl_player_str = str(fpl_player)
-        fpl_team_str = str(fpl_team) if fpl_team else ''
-
-        # Step 0: Check manual alias mapping for known difficult matches
-        # Try exact match first, then normalized match
-        alias_name = PLAYER_ALIASES.get(fpl_player_str)
-        if not alias_name:
-            # Try with stripped accents
-            fpl_stripped = _strip_accents(fpl_player_str)
-            alias_name = PLAYER_ALIASES.get(fpl_stripped)
-        if alias_name:
-            # Look up the alias in projections
-            alias_norm = canonical_normalize(alias_name)
-            if alias_norm in norm_to_players:
-                return norm_to_players[alias_norm][0]
-
-        # Normalize the FPL player name
-        fpl_norm = canonical_normalize(fpl_player_str)
-        if not fpl_norm:
-            return None
-
-        # Step 1: Try exact match on normalized name
-        if fpl_norm in norm_to_players:
-            exact_players = norm_to_players[fpl_norm]
-            # If only one match, use it
-            if len(exact_players) == 1:
-                return exact_players[0]
-            # Multiple matches: prefer one with matching team+position
-            for player in exact_players:
-                rows = proj_norm[proj_norm['Player'] == player]
-                if rows.empty:
-                    continue
-                row = rows.iloc[0]
-                if str(row.get('Team')) == fpl_team_str and str(row.get('Position')) == str(fpl_position):
-                    return player
-            # No team+position match, return first
-            return exact_players[0]
-
-        # Step 2: Try fuzzy match WITHIN the same team first
-        # This ensures "Carlos Henrique Casimiro" (MUN) matches "Casemiro" (MUN) not "Carlos Baleba" (BHA)
-        # Also validate token overlap to prevent "Pedro Lomba Neto" matching "Joao Pedro"
-        same_team_candidates = [
-            norm for norm in normalized_candidates
-            if (norm, fpl_team_str) in norm_team_to_players
-        ]
-
-        if same_team_candidates:
-            # Get multiple matches to evaluate token overlap
-            matches = process.extract(fpl_norm, same_team_candidates, limit=5)
-            for match_result in matches:
-                matched_norm, score = match_result[0], match_result[1]
-                if score >= lower_fuzzy_threshold:
-                    # Validate token overlap before accepting
-                    if _has_significant_token_overlap(fpl_norm, matched_norm):
-                        original_players = norm_team_to_players.get((matched_norm, fpl_team_str), [])
-                        if original_players:
-                            return original_players[0]
-
-        # Step 3: Fall back to fuzzy match across all players
-        res = process.extractOne(fpl_norm, normalized_candidates)
-        if not res:
-            return None
-        matched_norm, score = res[0], res[1]
-
-        # Get the original player name(s) for this normalized name
-        original_players = norm_to_players.get(matched_norm, [])
-        if not original_players:
-            return None
-
-        # Find best matching player considering team+position
-        for player in original_players:
-            rows = proj_norm[proj_norm['Player'] == player]
-            if rows.empty:
-                continue
-            row = rows.iloc[0]
-            match_team = row.get('Team')
-            match_pos = row.get('Position')
-
-            # If team+position agrees, allow lower threshold
-            if (str(match_team) == fpl_team_str) and (str(match_pos) == str(fpl_position)):
-                if score >= lower_fuzzy_threshold:
-                    return player
-
-        # No team+position match - use stricter threshold AND require token overlap
-        # This prevents "Pedro Porro Sauceda" from matching "Joao Pedro" where
-        # the only common token is "Pedro"
-        if score >= fuzzy_threshold:
-            if _has_significant_token_overlap(fpl_norm, matched_norm):
-                return original_players[0]
-
-        return None
 
     # -------- iterate FPL rows and assemble output --------
     out = []
@@ -361,15 +170,37 @@ def merge_fpl_players_and_projections(fpl_players_df, projections_df,
             f"Columns seen: {list(fpl_players_df.columns)}"
         )
 
-    for _, r in fpl_players_df.iterrows():
+    # One reference row per player, every loose tier scoped to club and
+    # position: `_claim_reference_rows`, the protocol every other cross-source
+    # merge goes through. The fuzzy ladder this replaces let one Rotowire row be
+    # claimed again and again, and fell back to a cross-club match on a shared
+    # token -- live it gave nine rows to two to four players each: Zubimendi
+    # held Odegaard's projection, all three Arsenal Gabriels shared one row, and
+    # four Rayans shared Bournemouth's, Cherki's bench card reading "BOU".
+    # An exact full name still crosses clubs (tier 6), for a transfer one
+    # source has not caught up with.
+    from scripts.common.analytics import _claim_reference_rows
+    web_src = fpl_cols.get('web_name')
+    probe = pd.DataFrame({
+        'Player': fpl_players_df[fpl_cols['player']].astype(str).values,
+        'Web_Name': (fpl_players_df[web_src].astype(str).values if web_src
+                     else fpl_players_df[fpl_cols['player']].astype(str).values),
+        'Team': fpl_players_df[fpl_cols['team']].values,
+        'Position': fpl_players_df[fpl_cols['position']].values,
+    })
+    ref = proj_norm.reset_index(drop=True)
+    claims = _claim_reference_rows(
+        probe, ref, name_col='Player', ref_name_col='Player', ref_team_col='Team',
+        allow_cross_team_exact=True, source_name='projections -> squad') if len(probe) else {}
+
+    for pos, (_, r) in enumerate(fpl_players_df.iterrows()):
         fpl_player = r[fpl_cols['player']]
         fpl_team = r[fpl_cols['team']]
         fpl_position = r[fpl_cols['position']]
-
-        match = _best_match(fpl_player, fpl_team, fpl_position)
+        match = pos in claims
 
         if match:
-            mrow = proj_norm.loc[proj_norm['Player'] == match].iloc[0]
+            mrow = ref.loc[claims[pos]]
             row = {
                 'Player': mrow.get('Player'),
                 'Team': mrow.get('Team'),

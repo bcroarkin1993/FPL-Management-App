@@ -83,33 +83,26 @@ def _blend_live_with_projections(team_df: pd.DataFrame, live_stats: dict, player
 
     result = team_df.copy()
 
-    # Create multiple lookups for matching: name -> element_id
-    name_to_id = {}
-    norm_to_id = {}  # normalized name -> element_id
-    last_name_to_ids = {}  # last name -> list of (element_id, team)
-
+    # Name fallback for a row with no element id: a name (web or legal, as
+    # given or normalised) that identifies exactly one player, at his club
+    # where the frame says which. Every frame on this page carries the id, so
+    # this is a safety net, not a path -- and it must never overrule the id:
+    # it once ran after it, so Rayan Cherki's row took Bournemouth's Rayan's
+    # live points through the shared name "Rayan".
+    by_name: dict = {}
     for eid, pdata in player_mapping.items():
         if isinstance(pdata, dict):
-            web_name = pdata.get('Web_Name', '')
-            full_name = pdata.get('Player', '')
-            team = pdata.get('Team', '')
+            for n in (pdata.get('Web_Name'), pdata.get('Player')):
+                if n:
+                    for key in {n, canonical_normalize(n)}:
+                        by_name.setdefault(key, set()).add((eid, pdata.get('Team')))
 
-            if web_name:
-                name_to_id[web_name] = eid
-                norm_to_id[canonical_normalize(web_name)] = eid
-            if full_name:
-                name_to_id[full_name] = eid
-                norm_to_id[canonical_normalize(full_name)] = eid
-                # Store first + last name combo (e.g., "Robert Sánchez" from "Robert Lynch Sánchez")
-                parts = full_name.split()
-                if len(parts) >= 2:
-                    first_last = f"{parts[0]} {parts[-1]}"
-                    norm_to_id[canonical_normalize(first_last)] = eid
-                    # Also store last name only for fallback matching
-                    last_norm = canonical_normalize(parts[-1])
-                    if last_norm not in last_name_to_ids:
-                        last_name_to_ids[last_norm] = []
-                    last_name_to_ids[last_norm].append((eid, team))
+    def _by_name(name, team):
+        cands = by_name.get(name) or by_name.get(canonical_normalize(name)) or set()
+        if team:
+            cands = {c for c in cands if c[1] == team} or set()
+        ids = {c[0] for c in cands}
+        return next(iter(ids)) if len(ids) == 1 else None
 
     result['Live_Points'] = 0
     result['Has_Played'] = False
@@ -120,19 +113,10 @@ def _blend_live_with_projections(team_df: pd.DataFrame, live_stats: dict, player
     id_col = 'Player_ID' if 'Player_ID' in result.columns else (
         'element_id' if 'element_id' in result.columns else None
     )
-
-    # Get team info from DataFrame if available
     team_col = 'Team' if 'Team' in result.columns else None
 
-    # Player name is in the index for this DataFrame
     for idx in result.index:
-        player_name = idx  # Index is the player name
-        player_team = result.at[idx, team_col] if team_col else None
-
-        # Try multiple matching strategies
         element_id = None
-
-        # Strategy 0: element id carried through the merge (exact, never ambiguous)
         if id_col is not None:
             raw_id = result.at[idx, id_col]
             if pd.notna(raw_id):
@@ -140,41 +124,8 @@ def _blend_live_with_projections(team_df: pd.DataFrame, live_stats: dict, player
                     element_id = int(raw_id)
                 except (TypeError, ValueError):
                     element_id = None
-
-        # Strategy 1: Direct match
-        if player_name in name_to_id:
-            element_id = name_to_id[player_name]
-
-        # Strategy 2: Normalized match
         if element_id is None:
-            norm_name = canonical_normalize(player_name)
-            if norm_name in norm_to_id:
-                element_id = norm_to_id[norm_name]
-
-        # Strategy 3: First + last name match (handles middle names)
-        if element_id is None:
-            parts = player_name.split()
-            if len(parts) >= 2:
-                first_last_norm = canonical_normalize(f"{parts[0]} {parts[-1]}")
-                if first_last_norm in norm_to_id:
-                    element_id = norm_to_id[first_last_norm]
-
-        # Strategy 4: Last name only with team disambiguation
-        if element_id is None:
-            parts = player_name.split()
-            if parts:
-                last_norm = canonical_normalize(parts[-1])
-                if last_norm in last_name_to_ids:
-                    candidates = last_name_to_ids[last_norm]
-                    if len(candidates) == 1:
-                        # Only one player with this last name
-                        element_id = candidates[0][0]
-                    elif player_team:
-                        # Try to match by team
-                        for eid, team in candidates:
-                            if team == player_team:
-                                element_id = eid
-                                break
+            element_id = _by_name(str(idx), result.at[idx, team_col] if team_col else None)
 
         if element_id and element_id in live_stats:
             stats = live_stats[element_id]
