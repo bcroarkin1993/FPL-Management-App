@@ -41,11 +41,21 @@ def test_most_clubs_resolve_completely(lineup_xi):
     that falls short keeps promoting its resolved starters and benches nobody.
     Measured 2026-10-21 at GW8: 19 of 20 complete, Brighton short on two names
     FPL and Rotowire genuinely spell differently.
+
+    **Judged against the clubs the page published for this gameweek, not 20.**
+    Once a gameweek is mostly played the page rolls on to the next one: on
+    2026-12-03, with one GW13 match left, it carried that fixture and ten of
+    GW14's, so 2 of 2 clubs resolved and a fixed floor of 17 failed on a signal
+    that was working perfectly. `published_clubs` is the denominator
+    `LineupXI` documents for exactly this.
     """
-    assert len(lineup_xi.clubs) >= 17, (
-        "only %d clubs' XIs resolved completely (%s). The downward half of the "
-        "start signal is off for the rest, silently."
-        % (len(lineup_xi.clubs), lineup_xi.note))
+    published = lineup_xi.published_clubs
+    if not published:
+        pytest.skip("the page carries no XI for this gameweek yet")
+    assert len(lineup_xi.clubs) >= 0.85 * published, (
+        "only %d of %d published clubs' XIs resolved completely (%s). The "
+        "downward half of the start signal is off for the rest, silently."
+        % (len(lineup_xi.clubs), published, lineup_xi.note))
 
 
 def test_the_xis_belong_to_the_gameweek_being_scored(current_gw):
