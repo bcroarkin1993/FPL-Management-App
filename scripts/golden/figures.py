@@ -384,6 +384,37 @@ def draft_fixture_figures(g: Dict[str, Any], league_id: int, gameweek: int) -> N
                        components=True)
 
 
+def classic_fixture_figures(g: Dict[str, Any], gameweek: int) -> None:
+    """Classic Fixture Projections as it renders, for every configured league:
+    the leaderboard of a total-points league, and the overview plus every
+    fixture's detail of an H2H one.
+
+    Each view names its league (the page otherwise opens on a random one) and,
+    for H2H, its fixture, so every capture is deterministic.
+    """
+    from scripts.classic import fixture_projections as fp
+    from scripts.common.utils import get_h2h_league_matches, get_league_standings
+    opts = fp._get_league_display_options()
+    g["classic_fixtures.leagues"] = len(opts)
+    for li, opt in enumerate(opts):
+        base = {"classic_proj_league_selector": opt["display"]}
+        league = (get_league_standings(opt["id"]) or {}).get("league", {})
+        h2h = league.get("league_type") == "s" or league.get("scoring") == "h"
+        fixtures = [None]
+        if h2h:
+            res = (get_h2h_league_matches(opt["id"], event=gameweek) or {}).get("results", [])
+            fixtures = [f"{m.get('entry_1_name', 'Unknown')} vs {m.get('entry_2_name', 'Unknown')}"
+                        for m in res if m.get("event") == gameweek
+                        and m.get("entry_1_entry") and m.get("entry_2_entry")] or [None]
+        for fi, fixture in enumerate(fixtures):
+            overrides = dict(base, **({"h2h_fixture_selector": fixture} if fixture else {}))
+            capture_render(g, f"classic_fixtures.l{li}.f{fi}",
+                           "scripts.classic.fixture_projections",
+                           "show_classic_fixture_projections_page", overrides,
+                           also_st=("scripts.common.scraping", "scripts.common.fixture_helpers"),
+                           components=True)
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -399,6 +430,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "waiver": lambda: (waiver_figures(g) if meta.get("draft_league_id") else None),
         "trade": lambda: (trade_figures(g) if meta.get("draft_league_id") else None),
         "helper": lambda: helper_figures(g),
+        "classic_fixtures": lambda: classic_fixture_figures(g, gw),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
         "classic": lambda: classic_home_figures(
