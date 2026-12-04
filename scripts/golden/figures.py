@@ -415,6 +415,19 @@ def classic_fixture_figures(g: Dict[str, Any], gameweek: int) -> None:
                            components=True)
 
 
+#: Classic Transfer Suggestions, as it opens and with one -4 hit allowed (the
+#: planner's hit path). Overrides are by widget key.
+TRANSFER_VIEWS = (("default", {}), ("one_hit", {"xfer_plan_extra_hits": 1}))
+
+
+def transfers_figures(g: Dict[str, Any]) -> None:
+    """Classic Transfer Suggestions as it renders, in each `TRANSFER_VIEWS`."""
+    for name, overrides in TRANSFER_VIEWS:
+        capture_render(g, f"transfers.{name}", "scripts.classic.transfers",
+                       "show_classic_transfers_page", overrides,
+                       also_st=("scripts.common.scraping",))
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -431,6 +444,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "trade": lambda: (trade_figures(g) if meta.get("draft_league_id") else None),
         "helper": lambda: helper_figures(g),
         "classic_fixtures": lambda: classic_fixture_figures(g, gw),
+        "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
         "classic": lambda: classic_home_figures(
