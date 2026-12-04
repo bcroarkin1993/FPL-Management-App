@@ -1,0 +1,44 @@
+"""The Transfers service's write paths: the pending log and a stated
+free-transfer count, both against an injected state, never the real file."""
+
+from unittest.mock import patch
+
+from scripts.classic import transfers_service as svc
+
+ELS = {
+    1: {"id": 1, "web_name": "Out", "first_name": "A", "second_name": "Out",
+        "element_type": 3, "team": 1, "now_cost": 60},
+    2: {"id": 2, "web_name": "In", "first_name": "B", "second_name": "In",
+        "element_type": 3, "team": 2, "now_cost": 55},
+    3: {"id": 3, "web_name": "Keeper", "first_name": "C", "second_name": "Keeper",
+        "element_type": 1, "team": 3, "now_cost": 45},
+}
+
+
+def _ctx():
+    return {"team_id": 9, "current_gw": 14, "bank": 5, "elements_by_id": ELS,
+            "picks": [{"element": 1}], "extra_local": []}
+
+
+def test_a_position_mismatch_is_refused_and_nothing_is_logged():
+    state = {svc._PENDING_KEY: []}
+    ok, msg = svc.log_transfer(_ctx(), 1, 3, _state=state)
+    assert not ok and msg
+    assert state[svc._PENDING_KEY] == []
+
+
+def test_a_valid_transfer_is_logged_to_the_given_state_only():
+    state = {svc._PENDING_KEY: []}
+    with patch.object(svc, "_save_pending_file") as save:
+        ok, _ = svc.log_transfer(_ctx(), 1, 2, _state=state)
+    assert ok and not save.called
+    assert [(t["element_out"], t["element_in"]) for t in state[svc._PENDING_KEY]] == [(1, 2)]
+
+
+def test_a_stated_free_transfer_count_wins_until_cleared():
+    state = {}
+    svc.set_ft_override(9, 14, 3, state)
+    info = svc.resolve_free_transfers({}, {}, 14, team_id=9, _state=state)
+    assert (info["count"], info["source"]) == (3, "manual")
+    svc.set_ft_override(9, 14, None, state)
+    assert svc.resolve_free_transfers({}, {}, 14, team_id=9, _state=state)["source"] != "manual"

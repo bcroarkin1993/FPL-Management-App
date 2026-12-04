@@ -496,7 +496,7 @@ def _free_transfer_count(history, resolution, current_gw):
     spend nor earn) are genuinely fiddly and have been got wrong before.
     """
     try:
-        from scripts.classic.transfers import resolve_free_transfers
+        from scripts.classic.transfers_service import resolve_free_transfers
         info = resolve_free_transfers(
             history, resolution.entry_history or {}, current_gw,
             squad_source=resolution.source,

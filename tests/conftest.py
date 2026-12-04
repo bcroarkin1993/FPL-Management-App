@@ -540,3 +540,12 @@ def mock_all_utils(mock_streamlit):
 
     for p in active:
         p.stop()
+
+
+@pytest.fixture(autouse=True)
+def _ft_override_file_is_scratch(tmp_path, monkeypatch):
+    """Every test writes stated free-transfer counts to a scratch file: page
+    tests press every button (mock_streamlit's are always truthy), and "Use
+    this number" would otherwise write the developer's own file."""
+    from scripts.common import classic_squad
+    monkeypatch.setattr(classic_squad, "FT_OVERRIDE_FILE", tmp_path / "ft_overrides.json")

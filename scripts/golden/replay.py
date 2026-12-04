@@ -337,6 +337,7 @@ def sandbox(archive_snapshot: Path, scratch: Path) -> Iterator[None]:
         (ffp_archive, "_archive_dir", ffp_archive._archive_dir),
         (projection_archive, "_archive_dir", projection_archive._archive_dir),
         (classic_squad, "PENDING_FILE", classic_squad.PENDING_FILE),
+        (classic_squad, "FT_OVERRIDE_FILE", classic_squad.FT_OVERRIDE_FILE),
         (fpl_auth, "AUTH_FILE", fpl_auth.AUTH_FILE),
         (lineup_confirm, "CONFIRM_FILE", lineup_confirm.CONFIRM_FILE),
     ]
@@ -351,9 +352,10 @@ def sandbox(archive_snapshot: Path, scratch: Path) -> Iterator[None]:
     # Nothing logged, no credentials, nothing confirmed: the recording is of the
     # app's unauthenticated answer, which is the only one reproducible later.
     classic_squad.PENDING_FILE = scratch / "pending_transfers.json"
+    classic_squad.FT_OVERRIDE_FILE = scratch / "ft_overrides.json"
     fpl_auth.AUTH_FILE = scratch / "no_auth.json"
     lineup_confirm.CONFIRM_FILE = scratch / "lineup_confirmations.json"
-    for f in (classic_squad.PENDING_FILE, fpl_auth.AUTH_FILE,
+    for f in (classic_squad.PENDING_FILE, classic_squad.FT_OVERRIDE_FILE, fpl_auth.AUTH_FILE,
               lineup_confirm.CONFIRM_FILE):
         f.unlink(missing_ok=True)
     try:

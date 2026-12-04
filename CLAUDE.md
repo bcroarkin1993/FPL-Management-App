@@ -108,9 +108,9 @@ web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
   which does not hold outside a Streamlit run: the API rebuilt the ~15s waiver
   board on every call until `waiver_core` moved to `@memo`. Convert a page's
   module when its API lands.
-- Known debt: `week_service` still imports `classic.transfers`,
-  `classic.fixture_projections` and `fpl.injuries`, which import Streamlit
-  until their own waves extract them; plotly ships as the 4.7 MB prebuilt
+- Known debt: `week_service` still imports `fpl.injuries`, which imports
+  Streamlit until its own wave extracts it (`classic.transfers` and
+  `classic.fixture_projections` are services now); plotly ships as the 4.7 MB prebuilt
   bundle (lazy-loaded), to be trimmed the way Personal Finance's is.
 
 ### Key Components

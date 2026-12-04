@@ -367,26 +367,46 @@ class TestClassicFixtureProjectionsPage:
         assert purge.called
 
 
+def _both(name, **kwargs):
+    """Patch ``name`` on the Transfers page *and* its service, wherever it is
+    defined: the page's logic moved to `transfers_service`, and a patch on
+    only one module silently stops reaching the code it was written for."""
+    import contextlib
+    import scripts.classic.transfers as page
+    import scripts.classic.transfers_service as service
+
+    @contextlib.contextmanager
+    def _cm():
+        with contextlib.ExitStack() as stack:
+            first = None
+            for mod in (page, service):
+                if hasattr(mod, name):
+                    m = stack.enter_context(patch.object(mod, name, **kwargs))
+                    first = first or m
+            yield first
+    return _cm()
+
+
 class TestClassicTransfersPage:
     def test_smoke(self, mock_all_utils):
-        with patch("scripts.classic.transfers.get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
-             patch("scripts.classic.transfers.get_classic_team_picks", return_value=None), \
-             patch("scripts.classic.transfers.get_classic_team_history", return_value=None), \
-             patch("scripts.classic.transfers.get_entry_details", return_value={"name": "Test", "id": 1}), \
-             patch("scripts.classic.transfers.get_current_gameweek", return_value=25), \
-             patch("scripts.classic.transfers.get_rotowire_player_projections", return_value=pd.DataFrame()), \
-             patch("scripts.classic.transfers.get_classic_transfers", return_value=[]), \
-             patch("scripts.classic.transfers.position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
-             patch("scripts.classic.transfers.show_api_error"), \
-             patch("scripts.classic.transfers.compute_healthy_form", return_value=5.0), \
-             patch("scripts.classic.transfers.get_ffp_feed", return_value=_empty_ffp_feed()), \
-             patch("scripts.classic.transfers.blend_multi_gw_projections", side_effect=lambda df, *a, **kw: df), \
-             patch("scripts.classic.transfers.compute_positional_depth", return_value={}), \
-             patch("scripts.classic.transfers.fetch_my_team"), \
-             patch("scripts.classic.transfers.resolve_classic_squad",
+        with _both("get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
+             _both("get_classic_team_picks", return_value=None), \
+             _both("get_classic_team_history", return_value=None), \
+             _both("get_entry_details", return_value={"name": "Test", "id": 1}), \
+             _both("get_current_gameweek", return_value=25), \
+             _both("get_rotowire_player_projections", return_value=pd.DataFrame()), \
+             _both("get_classic_transfers", return_value=[]), \
+             _both("position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
+             _both("show_api_error"), \
+             _both("compute_healthy_form", return_value=5.0), \
+             _both("get_ffp_feed", return_value=_empty_ffp_feed()), \
+             _both("blend_multi_gw_projections", side_effect=lambda df, *a, **kw: df), \
+             _both("compute_positional_depth", return_value={}), \
+             _both("fetch_my_team"), \
+             _both("resolve_classic_squad",
                    return_value=SquadResolution()), \
-             patch("scripts.classic.transfers.purge_cache_prefix"), \
-             patch("scripts.classic.transfers._save_pending_file"):
+             _both("purge_cache_prefix"), \
+             _both("_save_pending_file"):
             from scripts.classic.transfers import show_classic_transfers_page
             show_classic_transfers_page()
 
@@ -420,23 +440,23 @@ class TestClassicTransfersPage:
                 return args[2]
             return kwargs.get("value", 1)
 
-        with patch("scripts.classic.transfers.get_classic_bootstrap_static", return_value=bootstrap), \
-             patch("scripts.classic.transfers.get_classic_team_picks", return_value=None), \
-             patch("scripts.classic.transfers.get_classic_team_history", return_value={"chips": []}), \
-             patch("scripts.classic.transfers.get_entry_details", return_value={"name": "Test", "id": 1}), \
-             patch("scripts.classic.transfers.get_current_gameweek", return_value=25), \
-             patch("scripts.classic.transfers.get_rotowire_player_projections", return_value=pd.DataFrame()), \
-             patch("scripts.classic.transfers.get_rotowire_season_rankings", return_value=pd.DataFrame()), \
-             patch("scripts.classic.transfers.get_classic_transfers", return_value=[]), \
-             patch("scripts.classic.transfers.position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
-             patch("scripts.classic.transfers.show_api_error"), \
-             patch("scripts.classic.transfers.compute_healthy_form", return_value=5.0), \
-             patch("scripts.classic.transfers.get_ffp_feed", return_value=_empty_ffp_feed()), \
-             patch("scripts.classic.transfers.compute_positional_depth", return_value={}), \
-             patch("scripts.classic.transfers.fetch_my_team"), \
-             patch("scripts.classic.transfers.resolve_classic_squad", return_value=resolution), \
-             patch("scripts.classic.transfers.purge_cache_prefix"), \
-             patch("scripts.classic.transfers._save_pending_file"), \
+        with _both("get_classic_bootstrap_static", return_value=bootstrap), \
+             _both("get_classic_team_picks", return_value=None), \
+             _both("get_classic_team_history", return_value={"chips": []}), \
+             _both("get_entry_details", return_value={"name": "Test", "id": 1}), \
+             _both("get_current_gameweek", return_value=25), \
+             _both("get_rotowire_player_projections", return_value=pd.DataFrame()), \
+             _both("get_rotowire_season_rankings", return_value=pd.DataFrame()), \
+             _both("get_classic_transfers", return_value=[]), \
+             _both("position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
+             _both("show_api_error"), \
+             _both("compute_healthy_form", return_value=5.0), \
+             _both("get_ffp_feed", return_value=_empty_ffp_feed()), \
+             _both("compute_positional_depth", return_value={}), \
+             _both("fetch_my_team"), \
+             _both("resolve_classic_squad", return_value=resolution), \
+             _both("purge_cache_prefix"), \
+             _both("_save_pending_file"), \
              patch("streamlit.slider", side_effect=_slider), \
              patch("scripts.common.styled_tables.st.markdown") as mock_table_html:
             from scripts.classic.transfers import show_classic_transfers_page
@@ -1485,13 +1505,13 @@ class TestMyWeekSection:
                 return_value=resolution if resolution is not None
                 else self._resolution()))
             stack.enter_context(patch(
-                "scripts.classic.transfers.resolve_free_transfers",
+                "scripts.classic.transfers_service.resolve_free_transfers",
                 return_value={"count": 2, "source": "my_team"}))
             stack.enter_context(patch(
-                "scripts.classic.transfers.build_plan_pool",
+                "scripts.classic.transfers_service.build_plan_pool",
                 return_value=self._pool()))
             plan_mock = stack.enter_context(patch(
-                "scripts.classic.transfers.build_transfer_plan",
+                "scripts.classic.transfers_service.build_transfer_plan",
                 return_value=plan if plan is not None else self._plan()))
             stack.enter_context(patch(f"{mod}.config.FPL_CLASSIC_TEAM_ID", 1,
                                       create=True))

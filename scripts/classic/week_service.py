@@ -8,10 +8,9 @@ See ``my_week.py`` for why the checklist exists and the three properties it is
 built around. The one that matters most here: **it never guesses**. A question
 whose inputs are missing comes back *unknown*, never as an all-clear.
 
-Streamlit-free in its own body. Three page modules it borrows from
-(``classic.transfers``, ``classic.fixture_projections`` and ``fpl.injuries``)
-still import Streamlit at module level; they move to services in their own
-waves, and until then importing this module imports Streamlit with them.
+Streamlit-free in its own body. It borrows from the Transfers and Fixture
+Projections services; ``fpl.injuries`` still imports Streamlit at module
+level until its own wave, and importing this module imports Streamlit with it.
 """
 
 from __future__ import annotations
@@ -108,7 +107,7 @@ def _free_transfers(history, resolution, current_gw, status, team_id):
     for the rest of the season.
     """
     try:
-        from scripts.classic.transfers import resolve_free_transfers
+        from scripts.classic.transfers_service import resolve_free_transfers
         used = (status or {}).get("used") or {}
         return resolve_free_transfers(
             history, resolution.entry_history or {}, current_gw,
@@ -340,7 +339,7 @@ def _solve_plan(pool, squad_df, resolution, free_transfers):
     fifteen -- so a narrowed pool silently grants a free transfer.
     """
     try:
-        from scripts.classic.transfers import build_plan_pool, build_transfer_plan
+        from scripts.classic.transfers_service import build_plan_pool, build_transfer_plan
         bank = int((resolution.entry_history or {}).get("bank") or 0)
         plan_pool = build_plan_pool(pool, squad_df, 0.4, 0.6)
         if plan_pool is None or plan_pool.empty:

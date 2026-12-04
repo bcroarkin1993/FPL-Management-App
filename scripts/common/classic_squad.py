@@ -73,6 +73,12 @@ __all__ = [
 # script started anywhere else, which would read and write a different file.
 PENDING_FILE = Path(__file__).resolve().parents[2] / ".fpl_pending_transfers.json"
 
+#: A free-transfer count the manager has stated, per ``"<team>:<gameweek>"``.
+#: A file rather than session state so every surface that counts free
+#: transfers -- Transfer Suggestions, the Home week strip, Chip Strategy, and
+#: the React app -- sees the one number. Gitignored, like the pending log.
+FT_OVERRIDE_FILE = Path(__file__).resolve().parents[2] / ".fpl_ft_overrides.json"
+
 SOURCE_MY_TEAM = "my_team"
 SOURCE_LOCAL_PENDING = "local_pending"
 SOURCE_PICKS_REPLAY = "picks_replay"
@@ -471,3 +477,19 @@ def get_squad_budget(team_id: int, bootstrap: Optional[dict] = None,
         _logger.warning("Could not resolve budget for team %s", team_id, exc_info=True)
 
     return 100.0, "default (could not fetch)"
+
+
+def load_ft_overrides() -> dict:
+    """Stated free-transfer counts; empty when none or the file is unreadable."""
+    try:
+        data = json.loads(FT_OVERRIDE_FILE.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_ft_overrides(overrides: dict) -> None:
+    try:
+        FT_OVERRIDE_FILE.write_text(json.dumps(overrides, indent=2))
+    except OSError:
+        _logger.warning("Could not save the free-transfer override", exc_info=True)

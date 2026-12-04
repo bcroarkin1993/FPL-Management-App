@@ -44,6 +44,8 @@ Thumbs.db
 
 # Locally-logged pending FPL transfers (user-specific, pre-deadline)
 .fpl_pending_transfers.json
+# A stated free-transfer count, per team and gameweek
+.fpl_ft_overrides.json
 
 # Per-gameweek acknowledgements that the lineup has been set, read by the
 # My Week strip (user-specific, and meaningless to anyone else).
