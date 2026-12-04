@@ -483,13 +483,13 @@ class TestFreeHitPage:
 
 class TestWildcardPage:
     def test_smoke(self, mock_all_utils):
-        with patch("scripts.classic.wildcard.get_rotowire_player_projections", return_value=pd.DataFrame()), \
-             patch("scripts.classic.wildcard.get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
-             patch("scripts.classic.wildcard.get_current_gameweek", return_value=25), \
-             patch("scripts.classic.wildcard.get_entry_details", return_value={"name": "Test", "id": 1}), \
-             patch("scripts.classic.wildcard.get_classic_team_picks", return_value=None), \
-             patch("scripts.classic.wildcard.get_fixture_difficulty_grid", return_value=pd.DataFrame()), \
-             patch("scripts.classic.wildcard.position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
+        with patch("scripts.classic.wildcard_service.get_rotowire_player_projections", return_value=pd.DataFrame()), \
+             patch("scripts.classic.wildcard_service.get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
+             patch("scripts.classic.wildcard_service.get_current_gameweek", return_value=25), \
+             patch("scripts.classic.wildcard_service.get_squad_budget", return_value=(100.0, "default")), \
+             patch("scripts.classic.wildcard_service.availability_note", return_value=None), \
+             patch("scripts.classic.wildcard_service.get_fixture_difficulty_grid", return_value=pd.DataFrame()), \
+             patch("scripts.classic.wildcard_service.position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
              patch("scripts.classic.wildcard.show_api_error"):
             from scripts.classic.wildcard import show_wildcard_page
             show_wildcard_page()
