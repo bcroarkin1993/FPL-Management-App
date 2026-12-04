@@ -443,6 +443,19 @@ def free_hit_figures(g: Dict[str, Any]) -> None:
                        "show_free_hit_page", overrides, also_st=("scripts.common.scraping",))
 
 
+WILDCARD_VIEWS = (
+    ("auto", {"Calculate Optimal Squad": True}),
+    ("h6_442", {"Calculate Optimal Squad": True, "Optimization Horizon (GWs)": 6, "Formation": "4-4-2"}),
+)
+
+
+def wildcard_figures(g: Dict[str, Any]) -> None:
+    """The Wildcard Optimizer as it renders, in each `WILDCARD_VIEWS`."""
+    for name, overrides in WILDCARD_VIEWS:
+        capture_render(g, f"wildcard.{name}", "scripts.classic.wildcard",
+                       "show_wildcard_page", overrides, also_st=("scripts.common.scraping",))
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -460,6 +473,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "helper": lambda: helper_figures(g),
         "classic_fixtures": lambda: classic_fixture_figures(g, gw),
         "free_hit": lambda: free_hit_figures(g),
+        "wildcard": lambda: wildcard_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),

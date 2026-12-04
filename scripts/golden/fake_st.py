@@ -119,6 +119,11 @@ class FakeSt:
         self._rec("plotly", traces)
 
     def dataframe(self, df, *a, **k):
+        # A pandas Styler's repr is a memory address, which moves on every
+        # run; the frame it styles is the figure.
+        data = getattr(df, "data", None)
+        if data is not None and not isinstance(df, (list, dict)):
+            df = data
         self._rec("dataframe", df)
 
     def stop(self):
