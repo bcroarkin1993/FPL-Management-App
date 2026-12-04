@@ -413,3 +413,16 @@ def test_module_is_importable_without_streamlit():
         capture_output=True, text=True,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_a_club_whose_news_is_to_follow_is_pending_not_missing():
+    from scripts.common.data_validation import check_pl_content
+    from scripts.common.pl_content import parse_predicted_lineups
+    body = ("<h5>Chelsea v Liverpool predicted line-ups</h5>"
+            "<p>Chelsea team news to follow</p>"
+            "<p><strong>Liverpool: </strong>Kerkez is fine.</p>")
+    res = parse_predicted_lineups({"title": "Predicted line-ups for Matchweek 14", "body": body},
+                                  resolve_graphics=False)
+    assert res.pending_news == ("CHE",) and set(res.club_news) == {"LIV"}
+    assert not [i for i in check_pl_content(res) if i.severity == "error"
+                and "carried team news" in i.message]

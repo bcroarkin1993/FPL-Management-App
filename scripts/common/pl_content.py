@@ -101,6 +101,9 @@ class PLLineups(NamedTuple):
     graphics: Mapping[str, str] = MappingProxyType({})
     unresolved_labels: Tuple[str, ...] = ()
     note: str = ""
+    #: Clubs the article says it has not written up yet ("Chelsea team news to
+    #: follow"): the PL publishes the edition before every club's news is in.
+    pending_news: Tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -307,6 +310,10 @@ def _club_label_and_body(paragraph) -> Tuple[Optional[str], str]:
     return label, body
 
 
+#: "Chelsea team news to follow" -- a placeholder, not missing markup.
+_TO_FOLLOW_RE = re.compile(r"^(.+?) team news to follow\.?$", re.IGNORECASE)
+
+
 def parse_predicted_lineups(article: Optional[dict],
                             fixture_pairs: Optional[Dict[int, set]] = None,
                             resolve_graphics: bool = True,
@@ -329,6 +336,7 @@ def parse_predicted_lineups(article: Optional[dict],
     fixtures: List[Tuple[str, str]] = []
     club_news: Dict[str, str] = {}
     unresolved: List[str] = []
+    pending: List[str] = []
     media_by_fixture: List[List[str]] = []
 
     for element in soup.find_all(["h5", "p", "div"]):
@@ -352,6 +360,12 @@ def parse_predicted_lineups(article: Optional[dict],
                 media_by_fixture[-1].append(str(media_id))
             continue
 
+        to_follow = _TO_FOLLOW_RE.match(element.get_text(" ", strip=True))
+        if to_follow:
+            code = TEAM_FULL_TO_SHORT.get(to_follow.group(1).strip())
+            if code:
+                pending.append(code)
+            continue
         label, body = _club_label_and_body(element)
         if not label or not body:
             continue
@@ -393,6 +407,7 @@ def parse_predicted_lineups(article: Optional[dict],
         graphics=graphics,
         unresolved_labels=tuple(dict.fromkeys(unresolved)),
         note=note,
+        pending_news=tuple(dict.fromkeys(c for c in pending if c not in club_news)),
     )
 
 

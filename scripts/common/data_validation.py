@@ -2715,7 +2715,15 @@ def check_pl_content(lineups=None,
                 "parse_predicted_lineups() found no '<Club> v <Club> predicted "
                 "line-ups' <h5>. The CMS template has probably changed."))
 
-        expected_clubs = 2 * len(fixtures)
+        # Clubs the article itself says are still to come ("Chelsea team news
+        # to follow") are an edition in progress, not a parse failure.
+        pending = tuple(getattr(lineups, "pending_news", ()) or ())
+        if pending:
+            issues.append(Issue(check, "warning",
+                "%d club(s) not written up yet: %s" % (len(pending), ", ".join(pending)),
+                "The PL publishes the edition before every club's news is in and "
+                "fills it in during the week; the article says 'team news to follow'."))
+        expected_clubs = 2 * len(fixtures) - len(pending)
         if fixtures and len(club_news) < expected_clubs - MAX_PL_CLUBS_MISSING_NEWS:
             issues.append(Issue(check, "error",
                 "only %d clubs carried team news for %d fixtures (expected %d)"
