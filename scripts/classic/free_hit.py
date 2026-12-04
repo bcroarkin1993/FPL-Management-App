@@ -102,7 +102,11 @@ def show_free_hit_page():
         if res["status"] == "empty_pool":
             st.error("No players with projections found.")
             return
-        render_ffp_status(res["ffp_feed"])
+        if res["status"] in ("past", "no_target_projection"):
+            st.error(res["reason"])
+            return
+        if res["ffp_feed"] is not None:
+            render_ffp_status(res["ffp_feed"])
         st.info(f"Player pool: {res['pool_size']} players available after filtering")
     if res["status"] == "infeasible":
         st.error(

@@ -8,6 +8,7 @@ legacy page as it renders (``figures.free_hit_figures``).
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, Optional, Tuple
 
 import pandas as pd
@@ -32,6 +33,12 @@ from scripts.common.utils import (
 )
 
 _logger = get_logger("fpl_app.classic.free_hit")
+
+#: News that rules a player out, as whole words. A substring test on "out"
+#: also caught "without", "about" and "throughout" -- dropping fit players
+#: whose news merely mentioned something.
+_OUT_NEWS_RE = re.compile(r"\b(injured|illness|suspended|unavailable|out)\b",
+                          re.IGNORECASE)
 
 FORMATIONS = ["auto", "3-4-3", "3-5-2", "4-3-3", "4-4-2", "4-5-1", "5-3-2", "5-4-1"]
 
@@ -72,7 +79,8 @@ def _build_player_pool(
     bootstrap: dict,
     projections_df: pd.DataFrame,
     exclude_injured: bool = True,
-    min_chance_of_playing: int = 75
+    min_chance_of_playing: int = 75,
+    require_projection: bool = True,
 ) -> pd.DataFrame:
     """Every player with a price and a Rotowire projection.
 
@@ -93,10 +101,17 @@ def _build_player_pool(
         news = p.get("news", "") or ""
         price = p.get("now_cost", 0) / 10.0
         is_cheap_fodder = price <= 4.5
+        # Fodder skips the injury filters so a cheap, low-projection player
+        # can fill the bench -- but he still has to be *available*. With the
+        # bench weighted at zero the solver takes the cheapest legal player,
+        # and at GW14 that was Lucas Digne, who had joined PSG (status 'u'):
+        # a bench slot that can never come on.
+        if is_cheap_fodder and p.get("status") not in ("a", "d"):
+            continue
         if exclude_injured and not is_cheap_fodder:
             if chance_of_playing is not None and chance_of_playing < min_chance_of_playing:
                 continue
-            if news and any(word in news.lower() for word in ['injured', 'illness', 'suspended', 'unavailable', 'out']):
+            if news and _OUT_NEWS_RE.search(news):
                 continue
         full_name = f"{p.get('first_name', '')} {p.get('second_name', '')}".strip()
         rows.append({
@@ -118,6 +133,10 @@ def _build_player_pool(
     pool = pd.DataFrame(rows)
     if pool.empty:
         return pool
+    if not require_projection:
+        # A later gameweek: this week's Rotowire table says nothing about who
+        # starts then, so the caller prices and filters the pool itself.
+        return pool.drop(columns=["_is_cheap_fodder"]).reset_index(drop=True)
     attached = attach_weekly_projections(
         pool, projections_df, name_col="Player", web_col="Web_Name",
         cols=("Points",), source_name="Rotowire weekly (free hit pool)",
@@ -165,6 +184,13 @@ def optimise(budget: float, target_gw: int, formation: str = "auto",
     bootstrap = get_classic_bootstrap_static()
     if not bootstrap:
         return {"status": "no_bootstrap", "messages": messages}
+    current_gw = get_current_gameweek() or 1
+    if int(target_gw) < current_gw:
+        return {"status": "past", "messages": messages,
+                "reason": f"GW{int(target_gw)} has already been played — pick GW{current_gw} or later."}
+    if int(target_gw) > current_gw:
+        return _optimise_later_week(bootstrap, budget, int(target_gw), current_gw,
+                                    formation, exclude_injured, min_chance)
     projections_df = None
     try:
         rotowire_url = config.ROTOWIRE_URL
@@ -185,6 +211,49 @@ def optimise(budget: float, target_gw: int, formation: str = "auto",
     # Unknown is not worth zero, but an optimiser cannot spend budget on it.
     pool["Proj"] = pd.to_numeric(pool["Proj"], errors="coerce").fillna(0.0)
     out = {"status": "ok", "messages": messages, "ffp_feed": feed, "pool_size": len(pool),
+           "budget": budget, "target_gw": target_gw, "bootstrap": bootstrap}
+    squad_df, _total = solve_optimal_squad(pool, budget, formation)
+    if squad_df is None:
+        return {**out, "status": "infeasible"}
+    return {**out, "squad": squad_df}
+
+
+def _optimise_later_week(bootstrap, budget, target_gw, current_gw, formation,
+                         exclude_injured, min_chance) -> Dict[str, Any]:
+    """A Free Hit for a later gameweek, priced on that gameweek.
+
+    The Target Gameweek input used to change nothing but the fixture column:
+    the squad was always solved on *this* week's projections, so a Free Hit
+    planned for a blank or double week was optimised for the wrong one. A
+    later week is priced from the same player x gameweek grid Chip Strategy
+    values a Free Hit with (`projections_service._horizon_frames`: the engine's
+    blend for this week, FFP's forecasts after it), so the two pages agree.
+    """
+    from scripts.common.player_pool import blended_pool
+    from scripts.common.scraping import get_ffp_horizon
+    from scripts.fpl.projections_service import _horizon_frames
+    messages = []
+    horizon = get_ffp_horizon()
+    points = None
+    if horizon.ok:
+        points = _horizon_frames(horizon, blended_pool(current_gw, config.ROTOWIRE_URL), current_gw)[0]
+    if points is None or target_gw not in points.columns:
+        reach = (f" Forecasts currently reach GW{max(int(c) for c in points.columns)}."
+                 if points is not None and len(points.columns) else "")
+        return {"status": "no_target_projection", "messages": messages,
+                "reason": f"No projections are published for GW{target_gw} yet.{reach}"}
+    pool = _build_player_pool(bootstrap, None, exclude_injured=exclude_injured,
+                              min_chance_of_playing=min_chance, require_projection=False)
+    if pool.empty:
+        return {"status": "empty_pool", "messages": messages}
+    proj = pd.to_numeric(pool["Player_ID"].map(points[target_gw]), errors="coerce")
+    # Unpriced for that week is not a starter, unless cheap enough to bench.
+    pool = pool[proj.notna() | (pool["Price"] <= 4.5)].copy()
+    pool["Proj"] = proj.reindex(pool.index).fillna(0.0)
+    messages.append(("caption", f"GW{target_gw} is priced on Fantasy Football Pundit's forecast "
+                                f"for that gameweek — the same numbers Chip Strategy uses. "
+                                f"Injury filters read this week's news."))
+    out = {"status": "ok", "messages": messages, "ffp_feed": None, "pool_size": len(pool),
            "budget": budget, "target_gw": target_gw, "bootstrap": bootstrap}
     squad_df, _total = solve_optimal_squad(pool, budget, formation)
     if squad_df is None:
