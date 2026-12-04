@@ -9,6 +9,7 @@ import DraftFixtures from "./pages/draft/Fixtures";
 import ClassicFixtures from "./pages/classic/Fixtures";
 import ClassicTransfers from "./pages/classic/Transfers";
 import FreeHit from "./pages/classic/FreeHit";
+import Wildcard from "./pages/classic/Wildcard";
 import ProjectionsHub from "./pages/projections/Hub";
 
 export default function App() {
@@ -25,6 +26,7 @@ export default function App() {
         <Route path="/classic/fixtures" element={<ClassicFixtures />} />
         <Route path="/classic/transfers" element={<ClassicTransfers />} />
         <Route path="/classic/free-hit" element={<FreeHit />} />
+        <Route path="/classic/wildcard" element={<Wildcard />} />
         <Route path="/projections" element={<ProjectionsHub />} />
         <Route path="*" element={<Navigate to="/classic" replace />} />
       </Route>
