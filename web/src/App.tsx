@@ -11,6 +11,7 @@ import ClassicTransfers from "./pages/classic/Transfers";
 import FreeHit from "./pages/classic/FreeHit";
 import Wildcard from "./pages/classic/Wildcard";
 import ChipStrategy from "./pages/classic/ChipStrategy";
+import InitialSquad from "./pages/classic/InitialSquad";
 import ProjectionsHub from "./pages/projections/Hub";
 
 export default function App() {
@@ -29,6 +30,7 @@ export default function App() {
         <Route path="/classic/free-hit" element={<FreeHit />} />
         <Route path="/classic/wildcard" element={<Wildcard />} />
         <Route path="/classic/chips" element={<ChipStrategy />} />
+        <Route path="/classic/initial-squad" element={<InitialSquad />} />
         <Route path="/projections" element={<ProjectionsHub />} />
         <Route path="*" element={<Navigate to="/classic" replace />} />
       </Route>

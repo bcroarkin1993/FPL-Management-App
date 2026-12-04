@@ -8,7 +8,8 @@
  */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { get, type Cell, type Table } from "../../lib/api";
+import { get, type Table } from "../../lib/api";
+import { fdrCells } from "../../components/fdr";
 import StyledTable from "../../components/StyledTable";
 import { Caption, Md, Notice, QueryState, SectionTitle, Skeleton } from "../../components/ui";
 
@@ -24,18 +25,6 @@ interface Result {
 }
 interface Settings {
   budget: number; horizon: number; formation: string; bench_weight: number; exclude_injured: boolean; min_chance: number;
-}
-
-/** The legacy heatmap's five levels, 1 (easiest) to 5. */
-const FDR_BG: Record<number, string> = { 1: "#00c853", 2: "#86efac", 3: "#ffc107", 4: "#ff9800", 5: "#dc3545" };
-
-function FdrCell({ v }: { v: Cell }) {
-  if (typeof v !== "number") return <span className="text-muted">—</span>;
-  const level = Math.max(1, Math.min(5, Math.round(v)));
-  return (
-    <span className="inline-block min-w-8 rounded px-2 py-0.5 font-semibold"
-      style={{ background: FDR_BG[level], color: level >= 5 ? "#fff" : "#111" }}>{v.toFixed(0)}</span>
-  );
 }
 
 function Message({ m }: { m: Msg }) {
@@ -127,8 +116,6 @@ function Results({ s }: { s: Settings }) {
   const r = q.data;
   const fmt: Record<string, (v: number) => string> = { Total: (v) => v.toFixed(1) };
   for (const c of r.gw_cols ?? []) fmt[c] = (v) => v.toFixed(1);
-  const fdrCells: Record<string, (v: Cell) => React.ReactNode> = {};
-  for (const c of r.fdr?.columns ?? []) if (c !== "Team") fdrCells[c] = (v) => <FdrCell v={v} />;
   return (
     <div className="space-y-4">
       {r.messages.map((m, i) => <Message key={i} m={m} />)}
@@ -161,7 +148,7 @@ function Results({ s }: { s: Settings }) {
           <StyledTable table={r.weeks!} opts={{ format: { "XI Pts": (v) => v.toFixed(1) }, left: r.weeks!.columns.filter((c) => c.startsWith("Changes")) }} />
           <SectionTitle>Fixture Difficulty (Squad Teams)</SectionTitle>
           {!r.fdr_available ? <Notice kind="info" text="FDR data not available." />
-            : r.fdr ? <StyledTable table={r.fdr} opts={{ cell: fdrCells }} />
+            : r.fdr ? <StyledTable table={r.fdr} opts={{ cell: fdrCells(r.fdr.columns) }} />
             : <Notice kind="warning" text="No FDR data available for the selected horizon." />}
           <details className="rounded-lg border border-border px-3 py-2 text-sm">
             <summary className="cursor-pointer">Team Breakdown</summary>

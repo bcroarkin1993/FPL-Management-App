@@ -18,7 +18,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from api.routers import chips, classic, classic_fixtures, draft, free_hit, wildcard, draft_fixtures, draft_helper, health, projections, trades, transfers_classic, waivers
+from api.routers import chips, classic, classic_fixtures, draft, free_hit, initial_squad, wildcard, draft_fixtures, draft_helper, health, projections, trades, transfers_classic, waivers
 
 _logger = logging.getLogger("fpl_app.api")
 
@@ -43,6 +43,7 @@ def create_app() -> FastAPI:
     app.include_router(free_hit.router)
     app.include_router(wildcard.router)
     app.include_router(chips.router)
+    app.include_router(initial_squad.router)
 
     @app.middleware("http")
     async def headers(request: Request, call_next):
