@@ -165,7 +165,7 @@ def show_wildcard_page():
     gw_formats = {col: "{:.1f}" for col in v["gw_cols"]}
     gw_formats["Total"] = "{:.1f}"
     st.markdown("### Starting XI")
-    st.caption(f"Formation: {v['formation']} | Captain: {v['captain']}")
+    st.caption(f"Formation: {v['formation']} | Captain: {v['captain_display']}")
     render_styled_table(v["starters"], col_formats=gw_formats, positive_color_cols=["Total"])
     st.markdown("---")
 
@@ -191,7 +191,7 @@ def show_wildcard_page():
         "**Tips:**\n"
         "- The captain (C) is the highest projected scorer and adds their points again as bonus\n"
         "- Bench players are strong rotation options, ordered by projected points\n"
-        "- FDR multipliers adjust future GW projections: easier fixtures boost PPG, harder ones reduce it\n"
+        "- Weeks after this one use Fantasy Football Pundit's forecast for each gameweek, so fixtures are priced in\n"
         "- Try different horizons to see how fixture swings affect optimal picks\n"
         "- A higher bench weight prioritizes rotation options over maximizing starting XI points"
     )

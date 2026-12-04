@@ -8,6 +8,7 @@ legacy page as it renders (``figures.wildcard_figures``).
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
@@ -31,6 +32,10 @@ from scripts.common.utils import (
 )
 
 _logger = get_logger("fpl_app.classic.wildcard")
+
+#: News that rules a player out, as whole words: a substring test on "out"
+#: also caught "Southampton", "without" and "about".
+_OUT_NEWS_RE = re.compile(r"\b(injured|illness|suspended|unavailable|out)\b", re.IGNORECASE)
 
 FORMATIONS = ["auto", "3-4-3", "3-5-2", "4-3-3", "4-4-2", "4-5-1", "5-3-2", "5-4-1"]
 
@@ -172,6 +177,62 @@ def _apply_blended_gw1(pool: pd.DataFrame, ffp_df) -> pd.DataFrame:
     return blended
 
 
+def _forecast_grid(current_gw: int) -> Optional[pd.DataFrame]:
+    """Player x gameweek expected points: the engine's blend for this week,
+    Fantasy Football Pundit's forecast after it -- the grid Chip Strategy
+    and the Free Hit Optimizer price later weeks from. None when FFP's
+    horizon cannot be read."""
+    try:
+        from scripts.common.player_pool import blended_pool
+        from scripts.common.scraping import get_ffp_horizon
+        from scripts.fpl.projections_service import _horizon_frames
+        horizon = get_ffp_horizon()
+        if not horizon.ok:
+            return None
+        points = _horizon_frames(horizon, blended_pool(current_gw, config.ROTOWIRE_URL), current_gw)[0]
+        return None if points is None or points.empty else points
+    except Exception as exc:
+        _logger.warning("Could not build the forecast grid: %s", exc)
+        return None
+
+
+def _apply_forecast_weeks(pool: pd.DataFrame, grid: pd.DataFrame, current_gw: int,
+                          horizon: int) -> Tuple[pd.DataFrame, int]:
+    """Replace the weeks after the first with the forecast grid's.
+
+    The weeks after the first used to be ``points_per_game`` x an FDR
+    multiplier. A per-game average covers only the matches a player featured
+    in, so it is "points if he plays", while the first week is expected
+    points -- two bases in one total, and the optimiser bought the gap: at
+    GW14 Ben White, 0.8 this week because he is not starting, carried 6.2 a
+    week after it and 19.5 over three weeks the forecasts put at 5.7.
+
+    A player the grid does not price keeps this week's expected points for
+    the later weeks, which is the right basis even if it cannot see his
+    fixtures. Returns the pool and how many players needed that.
+    """
+    if pool.empty:
+        return pool, 0
+    later = list(range(current_gw + 1, current_gw + horizon))
+    fallback = 0
+    per_gw, totals = [], []
+    for pid, weeks in zip(pool["Player_ID"], pool["Per_GW_Points"]):
+        first = float(weeks[0]) if weeks else 0.0
+        row, carried = [first], False
+        for gw in later:
+            v = grid.at[pid, gw] if pid in grid.index and gw in grid.columns else None
+            if v is None or pd.isna(v):
+                v, carried = first, True
+            row.append(float(v))
+        fallback += carried
+        per_gw.append(row)
+        totals.append(sum(row))
+    pool = pool.copy()
+    pool["Per_GW_Points"] = per_gw
+    pool["Total_Points"] = totals
+    return pool, fallback
+
+
 def _build_player_pool(
     bootstrap: dict,
     projections_df: pd.DataFrame,
@@ -204,10 +265,15 @@ def _build_player_pool(
         # Filter out injured/doubtful players
         is_cheap_fodder = price <= 4.5
 
+        # Fodder skips the injury filters so a cheap player can fill the
+        # bench, but he still has to be available: a player who has left the
+        # league (status 'u') can never come on.
+        if is_cheap_fodder and p.get("status") not in ("a", "d"):
+            continue
         if exclude_injured and not is_cheap_fodder:
             if chance_of_playing is not None and chance_of_playing < min_chance_of_playing:
                 continue
-            if news and any(word in news.lower() for word in ['injured', 'illness', 'suspended', 'unavailable', 'out']):
+            if news and _OUT_NEWS_RE.search(news):
                 continue
 
         rows.append({
@@ -386,15 +452,30 @@ def optimise(budget: float, horizon: int = 4, formation: str = "auto", bench_wei
         return {"status": "empty_pool", "messages": messages}
     feed = get_ffp_feed()
     pool = _apply_blended_gw1(pool, feed.df)
+    grid = _forecast_grid(current_gw) if horizon > 1 else None
+    if grid is not None:
+        pool, carried = _apply_forecast_weeks(pool, grid, current_gw, horizon)
+        if carried:
+            messages.append(("caption", f"{carried} player{'s' if carried != 1 else ''} without a "
+                                        f"Fantasy Football Pundit forecast for a later week keep "
+                                        f"this week's projection for it."))
+    elif horizon > 1:
+        messages.append(("warning", "Fantasy Football Pundit's forecasts could not be read, so weeks "
+                                    "after this one use points per game adjusted for fixture "
+                                    "difficulty -- which counts only the games a player featured "
+                                    "in, so it flatters rotation players."))
     pool = pool[pool["Total_Points"] > 0].reset_index(drop=True)
     if pool.empty:
         return {"status": "empty_pool", "messages": messages}
     has_rotowire = not projections_df.empty
     ffp_ok = feed.ok and not feed.is_stale(current_gw)
-    if has_rotowire:
-        sources = "Rotowire + FFP + FDR-adjusted PPG" if ffp_ok else "Rotowire + FDR-adjusted PPG"
+    now = " + ".join([n for n, on in (("Rotowire", has_rotowire), ("FFP", ffp_ok)) if on]) or "none"
+    if horizon <= 1:
+        sources = f"{now} this week"
+    elif grid is not None:
+        sources = f"{now} this week, FFP forecasts after"
     else:
-        sources = "FFP + FDR-adjusted PPG" if ffp_ok else "FDR-adjusted PPG only"
+        sources = f"{now} this week, FDR-adjusted PPG after"
     out = {"status": "ok", "messages": messages, "ffp_feed": feed, "pool_size": len(pool),
            "data_sources": sources, "budget": budget, "horizon": horizon,
            "bench_weight": bench_weight, "current_gw": current_gw, "fdr_diffs": fdr_diffs}
@@ -426,6 +507,8 @@ def result_view(res: Dict[str, Any]) -> Dict[str, Any]:
     starters = squad_df[squad_df['Is_Starter']].copy()
     bench_ordered = _assign_bench_order(squad_df)
     cap_name, cap_bonus = _get_captain_info(squad_df)
+    # By index, not name: `Player` is the web name, which two players share.
+    cap_idx = starters['Total_Points'].idxmax()
     total_cost = starters['Price'].sum() + bench_ordered['Price'].sum()
     gw_cols = [f"GW{current_gw + i}" for i in range(horizon)]
 
@@ -437,10 +520,10 @@ def result_view(res: Dict[str, Any]) -> Dict[str, Any]:
         return row_data
 
     starter_rows = []
-    for _, row in starters.iterrows():
+    for idx, row in starters.iterrows():
         shown = display_of(row)
         starter_rows.append(per_gw(row, {
-            "Player": f"{shown} (C)" if row['Player'] == cap_name else shown,
+            "Player": f"{shown} (C)" if idx == cap_idx else shown,
             "Team": row['Team'], "Pos": row['Position'], "Price": f"£{row['Price']:.1f}m"}))
     bench_rows = [per_gw(row, {"Order": int(row['Bench_Order']), "Player": display_of(row),
                                "Team": row['Team'], "Pos": row['Position'],
@@ -454,7 +537,7 @@ def result_view(res: Dict[str, Any]) -> Dict[str, Any]:
         t['Total Proj Pts'] = t['Total Proj Pts'].round(1)
         return t.reset_index()
 
-    cap_row = starters[starters['Player'] == cap_name]
+    cap_row = starters.loc[[cap_idx]]
     remaining = budget - total_cost
     fdr = res["fdr_diffs"]
     return {
