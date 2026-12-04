@@ -9,6 +9,7 @@ See that page's docstring for why the objective is expected points.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, Optional
 
 import numpy as np
@@ -41,6 +42,14 @@ from scripts.common.utils import (
 )
 
 _logger = get_logger("fpl_app.initial_squad")
+
+#: The week this page builds for. Every input has to describe the same one: the
+#: GW1 article, FFP's forecast, and the opening fixtures.
+OPENING_GW = 1
+
+#: News that rules a player out, as whole words: a substring test on "out"
+#: also caught "Southampton", "without" and "about".
+_OUT_NEWS_RE = re.compile(r"\b(injured|illness|suspended|unavailable|out)\b", re.IGNORECASE)
 
 FORMATIONS = ["auto", "3-4-3", "3-5-2", "4-3-3", "4-4-2", "4-5-1", "5-3-2", "5-4-1"]
 
@@ -141,6 +150,7 @@ def _build_full_player_pool(bootstrap: dict) -> pd.DataFrame:
             "Position": position,
             "Price": p.get("now_cost", 0) / 10.0,
             "chance_of_playing_next_round": p.get("chance_of_playing_next_round"),
+            "status": p.get("status", "a"),
             "news": p.get("news", "") or "",
             "total_points": p.get("total_points", 0),
             "form": float(p.get("form", 0) or 0),
@@ -199,12 +209,15 @@ def _apply_eligibility_filters(
 
     is_cheap_fodder = pool["Price"] <= 4.5
     chance = pool["chance_of_playing_next_round"]
-    news_flag = pool["news"].str.lower().apply(
-        lambda n: any(word in n for word in ["injured", "illness", "suspended", "unavailable", "out"])
-    )
+    news_flag = pool["news"].fillna("").map(lambda n: bool(_OUT_NEWS_RE.search(n)))
     low_chance = chance.notna() & (chance < min_chance_of_playing)
+    # Fodder skips the injury filters so a cheap player can fill the bench,
+    # but he still has to be available: one who has left the league
+    # (status 'u') can never come on.
+    status = pool["status"] if "status" in pool.columns else pd.Series("a", index=pool.index)
+    gone = is_cheap_fodder & ~status.isin(["a", "d"])
 
-    exclude_mask = (~is_cheap_fodder) & (low_chance | news_flag)
+    exclude_mask = ((~is_cheap_fodder) & (low_chance | news_flag)) | gone
     return pool[~exclude_mask].reset_index(drop=True)
 
 
@@ -247,7 +260,7 @@ def _compute_scores(
     result["Points"] = result["Points"].fillna(0)
 
     # FFP single-GW data (Predicted, Start, LongStart) for the 1GW blend.
-    result = merge_ffp_single_gw_data(result, ffp_df, stats=ffp_stats)
+    result = merge_ffp_single_gw_data(result, ffp_df, stats=ffp_stats, expected_gw=current_gw)
 
     # Week1 Score: reuse the app's exact 1GW methodology (0.6 Rotowire + 0.4
     # FFP Predicted, x start likelihood). Discard ROS/Transfer/Keep — those
@@ -444,7 +457,19 @@ def build(budget: float = 100.0, horizon: int = 3, formation: str = "auto",
     season_url = (config.ROTOWIRE_SEASON_RANKINGS_URL or "" if season_url is None else season_url).strip()
     gw1_url = (config.ROTOWIRE_GW1_URL or "" if gw1_url is None else gw1_url).strip()
     current_gw = get_current_gameweek() or 1
+    # Every input describes the opening week. The GW1 article is pinned, so
+    # once the season had started the page blended it with FFP's *current*
+    # forecast and start chances and with the current fixtures -- at GW14,
+    # August's projections against December's team news.
+    opening_gw = OPENING_GW
     messages = []
+    if current_gw > opening_gw:
+        messages.append(("info", f"The season is at GW{current_gw}. This builds the squad you "
+                                 f"would have started GW{opening_gw} with — the preseason season "
+                                 f"rankings, the GW{opening_gw} projections and the opening "
+                                 f"fixtures, so every input describes the same week. Availability "
+                                 f"filters read today's FPL news. For a squad to play from now, "
+                                 f"use the **Wildcard Optimizer**."))
     bootstrap = get_classic_bootstrap_static()
     if not bootstrap:
         return {"status": "no_bootstrap", "messages": messages}
@@ -469,13 +494,13 @@ def build(budget: float = 100.0, horizon: int = 3, formation: str = "auto",
         season_rankings_df = pd.DataFrame()
 
     try:
-        ffp_feed_result = get_ffp_feed()
+        ffp_feed_result = get_ffp_feed(gameweek=opening_gw)
     except Exception:
         ffp_feed_result = None
     ffp_df = ffp_feed_result.df if ffp_feed_result is not None else None
 
     try:
-        _, _, fdr_avg = get_fixture_difficulty_grid(weeks=horizon)
+        _, _, fdr_avg = get_fixture_difficulty_grid(weeks=horizon, start_gw=opening_gw)
     except Exception as e:
         messages.append(("warning", f"Could not load fixture difficulty data: {e}"))
         fdr_avg = pd.Series(dtype=float)
@@ -486,7 +511,7 @@ def build(budget: float = 100.0, horizon: int = 3, formation: str = "auto",
 
     merge_stats = {}
     scored_pool = _compute_scores(full_pool, gw1_projections_df, season_rankings_df, ffp_df,
-                                  fdr_avg, current_gw, w_season, w_opening, stats=merge_stats)
+                                  fdr_avg, opening_gw, w_season, w_opening, stats=merge_stats)
     candidate_pool = _apply_eligibility_filters(scored_pool, exclude_injured=exclude_injured,
                                                 min_chance_of_playing=min_chance,
                                                 exclude_dead_weight=exclude_dead_weight)
@@ -497,14 +522,14 @@ def build(budget: float = 100.0, horizon: int = 3, formation: str = "auto",
     gw1_stats = merge_stats.get("gw1", {})
     ffp_rows = 0 if ffp_df is None else len(ffp_df)
     ffp_gw = ffp_feed_result.gameweek if ffp_feed_result is not None else None
-    ffp_stale = ffp_feed_result is not None and ffp_feed_result.is_stale(current_gw)
+    ffp_stale = ffp_feed_result is not None and ffp_feed_result.is_stale(opening_gw)
     ffp_note = ""
     ffp_pred_col = ("FFP_Starting_Predicted"
                     if "FFP_Starting_Predicted" in scored_pool.columns else "FFP_Predicted")
     if ffp_stale:
         # Not "missing" -- published, for a different week, and therefore
         # excluded from scoring. Naming the gameweek is the whole point.
-        ffp_note = f"published for GW{ffp_gw}, not GW{current_gw}"
+        ffp_note = f"published for GW{ffp_gw}, not GW{opening_gw}"
     elif ffp_rows and ffp_pred_col in scored_pool.columns \
             and not scored_pool[ffp_pred_col].notna().any():
         # Expected preseason: FFP publishes Predicted only once GW1 is close.
@@ -525,7 +550,10 @@ def build(budget: float = 100.0, horizon: int = 3, formation: str = "auto",
             "FFP Points Predictor" + (f" (GW{ffp_gw})" if ffp_gw is not None else ""),
             "Start likelihood + GW1 projection", ffp_rows,
             (merge_stats.get("ffp") or {}).get("matched"),
-            ok=ffp_rows > 0 and not ffp_stale, note=ffp_note,
+            # A table for another week loaded fine and is excluded: that is a
+            # yellow note, not a red outage -- red also raised "did not load,
+            # check the URLs", for a feed that has no URL to check.
+            ok=ffp_rows > 0, note=ffp_note,
             updated=ffp_feed_result.updated if ffp_feed_result is not None else None),
     ]
     degraded = [r["Source"] for r in sources if r["Status"].startswith("🔴")]
@@ -535,7 +563,7 @@ def build(budget: float = 100.0, horizon: int = 3, formation: str = "auto",
             after.append(("warning", f"Could not load Rotowire {label}: {err}"))
     if ffp_stale:
         after.append(("caption", f"ℹ️ Fantasy Football Pundit has published GW{ffp_gw}, not "
-                                 f"GW{current_gw}, so it is excluded and the Week 1 component "
+                                 f"GW{opening_gw}, so it is excluded and the Week 1 component "
                                  f"is Rotowire-only."))
     elif ffp_note:
         after.append(("caption", "ℹ️ FFP hasn't published GW1 point predictions yet, so the "
@@ -545,6 +573,7 @@ def build(budget: float = 100.0, horizon: int = 3, formation: str = "auto",
 
     out = {"status": "ok", "messages": messages, "sources": sources, "degraded": degraded,
            "after_sources": after, "budget": budget, "horizon": horizon, "current_gw": current_gw,
+           "opening_gw": opening_gw,
            "scored_pool": scored_pool, "pool_size": len(candidate_pool)}
     squad_df, totals = solve_squad_ilp(
         candidate_pool, budget, score_col="ExpPts", formation=formation,
@@ -565,8 +594,9 @@ def degraded_warning(degraded) -> Optional[str]:
 
 def fdr_frames(squad_df: pd.DataFrame, current_gw: int, horizon: int):
     """``(display, numeric)`` opening-fixture grids for the squad's clubs,
-    easiest run first; ``(None, None)`` where no gameweek has data."""
-    _, fdr_diffs, _ = get_fixture_difficulty_grid(weeks=horizon)
+    easiest run first; ``(None, None)`` where no gameweek has data.
+    ``current_gw`` is the first gameweek shown -- the opening one."""
+    _, fdr_diffs, _ = get_fixture_difficulty_grid(weeks=horizon, start_gw=current_gw)
     squad_teams = squad_df["Team"].unique().tolist()
     gw_cols = [f"GW{current_gw + i}" for i in range(horizon)]
     available_cols = [c for c in gw_cols if c in fdr_diffs.columns]
@@ -605,10 +635,12 @@ def result_view(res: Dict[str, Any]) -> Dict[str, Any]:
         _logger.warning(format_issues(issues))
 
     def breakdown(by, count_label):
-        t = squad_df.groupby(by).agg({"Player": "count", "Price": "sum", "Player Score": "sum"}).rename(
-            columns={"Player": count_label, "Price": "Total Cost", "Player Score": "Total Score"})
+        # Expected points, the currency the squad is built in. These summed
+        # `Player Score`, a percentile, which does not add up to anything.
+        t = squad_df.groupby(by).agg({"Player": "count", "Price": "sum", "ExpPts": "sum"}).rename(
+            columns={"Player": count_label, "Price": "Total Cost", "ExpPts": "Exp Pts/GW"})
         t["Total Cost"] = t["Total Cost"].apply(lambda x: f"£{x:.1f}m")
-        t["Total Score"] = t["Total Score"].round(2)
+        t["Exp Pts/GW"] = t["Exp Pts/GW"].round(2)
         return t.reset_index()
 
     bench_display = _display_rows(bench_ordered)

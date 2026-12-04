@@ -63,8 +63,11 @@ def get_earliest_kickoff_et(gw: int) -> datetime:
     return min(times)
 
 
-def get_fixture_difficulty_grid(weeks: int = 6):
+def get_fixture_difficulty_grid(weeks: int = 6, start_gw=None):
     """
+    ``start_gw`` defaults to the current gameweek; the Initial Squad
+    Optimizer passes 1 to read the opening fixtures mid-season.
+
     Returns:
       disp  : display DF with first col 'Team', then GW columns (strings like 'WHU (H)')
       diffs : numeric DF (index=team short, cols=GW) with difficulty (1..5, avg if DGW)
@@ -72,7 +75,7 @@ def get_fixture_difficulty_grid(weeks: int = 6):
     """
     from scripts.common.fpl_draft_api import get_current_gameweek
 
-    current_gw = int(get_current_gameweek())
+    current_gw = int(start_gw) if start_gw is not None else int(get_current_gameweek())
     weeks = min(weeks, max(1, 38 - current_gw + 1))
 
     teams = _bootstrap_teams_df()  # id, short_name

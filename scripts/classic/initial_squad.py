@@ -135,8 +135,8 @@ def _data_source_urls():
             f"projection · [open the Points Predictor]({FFP_POINTS_PREDICTOR_URL})"
         )
         st.caption(
-            "Read from a published Google Sheet at a fixed address, so there is "
-            "no URL to update here."
+            "Read from FFP's own site (its published spreadsheet is the fallback), "
+            "so there is no URL to update here."
         )
     return season_url.strip(), gw1_url.strip()
 
@@ -177,8 +177,8 @@ def _data_source_urls():
             f"projection · [open the Points Predictor]({FFP_POINTS_PREDICTOR_URL})"
         )
         st.caption(
-            "Read from a published Google Sheet at a fixed address, so there is "
-            "no URL to update here."
+            "Read from FFP's own site (its published spreadsheet is the fallback), "
+            "so there is no URL to update here."
         )
     return season_url.strip(), gw1_url.strip()
 
@@ -390,7 +390,7 @@ def show_initial_squad_optimizer_page():
         "1 = easiest, 5 = hardest."
     )
     try:
-        disp, fdr_filtered = svc.fdr_frames(res["squad"], res["current_gw"], horizon)
+        disp, fdr_filtered = svc.fdr_frames(res["squad"], res["opening_gw"], horizon)
         if disp is not None:
             # Shared renderer, so this grid matches the FDR tables elsewhere.
             st.markdown(style_fixture_difficulty(disp, fdr_filtered), unsafe_allow_html=True)
@@ -410,8 +410,8 @@ def show_initial_squad_optimizer_page():
     st.info(
         "**Tips:**\n"
         "- Season/Week1/Fixture scores are positional percentiles (0-1) — 0.85 means top 15% at that position\n"
-        "- The captain is chosen by the optimizer itself, not picked afterward — a higher Captain Bonus Weight "
-        "rewards owning one standout season-long performer over several merely-good players\n"
-        "- Raise the Week 1 weight if you want the squad to lean harder into a strong opening fixture run\n"
+        "- The captain is chosen by the optimizer itself, not picked afterward, and counted at his real "
+        "worth (double, plus the two Triple Captains) — which is what makes one standout premium worth buying\n"
+        "- Raise the Fast Start weight if you want the squad to lean harder into a strong opening fixture run\n"
         "- Transfers can reshape this squad as the season develops — treat this as a strong starting point, not a final answer"
     )
