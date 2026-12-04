@@ -74,7 +74,7 @@ def show_wildcard_page():
     st.title("Wildcard Optimizer")
     st.caption(
         "Find the mathematically optimal 15-player squad for your Wildcard chip. "
-        "Optimizes across multiple gameweeks with a strong bench and captain bonus."
+        "Optimizes across multiple gameweeks, picking the best XI and captain each week."
     )
     ctx = svc.page_context()
     # Informs without obstructing: planning a Wildcard for a later gameweek,
@@ -100,8 +100,10 @@ def show_wildcard_page():
         col_a, col_b = st.columns(2)
         with col_a:
             bench_weight = st.slider(
-                "Bench Weight", min_value=0.2, max_value=0.6, value=0.4, step=0.1,
-                help="How much to value bench players (0.4 = bench contributes 40% of their projected points to objective)")
+                "Auto-sub insurance", min_value=0.0, max_value=0.3, value=svc.BENCH_WEIGHT, step=0.05,
+                help="The XI is picked each gameweek, so a bench player already counts in the weeks "
+                     "he starts. This is how much his points count in the weeks he is benched -- "
+                     "cover for a starter who does not play.")
         st.markdown("#### Player Filters")
         col_c, col_d = st.columns(2)
         with col_c:
@@ -149,7 +151,7 @@ def show_wildcard_page():
     with col2:
         st.markdown(_score_card("Captain Bonus", f"+{v['cap_bonus']:.1f}"), unsafe_allow_html=True)
     with col3:
-        st.markdown(_score_card("Bench Value", f"{v['bench_points']:.1f}", accent="#e0e0e0"), unsafe_allow_html=True)
+        st.markdown(_score_card("Left on the Bench", f"{v['bench_points']:.1f}", accent="#e0e0e0"), unsafe_allow_html=True)
     with col4:
         st.markdown(_score_card("Total (with Cap)", f"{v['total_with_captain']:.1f}"), unsafe_allow_html=True)
     st.markdown("")
@@ -165,13 +167,20 @@ def show_wildcard_page():
     gw_formats = {col: "{:.1f}" for col in v["gw_cols"]}
     gw_formats["Total"] = "{:.1f}"
     st.markdown("### Starting XI")
-    st.caption(f"Formation: {v['formation']} | Captain: {v['captain_display']}")
+    st.caption(f"{v['gw_cols'][0]} — Formation: {v['formation']} | Captain: {v['captain_display']} · "
+               f"Starts counts the gameweeks of the horizon each player is in the best XI.")
     render_styled_table(v["starters"], col_formats=gw_formats, positive_color_cols=["Total"])
     st.markdown("---")
 
     st.markdown("### Bench")
-    st.caption(f"Bench cost: {v['bench_cost']} | Weighted value: {v['bench_weighted']:.1f} pts")
+    st.caption(f"{v['gw_cols'][0]} bench cost: {v['bench_cost']}")
     render_styled_table(v["bench"], col_formats=dict(gw_formats))
+    st.markdown("---")
+
+    st.markdown("### Week by Week")
+    st.caption("The XI and captain are chosen afresh each gameweek — this is how the lineup "
+               "changes from the first week. Points include the captain's extra copy.")
+    render_styled_table(v["weeks"], col_formats={"XI Pts": "{:.1f}"})
     st.markdown("---")
 
     st.markdown("### Fixture Difficulty (Squad Teams)")
@@ -189,9 +198,10 @@ def show_wildcard_page():
     st.markdown("---")
     st.info(
         "**Tips:**\n"
-        "- The captain (C) is the highest projected scorer and adds their points again as bonus\n"
-        "- Bench players are strong rotation options, ordered by projected points\n"
+        "- The XI and captain are picked each gameweek, so a second keeper or a fifth defender is "
+        "valued only for the weeks his fixture beats a starter's\n"
+        "- That is why an elite starter gets a cheap backup, and two mid-price keepers only with complementary fixtures\n"
         "- Weeks after this one use Fantasy Football Pundit's forecast for each gameweek, so fixtures are priced in\n"
         "- Try different horizons to see how fixture swings affect optimal picks\n"
-        "- A higher bench weight prioritizes rotation options over maximizing starting XI points"
+        "- Auto-sub insurance values bench points in weeks a player is benched, for a starter who does not play"
     )

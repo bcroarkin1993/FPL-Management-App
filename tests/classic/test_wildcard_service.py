@@ -34,9 +34,12 @@ def test_the_captain_is_marked_by_row_when_two_starters_share_a_web_name():
     squad = pd.DataFrame({"Player": ["Same", "Same"], "Display_Name": ["A One", "B Two"],
                           "Team": ["ARS", "CHE"], "Position": ["M", "M"], "Price": [8.0, 6.0],
                           "Total_Points": [20.0, 10.0], "Per_GW_Points": [[10.0, 10.0], [5.0, 5.0]],
-                          "Is_Starter": [True, True]})
+                          "Is_Starter": [True, True], "Starts": [[True, True], [True, True]],
+                          "Captain_Weeks": [[True, True], [False, False]]})
+    totals = {"starter_score": 30.0, "captain_score": 20.0, "bench_score": 0.0,
+              "weeks": [{"xi": [0, 1], "captain": 0, "xi_points": 15.0, "captain_points": 10.0}] * 2}
     v = svc.result_view({"squad": squad, "budget": 100.0, "horizon": 2, "current_gw": 14,
-                         "starter_points": 30.0, "bench_points": 0.0, "bench_weight": 0.4,
-                         "fdr_diffs": pd.DataFrame()})
+                         "totals": totals, "fdr_diffs": pd.DataFrame()})
     assert v["starters"]["Player"].tolist() == ["A One (C)", "B Two"]
     assert v["captain_display"] == "A One"
+    assert v["starters"]["Starts"].tolist() == ["2 of 2", "2 of 2"]

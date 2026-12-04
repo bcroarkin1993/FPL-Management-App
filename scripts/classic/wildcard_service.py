@@ -19,7 +19,7 @@ from scripts.common.chips import availability_note
 from scripts.common.classic_squad import get_squad_budget
 from scripts.common.display_names import display_of
 from scripts.common.error_helpers import get_logger
-from scripts.common.optimization import solve_squad_ilp
+from scripts.common.optimization import solve_squad_weekly
 from scripts.common.text_helpers import to_display_name
 from scripts.common.utils import (
     blend_projections_onto,
@@ -341,70 +341,59 @@ def _build_player_pool(
     return pool.drop(columns=["Full_Name"]).reset_index(drop=True)
 
 
-def solve_wildcard_squad(
-    df: pd.DataFrame,
-    budget: float,
-    formation: str = "auto",
-    bench_weight: float = 0.4
-) -> Tuple[Optional[pd.DataFrame], Optional[float], Optional[float]]:
+#: How much a bench player's points count in weeks he is benched -- auto-sub
+#: insurance for a starter who does not play, and nothing more. The XI is
+#: chosen afresh each week, so a bench player's real contribution is already
+#: counted in the weeks he starts.
+BENCH_WEIGHT = 0.1
+
+
+def solve_wildcard_squad(df: pd.DataFrame, budget: float, formation: str = "auto",
+                         bench_weight: float = BENCH_WEIGHT
+                         ) -> Tuple[Optional[pd.DataFrame], Optional[Dict[str, Any]]]:
+    """The fifteen that score most over the horizon with the XI and captain
+    picked each gameweek (`optimization.solve_squad_weekly`).
+
+    This used to choose one XI for the whole horizon and value the bench at
+    40% of its total, so a backup was priced as if he played every week.
+    Reported from the app: Donnarumma (GBP 5.4m) bought behind Raya, where a
+    second keeper is worth only the weeks his fixture beats the first's. Per
+    week, the optimiser instead took Verbruggen (GBP 4.8m), who starts the one
+    week Raya's fixture is weaker, and the squad scores more played week by
+    week than the old one does played the same way.
     """
-    Uses PuLP to solve the FPL Wildcard optimization problem.
-
-    Objective:
-    - Maximize starting XI points + bench_weight * bench points
-
-    Constraints:
-    - Budget <= User Input
-    - Squad Size = 15 (2 GK, 5 DEF, 5 MID, 3 FWD)
-    - Starting XI = 11 with valid formation
-    - Max 3 players per team
-
-    Returns:
-    - DataFrame with selected squad and Is_Starter flag
-    - Total projected points for starting XI
-    - Bench projected points
-    """
-    squad_df, totals = solve_squad_ilp(
-        df,
-        budget,
-        score_col="Total_Points",
-        formation=formation,
-        bench_weight=bench_weight,
-        problem_name="FPL_Wildcard_Optimizer",
-    )
-    if squad_df is None:
-        return None, None, None
-    return squad_df, totals["starter_score"], totals["bench_score"]
+    pool = df.copy()
+    n = max((len(w) for w in pool["Per_GW_Points"]), default=0)
+    cols = [f"_w{k}" for k in range(n)]
+    for k, c in enumerate(cols):
+        pool[c] = pool["Per_GW_Points"].map(lambda w, k=k: float(w[k]) if k < len(w) else 0.0)
+    squad, totals = solve_squad_weekly(pool, budget, cols, formation=formation,
+                                       bench_weight=bench_weight, problem_name="FPL_Wildcard_Optimizer")
+    if squad is None:
+        return None, None
+    return squad.drop(columns=cols), totals
 
 
 def _assign_bench_order(squad_df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Assign bench order based on projected points (higher = lower bench order).
-    GK bench is always position 1 (only sub GK if starter GK doesn't play).
-    """
+    """The first week's bench, in FPL's order: the keeper first, then the
+    outfield players by projected points."""
     bench = squad_df[~squad_df['Is_Starter']].copy()
-
-    # GK first
     bench_gk = bench[bench['Position'] == 'G']
     bench_outfield = bench[bench['Position'] != 'G'].sort_values('Total_Points', ascending=False)
-
     bench_ordered = pd.concat([bench_gk, bench_outfield])
     bench_ordered['Bench_Order'] = range(1, len(bench_ordered) + 1)
-
     return bench_ordered
 
 
-def _get_captain_info(squad_df: pd.DataFrame) -> Tuple[str, float]:
-    """
-    Get captain info (highest projected starter).
-    Returns (player_name, captain_bonus_points).
-    """
+def _get_captain_info(squad_df: pd.DataFrame) -> Tuple[Any, float]:
+    """The first week's captain: (row index, his points that week)."""
+    for idx, row in squad_df.iterrows():
+        weeks = row.get("Captain_Weeks") or []
+        if weeks and weeks[0]:
+            return idx, float(row["Per_GW_Points"][0])
     starters = squad_df[squad_df['Is_Starter']]
-    cap_idx = starters['Total_Points'].idxmax()
-    cap_name = starters.loc[cap_idx, 'Player']
-    cap_points = starters.loc[cap_idx, 'Total_Points']
-    return cap_name, cap_points
-
+    idx = starters['Total_Points'].idxmax()
+    return idx, float(starters.loc[idx, "Per_GW_Points"][0])
 
 
 # ============================================================================
@@ -420,7 +409,7 @@ def page_context() -> Dict[str, Any]:
             "chip_note": availability_note("wildcard", team_id, gw)}
 
 
-def optimise(budget: float, horizon: int = 4, formation: str = "auto", bench_weight: float = 0.4,
+def optimise(budget: float, horizon: int = 4, formation: str = "auto", bench_weight: float = BENCH_WEIGHT,
              exclude_injured: bool = True, min_chance: int = 75) -> Dict[str, Any]:
     """Build the pool over the horizon, blend its opening week and solve.
 
@@ -479,10 +468,10 @@ def optimise(budget: float, horizon: int = 4, formation: str = "auto", bench_wei
     out = {"status": "ok", "messages": messages, "ffp_feed": feed, "pool_size": len(pool),
            "data_sources": sources, "budget": budget, "horizon": horizon,
            "bench_weight": bench_weight, "current_gw": current_gw, "fdr_diffs": fdr_diffs}
-    squad_df, starter_points, bench_points = solve_wildcard_squad(pool, budget, formation, bench_weight)
+    squad_df, totals = solve_wildcard_squad(pool, budget, formation, bench_weight)
     if squad_df is None:
         return {**out, "status": "infeasible"}
-    return {**out, "squad": squad_df, "starter_points": starter_points, "bench_points": bench_points}
+    return {**out, "squad": squad_df, "totals": totals}
 
 
 def fdr_heatmap_frame(squad_df: pd.DataFrame, current_gw: int, horizon: int,
@@ -499,16 +488,19 @@ def fdr_heatmap_frame(squad_df: pd.DataFrame, current_gw: int, horizon: int,
     return fdr_filtered.loc[avg_fdr.sort_values().index]
 
 
+def _formation(rows: pd.DataFrame) -> str:
+    return "-".join(str(int((rows["Position"] == p).sum())) for p in ("D", "M", "F"))
+
+
 def result_view(res: Dict[str, Any]) -> Dict[str, Any]:
-    """The solved squad as the page shows it."""
+    """The solved squad as the page shows it. The XI and captain are chosen
+    each gameweek, so the tables show the first week's and `weeks` shows how
+    the lineup changes after it."""
     squad_df, budget, horizon = res["squad"], res["budget"], res["horizon"]
-    current_gw = res["current_gw"]
-    starter_points, bench_points = res["starter_points"], res["bench_points"]
+    current_gw, totals = res["current_gw"], res["totals"]
     starters = squad_df[squad_df['Is_Starter']].copy()
     bench_ordered = _assign_bench_order(squad_df)
-    cap_name, cap_bonus = _get_captain_info(squad_df)
-    # By index, not name: `Player` is the web name, which two players share.
-    cap_idx = starters['Total_Points'].idxmax()
+    cap_idx, _ = _get_captain_info(squad_df)
     total_cost = starters['Price'].sum() + bench_ordered['Price'].sum()
     gw_cols = [f"GW{current_gw + i}" for i in range(horizon)]
 
@@ -517,6 +509,7 @@ def result_view(res: Dict[str, Any]) -> Dict[str, Any]:
         for i, col in enumerate(gw_cols):
             row_data[col] = weeks[i] if i < len(weeks) else 0.0
         row_data["Total"] = row['Total_Points']
+        row_data["Starts"] = f"{sum(row['Starts'])} of {len(row['Starts'])}"
         return row_data
 
     starter_rows = []
@@ -530,6 +523,20 @@ def result_view(res: Dict[str, Any]) -> Dict[str, Any]:
                                "Price": f"£{row['Price']:.1f}m"})
                   for _, row in bench_ordered.iterrows()]
 
+    first_xi = set(starters.index)
+    week_rows = []
+    for k, wk in enumerate(totals["weeks"]):
+        xi = squad_df.loc[wk["xi"]]
+        ins = [display_of(squad_df.loc[i]) for i in wk["xi"] if i not in first_xi]
+        outs = [display_of(squad_df.loc[i]) for i in starters.index if i not in set(wk["xi"])]
+        cap = display_of(squad_df.loc[wk["captain"]]) if wk["captain"] is not None else "—"
+        week_rows.append({
+            "Gameweek": gw_cols[k], "Formation": _formation(xi), "Captain": cap,
+            "Changes from " + gw_cols[0]: ("—" if not ins else
+                                          "In: " + ", ".join(ins) + " · Out: " + ", ".join(outs)),
+            "XI Pts": wk["xi_points"] + wk["captain_points"],
+        })
+
     def breakdown(by, count_label):
         t = squad_df.groupby(by).agg({'Player': 'count', 'Price': 'sum', 'Total_Points': 'sum'}).rename(
             columns={'Player': count_label, 'Price': 'Total Cost', 'Total_Points': 'Total Proj Pts'})
@@ -537,22 +544,19 @@ def result_view(res: Dict[str, Any]) -> Dict[str, Any]:
         t['Total Proj Pts'] = t['Total Proj Pts'].round(1)
         return t.reset_index()
 
-    cap_row = starters.loc[[cap_idx]]
     remaining = budget - total_cost
     fdr = res["fdr_diffs"]
+    starter_points, cap_bonus = totals["starter_score"], totals["captain_score"]
     return {
-        "starter_points": starter_points, "cap_bonus": cap_bonus, "bench_points": bench_points,
+        "starter_points": starter_points, "cap_bonus": cap_bonus, "bench_points": totals["bench_score"],
         "total_with_captain": starter_points + cap_bonus,
         "total_cost": _format_money(total_cost), "remaining": _format_money(remaining),
-        "remaining_ok": remaining >= 0,
-        "formation": (f"{starters[starters['Position'] == 'D'].shape[0]}-"
-                      f"{starters[starters['Position'] == 'M'].shape[0]}-"
-                      f"{starters[starters['Position'] == 'F'].shape[0]}"),
-        "captain": cap_name, "captain_display": display_of(cap_row.iloc[0]) if not cap_row.empty else cap_name,
+        "remaining_ok": remaining >= 0, "formation": _formation(starters),
+        "captain_display": display_of(squad_df.loc[cap_idx]),
         "gw_cols": gw_cols,
         "starters": pd.DataFrame(starter_rows), "bench": pd.DataFrame(bench_rows),
+        "weeks": pd.DataFrame(week_rows),
         "bench_cost": _format_money(bench_ordered['Price'].sum()),
-        "bench_weighted": bench_points * res["bench_weight"],
         "fdr": None if fdr.empty else fdr_heatmap_frame(squad_df, current_gw, horizon, fdr),
         "fdr_available": not fdr.empty,
         "by_team": breakdown('Team', 'Players'), "by_position": breakdown('Position', 'Count'),

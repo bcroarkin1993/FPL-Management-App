@@ -1,6 +1,7 @@
 /**
  * The Wildcard Optimizer -- the fifteen that maximise expected points over a
- * 3-6 gameweek horizon, with a weighted bench and the captain counted twice.
+ * 3-6 gameweek horizon with the XI and captain picked afresh each week, so a
+ * bench player is valued only for the weeks he would start.
  * From classic/wildcard_service, the module the legacy page renders from.
  * This week is the engine's blend; later weeks are Fantasy Football Pundit's
  * forecast for each gameweek, the grid Chip Strategy and Free Hit use too.
@@ -12,14 +13,14 @@ import StyledTable from "../../components/StyledTable";
 import { Caption, Md, Notice, QueryState, SectionTitle, Skeleton } from "../../components/ui";
 
 type Msg = { kind: "info" | "warning" | "success" | "caption"; text: string };
-interface Context { budget: number; budget_source: string; gameweek: number; formations: string[]; chip_note: Msg | null }
+interface Context { budget: number; budget_source: string; bench_weight: number; gameweek: number; formations: string[]; chip_note: Msg | null }
 interface Result {
   status: "ok" | "infeasible"; pool_size: number; data_sources: string; first_gw: number; last_gw: number;
   messages: Msg[]; ffp: Msg | null;
   starter_points?: number; cap_bonus?: number; bench_points?: number; total_with_captain?: number;
   total_cost?: string; remaining?: string; remaining_ok?: boolean; formation?: string; captain_display?: string;
-  gw_cols?: string[]; bench_cost?: string; bench_weighted?: number; fdr_available?: boolean;
-  starters?: Table; bench?: Table; fdr?: Table | null; by_team?: Table; by_position?: Table;
+  gw_cols?: string[]; bench_cost?: string; fdr_available?: boolean;
+  starters?: Table; bench?: Table; weeks?: Table; fdr?: Table | null; by_team?: Table; by_position?: Table;
 }
 interface Settings {
   budget: number; horizon: number; formation: string; bench_weight: number; exclude_injured: boolean; min_chance: number;
@@ -56,7 +57,7 @@ export default function Wildcard() {
     <div className="mx-auto max-w-[1400px] space-y-4">
       <div>
         <h1 className="text-3xl font-bold">Wildcard Optimizer</h1>
-        <p className="text-sm text-muted">Find the mathematically optimal 15-player squad for your Wildcard chip. Optimizes across multiple gameweeks with a strong bench and captain bonus.</p>
+        <p className="text-sm text-muted">Find the mathematically optimal 15-player squad for your Wildcard chip. Optimizes across multiple gameweeks, picking the best XI and captain each week.</p>
       </div>
       <QueryState q={q} loading="Reading your budget…">{(c) => <Form c={c} />}</QueryState>
     </div>
@@ -64,7 +65,7 @@ export default function Wildcard() {
 }
 
 function Form({ c }: { c: Context }) {
-  const [s, setS] = useState<Settings>({ budget: c.budget, horizon: 4, formation: "auto", bench_weight: 0.4, exclude_injured: true, min_chance: 75 });
+  const [s, setS] = useState<Settings>({ budget: c.budget, horizon: 4, formation: "auto", bench_weight: c.bench_weight, exclude_injured: true, min_chance: 75 });
   const [run, setRun] = useState<Settings | null>(null);
   const set = (patch: Partial<Settings>) => setS({ ...s, ...patch });
   return (
@@ -92,9 +93,9 @@ function Form({ c }: { c: Context }) {
       <details className="rounded-lg border border-border px-3 py-2 text-sm">
         <summary className="cursor-pointer">Advanced Settings</summary>
         <div className="mt-2 grid grid-cols-2 gap-6">
-          <label className="flex flex-col text-xs text-muted" title="How much to value bench players (0.4 = bench contributes 40% of their projected points to objective)">
-            Bench Weight <span className="text-text">{s.bench_weight.toFixed(1)}</span>
-            <input type="range" min={0.2} max={0.6} step={0.1} value={s.bench_weight}
+          <label className="flex flex-col text-xs text-muted" title="The XI is picked each gameweek, so a bench player already counts in the weeks he starts. This is how much his points count in the weeks he is benched — cover for a starter who does not play.">
+            Auto-sub insurance <span className="text-text">{s.bench_weight.toFixed(2)}</span>
+            <input type="range" min={0} max={0.3} step={0.05} value={s.bench_weight}
               onChange={(e) => set({ bench_weight: Number(e.target.value) })} className="accent-[#ff4757]" />
           </label>
         </div>
@@ -142,7 +143,7 @@ function Results({ s }: { s: Settings }) {
           <div className="grid grid-cols-4 gap-3">
             <Card label="Starting XI Points" value={r.starter_points!.toFixed(1)} />
             <Card label="Captain Bonus" value={`+${r.cap_bonus!.toFixed(1)}`} />
-            <Card label="Bench Value" value={r.bench_points!.toFixed(1)} color="#e0e0e0" />
+            <Card label="Left on the Bench" value={r.bench_points!.toFixed(1)} color="#e0e0e0" />
             <Card label="Total (with Cap)" value={r.total_with_captain!.toFixed(1)} />
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -150,11 +151,14 @@ function Results({ s }: { s: Settings }) {
             <Card label="Remaining Budget" value={r.remaining!} color={r.remaining_ok ? "#00ff87" : "#f87171"} />
           </div>
           <SectionTitle>Starting XI</SectionTitle>
-          <Caption>Formation: {r.formation} | Captain: {r.captain_display}</Caption>
+          <Caption>{r.gw_cols![0]} — Formation: {r.formation} | Captain: {r.captain_display} · Starts counts the gameweeks of the horizon each player is in the best XI.</Caption>
           <StyledTable table={r.starters!} opts={{ format: fmt, positive: ["Total"] }} />
           <SectionTitle>Bench</SectionTitle>
-          <Caption>Bench cost: {r.bench_cost} | Weighted value: {r.bench_weighted!.toFixed(1)} pts</Caption>
+          <Caption>{r.gw_cols![0]} bench cost: {r.bench_cost}</Caption>
           <StyledTable table={r.bench!} opts={{ format: fmt }} />
+          <SectionTitle>Week by Week</SectionTitle>
+          <Caption>The XI and captain are chosen afresh each gameweek — this is how the lineup changes from the first week. Points include the captain's extra copy.</Caption>
+          <StyledTable table={r.weeks!} opts={{ format: { "XI Pts": (v) => v.toFixed(1) }, left: r.weeks!.columns.filter((c) => c.startsWith("Changes")) }} />
           <SectionTitle>Fixture Difficulty (Squad Teams)</SectionTitle>
           {!r.fdr_available ? <Notice kind="info" text="FDR data not available." />
             : r.fdr ? <StyledTable table={r.fdr} opts={{ cell: fdrCells }} />
@@ -167,7 +171,7 @@ function Results({ s }: { s: Settings }) {
             <summary className="cursor-pointer">Position Breakdown</summary>
             <StyledTable table={r.by_position!} />
           </details>
-          <Notice kind="info" text={"**Tips:** The captain (C) is the highest projected scorer and adds their points again as bonus · bench players are strong rotation options, ordered by projected points · weeks after this one use Fantasy Football Pundit's forecast for each gameweek, so fixtures are priced in · try different horizons to see how fixture swings affect the picks · a higher bench weight prioritises rotation options over the starting XI."} />
+          <Notice kind="info" text={"**Tips:** The XI and captain are picked each gameweek, so a second keeper or a fifth defender is valued only for the weeks his fixture beats a starter's — an elite starter gets a cheap backup, two mid-price keepers only with complementary fixtures · weeks after this one use Fantasy Football Pundit's forecast for each gameweek, so fixtures are priced in · try different horizons to see how fixture swings affect the picks · auto-sub insurance values bench points in weeks a player is benched, for a starter who does not play."} />
         </>
       )}
     </div>

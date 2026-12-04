@@ -440,6 +440,147 @@ def solve_squad_ilp(
 # =============================================================================
 # TURNING A SOLVED SQUAD BACK INTO A LIST OF TRANSFERS
 # =============================================================================
+# One squad, an XI chosen every week
+# =============================================================================
+#: FPL's starting-XI windows: (min, max) starters per position.
+XI_WINDOWS = {"G": (1, 1), "D": (3, 5), "M": (2, 5), "F": (1, 3)}
+SQUAD_QUOTA = {"G": 2, "D": 5, "M": 5, "F": 3}
+
+
+def solve_squad_weekly(
+    df: pd.DataFrame,
+    budget: float,
+    week_cols: List[str],
+    price_col: str = "Price",
+    team_col: str = "Team",
+    position_col: str = "Position",
+    formation: str = "auto",
+    bench_weight: float = 0.0,
+    captain: bool = True,
+    problem_name: str = "FPL_Weekly_Squad",
+    time_limit: Optional[int] = 60,
+) -> Tuple[Optional[pd.DataFrame], Optional[Dict[str, object]]]:
+    """The 15 that score most over several gameweeks when the XI is picked
+    afresh each week -- which is how a squad is actually played.
+
+    `solve_squad_ilp` picks one XI for the whole horizon and values the bench
+    at a fraction of its total, so a backup is priced as if he contributed
+    every week. He does not: you start whichever player has the better week.
+    Choosing an XI (and a captain) per week prices that exactly -- a second
+    goalkeeper is worth only the weeks his fixture beats the first's, so an
+    elite starter gets a cheap backup and two mid-price keepers earn their
+    place only with complementary runs. The same holds for every position.
+
+    Objective (maximise), over weeks w:
+        sum_w sum_i start[i,w] * pts[i,w]
+        + sum_w sum_i captain[i,w] * pts[i,w]          # the armband's extra copy
+        + bench_weight * sum_w sum_i (select[i] - start[i,w]) * pts[i,w]
+
+    `bench_weight` is now only auto-sub insurance (a starter who does not
+    play), not a share of the bench's points.
+
+    Returns (squad_df, totals). squad_df carries `Starts` (a bool per week),
+    `Captain_Weeks` (a bool per week) and `Is_Starter` (in the first week).
+    totals: `starter_score`, `captain_score`, `bench_score` (points scored
+    while benched), `weeks` (per-week XI and captain), `squad_cost`.
+    """
+    weeks = list(week_cols)
+    if not weeks:
+        return None, None
+    pts_frame = df[weeks].apply(pd.to_numeric, errors="coerce").fillna(0.0)
+    keep = (pts_frame.sum(axis=1) > 0) | (df[price_col] <= 4.5)
+    pool = df[keep].reset_index(drop=True)
+    pts_frame = pts_frame[keep].reset_index(drop=True)
+    if pool.empty:
+        return None, None
+    ids = pool.index.tolist()
+    W = range(len(weeks))
+    pts = {(i, w): float(pts_frame.iat[i, w]) for i in ids for w in W}
+    costs = pool[price_col].astype(float).to_dict()
+    teams = pool[team_col].to_dict()
+    positions = pool[position_col].to_dict()
+
+    select = pulp.LpVariable.dicts("Select", ids, cat=pulp.LpBinary)
+    start = pulp.LpVariable.dicts("Start", [(i, w) for i in ids for w in W], cat=pulp.LpBinary)
+    cap = (pulp.LpVariable.dicts("Captain", [(i, w) for i in ids for w in W], cat=pulp.LpBinary)
+           if captain else None)
+
+    prob = pulp.LpProblem(problem_name, pulp.LpMaximize)
+    objective = pulp.lpSum(start[i, w] * pts[i, w] for i in ids for w in W)
+    if captain:
+        objective += pulp.lpSum(cap[i, w] * pts[i, w] for i in ids for w in W)
+    if bench_weight:
+        objective += bench_weight * pulp.lpSum((select[i] - start[i, w]) * pts[i, w]
+                                               for i in ids for w in W)
+    prob += objective
+
+    prob += pulp.lpSum(select[i] * costs[i] for i in ids) <= budget
+    prob += pulp.lpSum(select[i] for i in ids) == SQUAD_SIZE
+    for pos, n in SQUAD_QUOTA.items():
+        prob += pulp.lpSum(select[i] for i in ids if positions[i] == pos) == n
+    for t in pool[team_col].unique():
+        prob += pulp.lpSum(select[i] for i in ids if teams[i] == t) <= 3
+
+    fixed = None
+    if formation != "auto":
+        d, m, f = (int(x) for x in formation.split("-"))
+        fixed = {"G": 1, "D": d, "M": m, "F": f}
+    for w in W:
+        prob += pulp.lpSum(start[i, w] for i in ids) == 11
+        for pos, (lo, hi) in XI_WINDOWS.items():
+            n = pulp.lpSum(start[i, w] for i in ids if positions[i] == pos)
+            if fixed:
+                prob += n == fixed[pos]
+            else:
+                prob += n >= lo
+                prob += n <= hi
+        for i in ids:
+            prob += start[i, w] <= select[i]
+            if captain:
+                prob += cap[i, w] <= start[i, w]
+        if captain:
+            prob += pulp.lpSum(cap[i, w] for i in ids) == 1
+
+    solver = (pulp.PULP_CBC_CMD(msg=False, timeLimit=time_limit)
+              if time_limit else pulp.PULP_CBC_CMD(msg=False))
+    prob.solve(solver)
+    # A time limit returns the best incumbent, which PuLP reports as
+    # "Not Solved" with a solution attached; accept it only if it is one.
+    chosen = [i for i in ids if (pulp.value(select[i]) or 0) > 0.5]
+    if len(chosen) != SQUAD_SIZE:
+        return None, None
+
+    squad = pool.loc[chosen].copy()
+    starts = {i: [(pulp.value(start[i, w]) or 0) > 0.5 for w in W] for i in chosen}
+    caps = {i: [captain and (pulp.value(cap[i, w]) or 0) > 0.5 for w in W] for i in chosen}
+    squad["Starts"] = [starts[i] for i in chosen]
+    squad["Captain_Weeks"] = [caps[i] for i in chosen]
+    squad["Is_Starter"] = [starts[i][0] for i in chosen]
+    pos_order = {"G": 1, "D": 2, "M": 3, "F": 4}
+    squad["Pos_Order"] = squad[position_col].map(pos_order)
+    squad["_first"] = [pts[i, 0] for i in chosen]
+    squad = squad.sort_values(["Is_Starter", "Pos_Order", "_first"],
+                              ascending=[False, True, False]).drop(columns="_first")
+
+    week_rows = []
+    for w in W:
+        xi = [i for i in chosen if starts[i][w]]
+        c = next((i for i in chosen if caps[i][w]), None)
+        week_rows.append({"week": weeks[w], "xi": xi, "captain": c,
+                          "xi_points": sum(pts[i, w] for i in xi),
+                          "captain_points": pts[c, w] if c is not None else 0.0})
+    totals = {
+        "starter_score": sum(r["xi_points"] for r in week_rows),
+        "captain_score": sum(r["captain_points"] for r in week_rows),
+        "bench_score": sum(pts[i, w] for i in chosen for w in W if not starts[i][w]),
+        "squad_cost": sum(costs[i] for i in chosen),
+        "weeks": week_rows,
+        "status": pulp.LpStatus[prob.status],
+    }
+    return squad, totals
+
+
+# =============================================================================
 
 def diff_squads(before: pd.DataFrame, after: pd.DataFrame,
                 id_col: str = "Player_ID") -> Tuple[pd.DataFrame, pd.DataFrame]:
