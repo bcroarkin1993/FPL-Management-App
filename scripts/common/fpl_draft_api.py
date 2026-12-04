@@ -1595,8 +1595,12 @@ def get_draft_h2h_record(league_id: int, team1_id: int, team2_id: int) -> Dict[s
         pts_2 = match.get("league_entry_2_points", 0)
         gw = match.get("event")
 
-        # Skip unplayed matches
-        if pts_1 == 0 and pts_2 == 0:
+        # Results only. Draft publishes `finished` as a real bool, and a match
+        # in progress carries its live score: scored as a result, the record
+        # changed with every goal of the current gameweek (one pairing read
+        # 0-0-2 and then 0-1-1 within minutes while GW13 was being played).
+        from scripts.common.season_sim import completed
+        if not completed(match):
             continue
 
         # Check if this match involves both teams
