@@ -456,6 +456,20 @@ def wildcard_figures(g: Dict[str, Any]) -> None:
                        "show_wildcard_page", overrides, also_st=("scripts.common.scraping",))
 
 
+CHIP_VIEWS = (
+    ("page", {}),
+    ("solved", {"chip_solve": True}),
+)
+
+
+def chip_figures(g: Dict[str, Any]) -> None:
+    """Chip Strategy as it renders, before and after the Free Hit / Wildcard
+    solve (`CHIP_VIEWS`)."""
+    for name, overrides in CHIP_VIEWS:
+        capture_render(g, f"chips.{name}", "scripts.classic.chip_strategy",
+                       "show_chip_strategy_page", overrides, also_st=("scripts.common.scraping",))
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -474,6 +488,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "classic_fixtures": lambda: classic_fixture_figures(g, gw),
         "free_hit": lambda: free_hit_figures(g),
         "wildcard": lambda: wildcard_figures(g),
+        "chips": lambda: (chip_figures(g) if meta.get("classic_team_id") else None),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),

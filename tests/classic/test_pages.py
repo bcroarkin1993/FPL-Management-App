@@ -1357,14 +1357,14 @@ class TestChipStrategyPage:
         horizon = horizon if horizon is not None else FFPHorizon(
             None, None, None, None, "none", None, "offline")
         with ExitStack() as stack:
-            mod = "scripts.classic.chip_strategy"
+            mod = "scripts.classic.chip_service"
             for name, value in self.TARGETS.items():
                 stack.enter_context(patch(f"{mod}.{name}", return_value=value))
             stack.enter_context(patch(f"{mod}.resolve_classic_squad",
                                       return_value=resolution))
             stack.enter_context(patch(f"{mod}.get_ffp_horizon",
                                       return_value=horizon))
-            stack.enter_context(patch(f"{mod}._h2h_league", return_value=None))
+            stack.enter_context(patch(f"{mod}.h2h_league", return_value=None))
             stack.enter_context(patch(f"{mod}.config.FPL_CLASSIC_TEAM_ID", 1,
                                       create=True))
             stack.enter_context(patch(f"{mod}.config.CURRENT_GAMEWEEK", 10,
