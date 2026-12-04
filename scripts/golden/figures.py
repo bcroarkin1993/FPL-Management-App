@@ -499,6 +499,20 @@ def fixtures_figures(g: Dict[str, Any]) -> None:
                        "show_club_fixtures_section", overrides)
 
 
+PLAYER_STATS_VIEWS = (
+    ("default", {}),
+    ("regression", {"Column Preset": "Regression", "Min Minutes": 450}),
+)
+
+
+def player_stats_figures(g: Dict[str, Any]) -> None:
+    """Player Statistics as it renders (all three tabs; `st.tabs` renders
+    every body), in each `PLAYER_STATS_VIEWS`."""
+    for name, overrides in PLAYER_STATS_VIEWS:
+        capture_render(g, f"player_stats.{name}", "scripts.fpl.player_statistics",
+                       "show_player_stats_page", overrides)
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -520,6 +534,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "chips": lambda: (chip_figures(g) if meta.get("classic_team_id") else None),
         "initial_squad": lambda: initial_squad_figures(g),
         "fixtures": lambda: fixtures_figures(g),
+        "player_stats": lambda: player_stats_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
