@@ -58,7 +58,7 @@ export const SECTIONS: Section[] = [
     label: "🏆 Classic",
     pages: [
       { icon: "🏠", label: "Home", path: "/classic" },
-      legacy("📅", "Fixture Projections"),
+      { icon: "📅", label: "Fixture Projections", path: "/classic/fixtures" },
       legacy("🔄", "Transfer Suggestions"),
       legacy("⚡", "Free Hit Optimizer"),
       legacy("🃏", "Wildcard Optimizer"),
