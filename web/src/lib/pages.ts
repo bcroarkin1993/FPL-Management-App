@@ -60,7 +60,7 @@ export const SECTIONS: Section[] = [
       { icon: "🏠", label: "Home", path: "/classic" },
       { icon: "📅", label: "Fixture Projections", path: "/classic/fixtures" },
       { icon: "🔄", label: "Transfer Suggestions", path: "/classic/transfers" },
-      legacy("⚡", "Free Hit Optimizer"),
+      { icon: "⚡", label: "Free Hit Optimizer", path: "/classic/free-hit" },
       legacy("🃏", "Wildcard Optimizer"),
       legacy("🎯", "Chip Strategy"),
       legacy("🆕", "Initial Squad Optimizer"),
