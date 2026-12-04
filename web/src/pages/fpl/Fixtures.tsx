@@ -102,37 +102,38 @@ function Grid({ g, selected, onSelect }: { g: Page["grid"]; selected: string | n
   );
 }
 
-/** The selected club's run, with every gameweek of the window accounted
- *  for: a week the club does not play reads as a blank, not a gap. */
+/** The selected club's run, one tile per gameweek of the window, under the
+ *  grid so the grid keeps the page's full width. A week the club does not
+ *  play reads as a blank, not a gap. */
 function ClubRun({ team, rows, gws }: { team: string; rows: Row[]; gws: string[] }) {
   const byGw = new Map<number, Row[]>();
   for (const r of rows) byGw.set(Number(r["Gameweek"]), [...(byGw.get(Number(r["Gameweek"])) ?? []), r]);
   return (
-    <div className="flex flex-col gap-2 self-start rounded-lg border border-border bg-panel px-4 py-3">
-      <div className="text-sm font-bold">{team}</div>
-      <div className="flex flex-col gap-1.5">
+    <div className="space-y-2 rounded-lg border border-border bg-panel px-4 py-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-sm font-bold">{team}'s run</span>
+        <span className="text-xs text-muted">Click a row in the grid to see another club.</span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {gws.map((label) => {
           const gw = Number(label.slice(2));
           const games = byGw.get(gw) ?? [];
           return (
-            <div key={gw} className="flex items-center gap-2 text-sm">
-              <span className="w-12 text-xs text-muted">{label}</span>
-              {games.length === 0 ? <span className="text-muted">Blank — no fixture</span> : (
-                <div className="flex flex-col gap-1">
-                  {games.map((m, i) => (
-                    <div key={i} className="flex items-center gap-2">
-                      <FdrBadge value={typeof m["FDR"] === "number" ? m["FDR"] : null} className="min-w-7 text-center text-xs" />
-                      <span className="font-semibold">{String(m["Opponent"])} ({String(m["Venue"])})</span>
-                      <span className="text-xs text-muted">{String(m["Date (ET)"])} {String(m["Time (ET)"])}</span>
-                    </div>
-                  ))}
+            <div key={gw} className="flex flex-col gap-1.5 rounded-md border border-border/60 px-2.5 py-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">{label}</span>
+              {games.length === 0 ? <span className="text-sm text-muted">Blank — no fixture</span> : games.map((m, i) => (
+                <div key={i} className="flex flex-col gap-0.5">
+                  <div className="flex items-center gap-2">
+                    <FdrBadge value={typeof m["FDR"] === "number" ? m["FDR"] : null} className="min-w-7 text-center text-xs" />
+                    <span className="text-sm font-semibold">{String(m["Opponent"])} ({String(m["Venue"])})</span>
+                  </div>
+                  <span className="text-xs text-muted">{String(m["Date (ET)"])} · {String(m["Time (ET)"])}</span>
                 </div>
-              )}
+              ))}
             </div>
           );
         })}
       </div>
-      <Caption>Click a row in the grid to see another club.</Caption>
     </div>
   );
 }
@@ -222,13 +223,11 @@ export default function Fixtures() {
           ) : <Notice kind="info" text="Could not read FPL's published deadlines." />}
 
           <SectionTitle>Difficulty</SectionTitle>
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_360px]">
-            <div className="min-w-0 space-y-1">
-              <Grid g={p.grid} selected={p.team} onSelect={setTeam} />
-              <Caption>Each cell is that club's fixture, filled by FPL difficulty (1 easiest → 5 hardest); — is a blank week, ×2 a double. Sorted by average difficulty over the window.</Caption>
-            </div>
-            {p.team && p.team_table && <ClubRun team={p.team} rows={p.team_table.rows} gws={p.grid.gws} />}
+          <div className="space-y-1">
+            <Grid g={p.grid} selected={p.team} onSelect={setTeam} />
+            <Caption>Each cell is that club's fixture, filled by FPL difficulty (1 easiest → 5 hardest); — is a blank week, ×2 a double. Sorted by average difficulty over the window. Click a row to see that club's run below.</Caption>
           </div>
+          {p.team && p.team_table && <ClubRun team={p.team} rows={p.team_table.rows} gws={p.grid.gws} />}
 
           <div className="flex items-center justify-between">
             <SectionTitle>Matches</SectionTitle>
