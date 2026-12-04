@@ -46,6 +46,7 @@ from scripts.common.utils import (
     position_converter,
 )
 from scripts.common.chips import CHIP_LABELS
+from scripts.common.win_model import remaining_share, win_probability
 
 POSITIONS = {
     'G': {'name': 'Goalkeeper', 'color': '#f39c12'},
@@ -517,6 +518,59 @@ def _get_win_pct_color(pct: float) -> str:
         return "rgb(40, 167, 69)"  # Bootstrap success green
 
 
+def _counting_weight(squad: pd.DataFrame, chip) -> pd.Series:
+    """How many times each player's points count: the XI once (all fifteen
+    under Bench Boost), the captain twice (three times under Triple Captain),
+    the bench not at all. The weight `remaining_share` needs, so a captain
+    still to play keeps twice the uncertainty of anybody else."""
+    w = pd.Series(0.0, index=squad.index)
+    if squad.empty:
+        return w
+    counting = squad.index if chip == "bboost" else squad.index[
+        pd.to_numeric(squad["squad_position"], errors="coerce") <= 11]
+    w.loc[counting] = 1.0
+    if "is_captain" in squad.columns:
+        cap = squad["is_captain"].fillna(False).astype(bool) & w.gt(0)
+        w[cap] = w[cap] * (3 if chip == "3xc" else 2)
+    return w
+
+
+def _share(squad, chip) -> float:
+    return remaining_share(squad, _counting_weight(squad, chip))
+
+
+def _live_armband(squad: pd.DataFrame, chip) -> tuple:
+    """Move the armband to the vice-captain where the captain's match is over
+    and he never came on -- FPL's rule, which live scoring here did not apply:
+    the captain's double was charged at 0 and the vice scored single.
+
+    Only within the players who count (the XI after auto-subs, or all fifteen
+    under Bench Boost), and only where the vice did play or is still to: a
+    vice who also failed to appear takes nothing. Returns ``(squad, (captain,
+    vice) or None)``.
+    """
+    needed = {"is_captain", "is_vice_captain", "Fixture_Finished", "Has_Played"}
+    if squad.empty or not needed <= set(squad.columns):
+        return squad, None
+    cap = squad.index[squad["is_captain"].fillna(False).astype(bool)]
+    vice = squad.index[squad["is_vice_captain"].fillna(False).astype(bool)]
+    if len(cap) != 1 or len(vice) != 1:
+        return squad, None
+    c, v = cap[0], vice[0]
+    if not (bool(squad.at[c, "Fixture_Finished"]) and not bool(squad.at[c, "Has_Played"])):
+        return squad, None
+    counts = _counting_weight(squad.assign(is_captain=False), chip)
+    if counts.get(v, 0) <= 0:
+        return squad, None
+    if bool(squad.at[v, "Fixture_Finished"]) and not bool(squad.at[v, "Has_Played"]):
+        return squad, None
+    squad = squad.copy()
+    mult = 3 if chip == "3xc" else 2
+    squad.at[c, "is_captain"], squad.at[c, "multiplier"] = False, 0
+    squad.at[v, "is_captain"], squad.at[v, "multiplier"] = True, mult
+    return squad, (display_of(squad.loc[c], default="?"), display_of(squad.loc[v], default="?"))
+
+
 # ============================================================================
 # The page, as data
 # ============================================================================
@@ -615,7 +669,10 @@ def h2h_context(league_id, current_gw) -> Dict[str, Any]:
     ctx["projections"] = _projections()
     ctx["ffp_feed"] = get_ffp_feed()
     ctx["ffp_df"] = ctx["ffp_feed"].df
-    ctx["sigma"] = 15.0
+    # The league's own spread, as Chip Strategy and Season Odds measure it,
+    # not the flat 15 this page used to assume.
+    from scripts.common.h2h import h2h_sigma
+    ctx["sigma"], ctx["n_hist"] = h2h_sigma(league_id)
     my_team = config.FPL_CLASSIC_TEAM_ID
     ctx["default_index"] = next((i for i, f in enumerate(fixtures)
                                  if my_team and my_team in (f["team1_id"], f["team2_id"])), 0)
@@ -625,7 +682,9 @@ def h2h_context(league_id, current_gw) -> Dict[str, Any]:
 def h2h_caption(ctx) -> str:
     if ctx["live"]:
         return "🔴 **LIVE**: Scores update as players finish. Projected points shown for players yet to play."
-    return f"Win probability model: P(A>B) = Φ((μA−μB)/√(2σ²)); σ≈{ctx['sigma']:.2f} (default)"
+    sigma, n = ctx["sigma"], ctx.get("n_hist", 0)
+    note = f"σ≈{sigma:.2f} from {n} historical scores" if n > 0 else f"σ≈{sigma:.2f} (default)"
+    return f"Win probability model: P(A>B) = Φ((μA−μB)/√(2σ²)). {note}"
 
 
 def _side(team_id, ctx):
@@ -639,7 +698,6 @@ def h2h_overview(ctx, progress=None) -> List[Dict[str, Any]]:
     """Every fixture's projected (or live) score and win probability, from the
     same squads and scoring the detail view uses."""
     live, live_stats, sigma = ctx["live"], ctx["live_stats"] or {}, ctx["sigma"]
-    denom = math.sqrt(2.0 * (sigma ** 2)) if sigma > 0 else 1.0
     rows = []
     for i, fixture in enumerate(ctx["fixtures"]):
         try:
@@ -653,15 +711,17 @@ def h2h_overview(ctx, progress=None) -> List[Dict[str, Any]]:
             orig_1 = _calculate_projected_score(squad_1, chip_1)
             orig_2 = _calculate_projected_score(squad_2, chip_2)
             if live and live_stats:
-                squad_1 = _blend_live_with_squad(squad_1, live_stats)
-                squad_2 = _blend_live_with_squad(squad_2, live_stats)
+                squad_1, _ = _live_armband(_blend_live_with_squad(squad_1, live_stats), chip_1)
+                squad_2, _ = _live_armband(_blend_live_with_squad(squad_2, live_stats), chip_2)
                 blended_1 = _calculate_projected_score(squad_1, chip_1, use_blended=True)
                 blended_2 = _calculate_projected_score(squad_2, chip_2, use_blended=True)
                 live_1 = _calculate_live_score(squad_1, chip_1)
                 live_2 = _calculate_live_score(squad_2, chip_2)
             else:
                 blended_1, blended_2, live_1, live_2 = orig_1, orig_2, None, None
-            p1 = _normal_cdf((blended_1 - blended_2) / denom)
+            shares = ((_share(squad_1, chip_1), _share(squad_2, chip_2))
+                      if live and live_stats else (1.0, 1.0))
+            p1 = win_probability(blended_1, blended_2, sigma, *shares)
             rows.append({"team1": fixture["team1_name"], "blended1": blended_1, "live1": live_1,
                          "orig1": orig_1, "pct1": p1 * 100, "pct2": (1.0 - p1) * 100,
                          "blended2": blended_2, "live2": live_2, "orig2": orig_2,
@@ -687,8 +747,14 @@ def lineup_cards(squad_df: pd.DataFrame, is_live: bool, active_chip=None) -> Lis
             continue
         cards = []
         for _, row in players.iterrows():
-            proj_pts = pd.to_numeric(row.get("Points", 0), errors="coerce") or 0
-            display_pts = pd.to_numeric(row.get("Proj_Blended"), errors="coerce") or proj_pts
+            # Missing is not zero, and zero is not missing: `x or fallback`
+            # printed "proj: nan" for a player with no blend (Reece James) and
+            # swapped a blend of exactly 0 -- a player written off -- for
+            # Rotowire's raw points.
+            proj_pts = pd.to_numeric(row.get("Points", 0), errors="coerce")
+            proj_pts = 0.0 if pd.isna(proj_pts) else float(proj_pts)
+            display_pts = pd.to_numeric(row.get("Proj_Blended"), errors="coerce")
+            display_pts = proj_pts if pd.isna(display_pts) else float(display_pts)
             is_captain = bool(row.get("is_captain", False))
             card = {"name": display_of(row, default="Unknown"), "team": row.get("Team", ""),
                     "matchup": row.get("Matchup", ""), "is_captain": is_captain,
@@ -730,11 +796,10 @@ def bench_cards(bench_df: pd.DataFrame, is_live: bool, active_chip=None) -> List
     cards = []
     for i, (_, row) in enumerate(ordered.iterrows()):
         team, position = row.get('Team', ''), row.get('Position', '')
-        proj_pts = row.get('Points', 0) or 0
         card = {"label": labels[i] if i < len(labels) else f'{i}th Sub',
                 "name": display_of(row, default="Unknown"),
                 "meta": f"{team} · {position}" if team and position else team or position,
-                "proj": row.get('Proj_Blended') or proj_pts, "status": None, "live": None}
+                "proj": float(row['Proj_Blended']), "status": None, "live": None}
         if is_live and 'Has_Played' in row.index:
             card["live"] = row.get('Live_Points', 0) or 0
             card["status"] = live_player_status(
@@ -785,11 +850,12 @@ def h2h_detail(ctx, fixture) -> Optional[Dict[str, Any]]:
     if squad_1.empty or squad_2.empty:
         return None
     subs_1, subs_2 = [], []
+    arm_1 = arm_2 = None
     if live and live_stats:
         squad_1, subs_1 = _apply_auto_subs(squad_1, live_stats, bootstrap, gw=gw)
         squad_2, subs_2 = _apply_auto_subs(squad_2, live_stats, bootstrap, gw=gw)
-        squad_1 = _blend_live_with_squad(squad_1, live_stats)
-        squad_2 = _blend_live_with_squad(squad_2, live_stats)
+        squad_1, arm_1 = _live_armband(_blend_live_with_squad(squad_1, live_stats), chip_1)
+        squad_2, arm_2 = _live_armband(_blend_live_with_squad(squad_2, live_stats), chip_2)
     bench_1 = squad_1[squad_1['squad_position'] > 11].sort_values('squad_position').copy()
     bench_2 = squad_2[squad_2['squad_position'] > 11].sort_values('squad_position').copy()
     orig_1 = _calculate_projected_score(squad_1, chip_1)
@@ -800,11 +866,14 @@ def h2h_detail(ctx, fixture) -> Optional[Dict[str, Any]]:
         live_1, live_2 = _calculate_live_score(squad_1, chip_1), _calculate_live_score(squad_2, chip_2)
     else:
         score_1, score_2, live_1, live_2 = orig_1, orig_2, None, None
-    sigma = ctx["sigma"]
-    denom = math.sqrt(2.0 * (sigma ** 2)) if sigma > 0 else 1.0
-    p1 = _normal_cdf((score_1 - score_2) / denom)
+    shares = ((_share(squad_1, chip_1), _share(squad_2, chip_2))
+              if live and live_stats else (1.0, 1.0))
+    p1 = win_probability(score_1, score_2, ctx["sigma"], *shares)
     n1, n2 = fixture["team1_name"], fixture["team2_name"]
     subs = [f"{n1}: {o} -> {i}" for o, i in subs_1] + [f"{n2}: {o} -> {i}" for o, i in subs_2]
+    for name, arm in ((n1, arm_1), (n2, arm_2)):
+        if arm:
+            subs.append(f"{name}: armband {arm[0]} -> {arm[1]} (vice-captain)")
     starters_1 = squad_1.copy() if chip_1 == 'bboost' else squad_1[squad_1['squad_position'] <= 11].copy()
     starters_2 = squad_2.copy() if chip_2 == 'bboost' else squad_2[squad_2['squad_position'] <= 11].copy()
     diff_col = 'Blended_Points' if (live and 'Blended_Points' in starters_1.columns) else 'Points'
@@ -882,7 +951,7 @@ def leaderboard(ctx, results, num_teams, progress=None) -> Dict[str, Any]:
                 squad_df, _ = _apply_auto_subs(squad_df, live_stats, ctx["bootstrap"], gw=ctx["gw"])
             projected_gw = _calculate_projected_score(squad_df, chip)
             if live and live_stats:
-                squad_df = _blend_live_with_squad(squad_df, live_stats)
+                squad_df, _ = _live_armband(_blend_live_with_squad(squad_df, live_stats), chip)
                 blended_gw = _calculate_projected_score(squad_df, chip, use_blended=True)
                 live_gw = _calculate_live_score(squad_df, chip)
             else:
@@ -918,10 +987,14 @@ def leaderboard(ctx, results, num_teams, progress=None) -> Dict[str, Any]:
     return {"df": df, "table": table, "any_predicted": any_predicted}
 
 
-def my_leaderboard_line(df, team_name, live) -> Optional[str]:
-    if not team_name:
+def my_leaderboard_line(df, team_name, live, team_id=None) -> Optional[str]:
+    """Your row, found by entry id -- a name is not a join key: two managers
+    in this league who never renamed their squads are both "Change Name"."""
+    if team_id is None:
+        team_id = config.FPL_CLASSIC_TEAM_ID
+    if not team_name or not team_id or "team_id" not in df.columns:
         return None
-    mine = df[df["Team"] == team_name]
+    mine = df[pd.to_numeric(df["team_id"], errors="coerce") == int(team_id)]
     if mine.empty:
         return None
     row = mine.iloc[0]

@@ -91,7 +91,7 @@ def _xi_badge_html(names) -> str:
     if not names:
         return ""
     return ('<span class="xi-split" title="%s %s him out of the XI; another '
-            'source names him. The projection takes the optimistic view.">XI?</span>'
+            'source names him, so the projection defers to FFP\'s start probability.">XI?</span>'
             % (" and ".join(names), "leave" if len(names) > 1 else "leaves"))
 
 

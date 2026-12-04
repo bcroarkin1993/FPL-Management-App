@@ -498,42 +498,15 @@ def _get_win_pct_color(pct: float) -> str:
         return "rgb(40, 167, 69)"  # Bootstrap success green
 
 
-def remaining_share(team_df: pd.DataFrame) -> float:
-    """How much of a side's projection is still to be played: 1.0 before the
-    gameweek, 0.0 once every player's match is over.
-
-    Weighted by each player's projection, so a goalkeeper still to play leaves
-    less open than a premium forward. A player whose match is under way counts
-    as wholly open -- he can still score -- which errs towards uncertainty.
-    """
-    if 'Fixture_Finished' not in team_df.columns or team_df.empty:
-        return 1.0
-    proj = numeric_col(team_df, 'Proj_Blended', float('nan')).fillna(
-        numeric_col(team_df, 'Points', 0.0)).clip(lower=0)
-    still_open = ~team_df['Fixture_Finished'].fillna(False).astype(bool)
-    total = float(proj.sum())
-    if total <= 0:
-        return 1.0 if still_open.any() else 0.0
-    return float(proj[still_open].sum()) / total
+# The win model is shared with Classic (`scripts/common/win_model.py`).
+from scripts.common.win_model import remaining_share  # noqa: E402,F401
 
 
-def win_probability(score1: float, score2: float, sigma: float,
-                    share1: float = 1.0, share2: float = 1.0) -> float:
-    """P(side 1 finishes ahead), with each side's spread scaled by how much of
-    its gameweek is left.
-
-    ``Phi((mu1 - mu2) / sqrt(sigma^2 * (share1 + share2)))``: before kick-off
-    both shares are 1 and this is the familiar ``sqrt(2 sigma^2)``. The old
-    form kept the full-week spread to the final whistle, so a 37-38 result
-    with nobody left to play read 48% -- a decided match priced as a coin toss.
-    With nothing left on either side the result is the probability: 1, 0, or
-    0.5 for a tie.
-    """
-    sigma_eff = _winprob_denom(sigma) / math.sqrt(2.0)   # degenerate sigma -> prior
-    var = (sigma_eff ** 2) * (max(0.0, share1) + max(0.0, share2))
-    if var <= 0:
-        return 1.0 if score1 > score2 else 0.0 if score1 < score2 else 0.5
-    return _normal_cdf((score1 - score2) / math.sqrt(var))
+def win_probability(score1, score2, sigma, share1=1.0, share2=1.0) -> float:
+    """`win_model.win_probability`, with this page's degenerate-sigma prior."""
+    from scripts.common.win_model import win_probability as _wp
+    sigma_eff = _winprob_denom(sigma) / math.sqrt(2.0)
+    return _wp(score1, score2, sigma_eff, share1, share2)
 
 
 # ============================================================================
