@@ -484,6 +484,21 @@ def initial_squad_figures(g: Dict[str, Any]) -> None:
                        also_st=("scripts.common.scraping",))
 
 
+#: The team picker defaults to a random club, so the views pin one.
+FIXTURES_VIEWS = (
+    ("default", {"Select a team": "Arsenal"}),
+    ("filtered", {"Select a team": "Chelsea", "Filter clubs (optional)": ["Arsenal", "Chelsea"],
+                  "How many weeks?": 3}),
+)
+
+
+def fixtures_figures(g: Dict[str, Any]) -> None:
+    """Gameweek Fixtures as it renders, in each `FIXTURES_VIEWS`."""
+    for name, overrides in FIXTURES_VIEWS:
+        capture_render(g, f"fixtures.{name}", "scripts.fpl.fixtures",
+                       "show_club_fixtures_section", overrides)
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -504,6 +519,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "wildcard": lambda: wildcard_figures(g),
         "chips": lambda: (chip_figures(g) if meta.get("classic_team_id") else None),
         "initial_squad": lambda: initial_squad_figures(g),
+        "fixtures": lambda: fixtures_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
