@@ -42,3 +42,21 @@ def test_a_stated_free_transfer_count_wins_until_cleared():
     assert (info["count"], info["source"]) == (3, "manual")
     svc.set_ft_override(9, 14, None, state)
     assert svc.resolve_free_transfers({}, {}, 14, team_id=9, _state=state)["source"] != "manual"
+
+
+def test_names_are_common_names_not_web_names():
+    el = {"first_name": "Bruno", "second_name": "Borges Fernandes", "web_name": "B.Fernandes"}
+    assert svc._el_name(el, 1) == "Bruno Fernandes"
+    assert svc._el_name({}, 7) == "7"
+
+
+def test_the_blank_alert_prices_the_best_affordable_replacement():
+    import pandas as pd
+    squad = pd.DataFrame({"Player": ["Blank Man"], "Display_Name": ["Blank Man"], "Team": ["ARS"],
+                          "Team_ID": [1], "Position": ["M"], "squad_position": [3],
+                          "selling_price": [70], "now_cost": [70], "ep_next": [0.0]})
+    available = pd.DataFrame({"Position": ["M", "M", "D"], "Team_ID": [2, 3, 2],
+                              "now_cost": [75, 200, 50], "Proj": [5.5, 9.0, 8.0]})
+    msg = svc.blank_alert({"current_gw": 20, "bank": 10},
+                          {"squad_df": squad, "available": available, "blanking_team_ids": {1}})
+    assert "~5.5 pts" in msg and "worth a **−4 hit**" in msg

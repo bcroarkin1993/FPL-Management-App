@@ -1514,6 +1514,15 @@ def _plan_card(drop_row, add_row, pos_labels: Dict, depth_map: Optional[Dict],
 # ============================================================================
 # The page, as data
 # ============================================================================
+def _el_name(el: dict, fallback) -> str:
+    """A bootstrap element's common name ("Bruno Fernandes"), never its
+    ``web_name``, which FPL abbreviates ("B.Fernandes", "Tóth.A")."""
+    if not el:
+        return str(fallback)
+    return (to_display_name(el.get("first_name"), el.get("second_name"), el.get("web_name"))
+            or el.get("web_name") or str(fallback))
+
+
 def squad_context(team_id, _state=None, persist=None) -> Dict[str, Any]:
     """Your squad and everything about it the page reads before its filters.
 
@@ -1588,8 +1597,8 @@ def squad_provenance(resolution, extra_local, elements_by_id, current_gw) -> Opt
     if extra_local:
         names = []
         for t in extra_local:
-            out_name = elements_by_id.get(t["element_out"], {}).get("web_name", str(t["element_out"]))
-            in_name = elements_by_id.get(t["element_in"], {}).get("web_name", str(t["element_in"]))
+            out_name = _el_name(elements_by_id.get(t["element_out"], {}), t["element_out"])
+            in_name = _el_name(elements_by_id.get(t["element_in"], {}), t["element_in"])
             names.append(f"{out_name} → {in_name}")
         return ("info", f"⏳ Locally-logged transfer(s) applied: **{', '.join(names)}**  "
                         f"— these will auto-clear once FPL confirms them after the deadline.")
@@ -1622,8 +1631,8 @@ def analyse(ctx, fdr_weeks: int, max_price: float, positions) -> Dict[str, Any]:
     if extra_local:
         current_ids = {p["element"] for p in picks}
         for t in extra_local:
-            out_name = elements_by_id.get(t["element_out"], {}).get("web_name", str(t["element_out"]))
-            in_name = elements_by_id.get(t["element_in"], {}).get("web_name", str(t["element_in"]))
+            out_name = _el_name(elements_by_id.get(t["element_out"], {}), t["element_out"])
+            in_name = _el_name(elements_by_id.get(t["element_in"], {}), t["element_in"])
             if t["element_out"] in current_ids:
                 _logger.error(
                     "Pending transfer not applied: element_out=%s element_in=%s "
@@ -1967,7 +1976,20 @@ def blank_alert(ctx, a) -> Optional[str]:
     if starters.empty:
         return None
     names = ", ".join(f"**{display_of(r)}** ({r['Team']})" for _, r in starters.iterrows())
-    ep_vals = [float(r.get("ep_next", 0) or 0) for _, r in starters.iterrows()]
+    # The best *replacement*: an affordable available player at a blanking
+    # starter's position. This read the blanking starters' own projections,
+    # which `analyse` has just zeroed for their clubs, so the hit advice could
+    # never appear.
+    av = a["available"]
+    proj = "Proj" if "Proj" in av.columns else "ep_next"
+    ep_vals = []
+    for _, r in starters.iterrows():
+        budget = ctx["bank"] + float(r.get("selling_price", r.get("now_cost", 0)) or 0)
+        pool = av[(av["Position"] == r["Position"]) & (av["now_cost"] <= budget)
+                  & ~av["Team_ID"].isin(blanking)]
+        vals = pd.to_numeric(pool[proj], errors="coerce").dropna()
+        if len(vals):
+            ep_vals.append(float(vals.max()))
     max_ep = max(ep_vals) if ep_vals else 0
     msg = (f"**GW{ctx['current_gw']} Blank Alert — {len(starters)} starter(s) have no fixture:** "
            f"{names}. ")
@@ -2067,8 +2089,8 @@ def recent_transfers(ctx, n: int = 10) -> Optional[pd.DataFrame]:
     rows = []
     for t in transfers[:n]:
         i, o = elements.get(t.get("element_in"), {}), elements.get(t.get("element_out"), {})
-        rows.append({"GW": t.get("event", "?"), "Out": o.get("web_name", "Unknown"),
-                     "In": i.get("web_name", "Unknown"),
+        rows.append({"GW": t.get("event", "?"), "Out": _el_name(o, "Unknown"),
+                     "In": _el_name(i, "Unknown"),
                      "In Cost": f"£{t.get('element_in_cost', 0)/10:.1f}m",
                      "Out Cost": f"£{t.get('element_out_cost', 0)/10:.1f}m"})
     return pd.DataFrame(rows)
@@ -2107,8 +2129,8 @@ def pending_rows(ctx) -> List[Dict[str, Any]]:
     """Logged transfers FPL has not confirmed yet, with both players' names."""
     els = ctx["elements_by_id"]
     return [{"element_out": t["element_out"], "element_in": t["element_in"], "event": t["event"],
-             "out_name": els.get(t["element_out"], {}).get("web_name", str(t["element_out"])),
-             "in_name": els.get(t["element_in"], {}).get("web_name", str(t["element_in"]))}
+             "out_name": _el_name(els.get(t["element_out"], {}), t["element_out"]),
+             "in_name": _el_name(els.get(t["element_in"], {}), t["element_in"])}
             for t in ctx["extra_local"]]
 
 
@@ -2152,5 +2174,5 @@ def log_transfer(ctx, out_id: int, in_id: int, _state=None, persist=None) -> tup
     _add_pending_local(team_id=ctx["team_id"], event=ctx["current_gw"], element_out=int(out_id),
                        element_in=int(in_id), out_cost=out_el.get("now_cost", 0),
                        in_cost=in_el.get("now_cost", 0), _state=_state, persist=persist)
-    return True, (f"Transfer logged: **{out_el.get('web_name', str(out_id))} → "
-                  f"{in_el.get('web_name', '?')}**. Squad updated below.")
+    return True, (f"Transfer logged: **{_el_name(out_el, out_id)} → "
+                  f"{_el_name(in_el, '?')}**. Squad updated below.")
