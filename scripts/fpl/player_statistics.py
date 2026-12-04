@@ -132,7 +132,7 @@ def display_expected_vs_actual_goals(player_statistics, position_filter, team_fi
         "<b>Player:</b> " + filtered_data["player"] +
         "<br><b>Position:</b> " + filtered_data["position_abbrv"] +
         "<br><b>Team Name:</b> " + filtered_data["team_name"] +
-        "<br><b>Expected Goals:</b> " + filtered_data["expected_goal_involvements"].astype(str) +
+        "<br><b>Expected Goal Involvements:</b> " + filtered_data["expected_goal_involvements"].astype(str) +
         "<br><b>Actual Goal Involvement:</b> " + filtered_data["actual_goal_involvements"].astype(str) +
         "<br><b>Total Points:</b> " + filtered_data["total_points"].astype(str)
     )

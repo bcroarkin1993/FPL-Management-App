@@ -138,30 +138,27 @@ def prepare_advanced_stats_df(player_df: pd.DataFrame, min_minutes: int = 90) ->
     # Calculate goal involvements
     df['goal_involvements'] = df['goals_scored'].fillna(0) + df['assists'].fillna(0)
 
-    # Calculate average minutes per game (using current gameweek as games played proxy)
-    try:
-        from config import CURRENT_GAMEWEEK
-        games_played = int(CURRENT_GAMEWEEK)
-    except Exception:
-        games_played = 1
-
-    # Safer calculation: use starts to estimate games
-    df['avg_mins_game'] = df.apply(
-        lambda row: row['minutes'] / games_played if games_played > 0 and pd.notna(row['minutes']) else np.nan,
-        axis=1
-    )
-
-    # Average minutes per start
-    df['avg_mins_start'] = df.apply(
-        lambda row: row['minutes'] / row['starts'] if pd.notna(row['starts']) and row['starts'] > 0 else np.nan,
-        axis=1
-    )
-
-    # Start percentage
-    df['start_pct'] = df.apply(
-        lambda row: (row['starts'] / games_played * 100) if games_played > 0 and pd.notna(row['starts']) else np.nan,
-        axis=1
-    )
+    # Matches played is each club's own count of matches kicked off. This
+    # divided by the current gameweek number, which counts a gameweek that
+    # has not been played: at GW14, 63 players who had started all 13
+    # matches read 92.9%, and every Avg Min/Gm was a fourteenth too low. A
+    # club count also gets blanks and doubles right.
+    from scripts.common.fixture_helpers import club_matches_played
+    played = club_matches_played()
+    games = pd.to_numeric(df["team_name_abbrv"].map(played), errors="coerce") if played else \
+        pd.Series(np.nan, index=df.index)
+    if not played:
+        # Unreadable fixtures: the finished gameweeks are the best stand-in.
+        try:
+            from config import CURRENT_GAMEWEEK
+            games = pd.Series(max(1, int(CURRENT_GAMEWEEK) - 1), index=df.index, dtype=float)
+        except Exception:
+            games = pd.Series(np.nan, index=df.index)
+    games = games.where(games > 0)
+    df['games_played'] = games
+    df['avg_mins_game'] = df['minutes'] / games
+    df['avg_mins_start'] = df['minutes'] / df['starts'].where(df['starts'] > 0)
+    df['start_pct'] = df['starts'] / games * 100
 
     # Per-90 calculations
     df['goals_per_90'] = df.apply(lambda row: calculate_per_90(row['goals_scored'], row['minutes'], min_minutes), axis=1)

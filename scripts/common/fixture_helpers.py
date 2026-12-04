@@ -604,6 +604,38 @@ def _all_fixtures_min() -> pd.DataFrame:
     return df[keep].dropna(subset=["event"]).copy()
 
 
+@memo(ttl=600, show_spinner=False)
+def club_matches_played() -> dict:
+    """Matches each club has kicked off this season, keyed by short name.
+
+    The denominator for a start rate or minutes-per-game. Counting fixtures
+    that have *started*, not gameweeks, is what makes it right for a club
+    with a blank or a double, and mid-gameweek for a club whose match is
+    already under way (FPL credits a start at kick-off). Empty on failure,
+    which callers must treat as "unknown", never as zero matches.
+    """
+    from scripts.common.fpl_classic_api import get_classic_bootstrap_static
+    try:
+        resp = requests.get("https://fantasy.premierleague.com/api/fixtures/",
+                            headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+        resp.raise_for_status()
+        fixtures = resp.json()
+        teams = (get_classic_bootstrap_static() or {}).get("teams", [])
+    except Exception as exc:
+        _logger.warning("Could not count matches played: %s", exc)
+        return {}
+    id_to_short = {t["id"]: t["short_name"] for t in teams}
+    out: dict = {}
+    for f in fixtures:
+        if not f.get("started"):
+            continue
+        for side in ("team_h", "team_a"):
+            short = id_to_short.get(f.get(side))
+            if short:
+                out[short] = out.get(short, 0) + 1
+    return out
+
+
 def club_fixture_counts(gameweeks) -> pd.DataFrame:
     """How many fixtures each club has in each of ``gameweeks``.
 
