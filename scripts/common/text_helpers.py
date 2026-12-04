@@ -254,8 +254,11 @@ def format_team_name(name):
         return None
     # Normalize Unicode and replace curly apostrophes with straight apostrophes
     normalized_name = unicodedata.normalize('NFKC', name).replace("\u2019", "'").strip()
-    # Capitalize the first letter of each word
-    return ' '.join(word.capitalize() for word in normalized_name.split())
+    # Raise the first letter of each word and leave the rest as the manager
+    # typed it: `str.capitalize()` lowercases everything after the first
+    # letter, so "RIP Gary's Boys" read "Rip Gary's Boys" and
+    # "BigBobbyGolazoFC" read "Bigbobbygolazofc".
+    return ' '.join(word[:1].upper() + word[1:] for word in normalized_name.split())
 
 
 def position_converter(element_type):

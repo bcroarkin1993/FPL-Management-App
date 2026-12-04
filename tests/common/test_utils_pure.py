@@ -83,6 +83,11 @@ class TestFormatTeamName:
         result = format_team_name("nott\u2019m forest")
         assert "'" in result  # Should normalize to straight apostrophe
 
+    def test_the_rest_of_each_word_is_left_as_typed(self):
+        """capitalize() lowercased the tail: 'Rip Gary's Boys', 'Bigbobbygolazofc'."""
+        assert format_team_name("RIP Gary\u2019s Boys") == "RIP Gary's Boys"
+        assert format_team_name("BigBobbyGolazoFC") == "BigBobbyGolazoFC"
+
 
 class TestCleanText:
     def test_basic(self):

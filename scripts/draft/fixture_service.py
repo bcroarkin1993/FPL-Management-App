@@ -13,6 +13,7 @@ Live stats are keyed on the **Classic** element id, and so is every frame's
 from __future__ import annotations
 
 import math
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
@@ -44,7 +45,6 @@ from scripts.common.utils import (
     get_team_id_by_name,
     is_gameweek_live,
     merge_fpl_players_and_projections,
-    normalize_apostrophes,
 )
 
 _logger = get_logger("fpl_app.draft.fixture_projections")
@@ -267,7 +267,11 @@ def analyze_fixture_projections(fixture, league_id, projections_df, use_actual_l
              (team1_df, team2_df, team1_name, team2_name, bench1_df, bench2_df, subs1, subs2) when live_stats provided.
     """
     # Normalize the apostrophes in the fixture string
-    fixture = normalize_apostrophes(fixture)
+    # Apostrophes only. `normalize_apostrophes` also lowercases, and the team
+    # names are cut from this string: "RIP Gary's Boys" came out "rip gary's
+    # boys" and `format_team_name` could only guess the capitals back ("Rip",
+    # "Bigbobbygolazofc"). `get_team_id_by_name` lowercases both sides itself.
+    fixture = unicodedata.normalize('NFKC', str(fixture)).replace("\u2019", "'").strip()
 
     # Extract the team names only (ignore player names inside parentheses)
     team1_name = fixture.split(' vs ')[0].split(' (')[0].strip()

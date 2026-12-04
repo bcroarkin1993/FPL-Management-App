@@ -99,7 +99,6 @@ class TestDraftFixtureProjectionsPage:
              patch("scripts.draft.fixture_service.merge_fpl_players_and_projections", return_value=pd.DataFrame()), \
              patch("scripts.draft.fixture_service.find_optimal_lineup", return_value=pd.DataFrame()), \
              patch("scripts.draft.fixture_service.format_team_name", side_effect=lambda x: x), \
-             patch("scripts.draft.fixture_service.normalize_apostrophes", side_effect=lambda x: x), \
              patch("scripts.draft.fixture_service.get_team_id_by_name", return_value=0), \
              patch("scripts.draft.fixture_service.get_historical_team_scores", return_value=pd.DataFrame()), \
              patch("scripts.draft.fixture_service.get_draft_h2h_record", return_value={"wins": 0, "draws": 0, "losses": 0, "record_str": "0-0-0", "matches": []}), \
