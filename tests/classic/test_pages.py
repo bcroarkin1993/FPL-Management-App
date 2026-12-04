@@ -340,15 +340,22 @@ class TestClassicFixtureProjectionsPage:
             "resolve_classic_squad": SquadResolution(),
         }
         with ExitStack() as stack:
+            import scripts.classic.fixture_projections as page
+            import scripts.classic.fixture_service as service
             mod = "scripts.classic.fixture_projections"
+            # The logic moved to the service; the page keeps the names its
+            # Refresh button clears. Patch each wherever it is defined.
             for name, value in targets.items():
-                stack.enter_context(patch(f"{mod}.{name}", return_value=value))
-            stack.enter_context(patch(
-                f"{mod}.position_converter",
+                for m in (page, service):
+                    if hasattr(m, name):
+                        stack.enter_context(patch.object(m, name, return_value=value))
+            stack.enter_context(patch.object(
+                service, "position_converter",
                 side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")))
             for name in ("show_api_error", "render_key_differentials",
                          "get_classic_team_history", "fetch_my_team"):
                 stack.enter_context(patch(f"{mod}.{name}"))
+            stack.enter_context(patch.object(service, "get_live_gameweek_stats", return_value={}))
             # mock_streamlit's buttons are unconditionally truthy, so the
             # Refresh body always runs. purge_cache_prefix MUST stay patched
             # or this test wipes the developer's real .fpl_cache.db.

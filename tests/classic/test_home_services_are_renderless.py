@@ -21,7 +21,8 @@ SERVICES = ["scripts/classic/home_service.py", "scripts/classic/week_service.py"
             "scripts/fpl/projections_service.py", "scripts/draft/waiver_service.py",
             "scripts/draft/trade_service.py",
             "scripts/draft/draft_helper_service.py",
-            "scripts/draft/fixture_service.py"]
+            "scripts/draft/fixture_service.py",
+            "scripts/classic/fixture_service.py"]
 
 
 @pytest.mark.parametrize("path", SERVICES)

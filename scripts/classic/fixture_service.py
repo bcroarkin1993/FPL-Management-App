@@ -1,0 +1,943 @@
+"""Classic Fixture Projections, computed: an H2H league's fixtures with win
+probability and both lineups, or a total-points league's projected table.
+
+``scripts/classic/fixture_projections.py`` renders from this module, as does
+the React app through ``api/routers/classic_fixtures.py``; the golden harness
+freezes the legacy page as it renders (``figures.classic_fixture_figures``),
+so an unchanged baseline is the proof this extraction moved nothing.
+
+Streamlit-free in its own body: ``week_service`` imports
+`_is_gameweek_started` from here rather than from the page.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
+
+import config
+from scripts.common.analytics import (
+    attach_weekly_projections, blend_fixture_projections, simulate_auto_subs,
+)
+from scripts.common.classic_squad import SOURCE_MY_TEAM, resolve_classic_squad
+from scripts.common.display_names import display_of
+from scripts.common.fixture_helpers import (
+    attach_matchups, compute_key_differentials, live_player_status,
+)
+from scripts.common.fpl_auth import STATUS_EXPIRED, STATUS_NO_AUTH
+from scripts.common.scraping import get_ffp_feed
+from scripts.common.text_helpers import to_display_name
+from scripts.common.utils import (
+    find_optimal_lineup,
+    get_classic_bootstrap_static,
+    get_classic_h2h_record,
+    get_classic_team_picks,
+    get_current_gameweek,
+    get_entry_details,
+    get_gw_finished_teams,
+    get_h2h_league_matches,
+    get_league_standings,
+    get_live_gameweek_stats,
+    get_rotowire_player_projections,
+    is_gameweek_live,
+    position_converter,
+)
+from scripts.common.chips import CHIP_LABELS
+
+POSITIONS = {
+    'G': {'name': 'Goalkeeper', 'color': '#f39c12'},
+    'D': {'name': 'Defenders', 'color': '#3498db'},
+    'M': {'name': 'Midfielders', 'color': '#2ecc71'},
+    'F': {'name': 'Forwards', 'color': '#e74c3c'},
+}
+
+
+def _is_gameweek_started(gw: int, bootstrap: dict) -> bool:
+    """
+    Check if a gameweek's deadline has passed (lineups are locked).
+
+    Parameters:
+    - gw: The gameweek number to check.
+    - bootstrap: Bootstrap-static data containing events.
+
+    Returns:
+    - True if the deadline has passed, False otherwise.
+    """
+    events = bootstrap.get("events", [])
+    event = next((e for e in events if e.get("id") == gw), None)
+
+    if not event:
+        return False
+
+    # If the event is finished, it has definitely started
+    if event.get("finished"):
+        return True
+
+    # Check deadline time
+    deadline_str = event.get("deadline_time")
+    if not deadline_str:
+        return False
+
+    try:
+        deadline = datetime.fromisoformat(deadline_str.replace("Z", "+00:00"))
+        now = datetime.now(timezone.utc)
+        return now >= deadline
+    except Exception:
+        return False
+
+
+def _blend_live_with_squad(squad_df: pd.DataFrame, live_stats: dict) -> pd.DataFrame:
+    """
+    Blend live points with projections using element_id lookup.
+
+    For each player:
+    - If they have played (has_played is True): use actual live points
+    - If their match is over and they never came on: use their actual (0) points --
+      an unused sub cannot score again this week, so keeping his projection in the
+      blended total overstates the score for the rest of the gameweek
+    - If they haven't played yet: use projected points
+
+    Parameters:
+    - squad_df: DataFrame with 'element_id' and 'Points' columns.
+    - live_stats: Dict of {element_id: {points, minutes, has_played, fixture_started,
+      fixture_finished}} from get_live_gameweek_stats().
+
+    Returns:
+    - DataFrame with additional columns: Live_Points, Has_Played, Fixture_Started,
+      Fixture_Finished, Blended_Points.
+    """
+    result = squad_df.copy()
+    result['Live_Points'] = 0
+    result['Has_Played'] = False
+    result['Fixture_Started'] = False
+    result['Fixture_Finished'] = False
+    result['Blended_Points'] = pd.to_numeric(result['Points'], errors='coerce').fillna(0.0)
+
+    for idx, row in result.iterrows():
+        eid = row.get('element_id')
+        if eid and eid in live_stats:
+            stats = live_stats[eid]
+            has_played = bool(stats.get('has_played', False))
+            fixture_finished = bool(stats.get('fixture_finished', False))
+            result.at[idx, 'Live_Points'] = stats.get('points', 0)
+            result.at[idx, 'Has_Played'] = has_played
+            result.at[idx, 'Fixture_Started'] = bool(stats.get('fixture_started', False))
+            result.at[idx, 'Fixture_Finished'] = fixture_finished
+            if has_played or fixture_finished:
+                result.at[idx, 'Blended_Points'] = stats.get('points', 0)
+
+    return result
+
+
+def _build_squad_from_elements(element_ids: list, bootstrap: dict) -> pd.DataFrame:
+    """
+    Build a squad dataframe from a list of element IDs.
+
+    Unlike _build_squad_dataframe which uses picks with positions,
+    this creates a squad without set positions (for optimal lineup calculation).
+
+    Parameters:
+    - element_ids: List of player element IDs.
+    - bootstrap: Bootstrap-static data.
+
+    Returns:
+    - DataFrame with player info for optimal lineup calculation.
+    """
+    elements = {p["id"]: p for p in bootstrap.get("elements", [])}
+    teams = {t["id"]: t["short_name"] for t in bootstrap.get("teams", [])}
+
+    rows = []
+    for element_id in element_ids:
+        player = elements.get(element_id, {})
+        if not player:
+            continue
+
+        raw_name = f"{player.get('first_name', '')} {player.get('second_name', '')}".strip()
+        rows.append({
+            "element_id": element_id,
+            # `Player` is the full legal name because that is what every
+            # cross-source merge keys on; `Display_Name` is what renders. See
+            # CLAUDE.md's "Player Display Names" -- swapping them silently
+            # degrades match rates, and it used to be the accent-stripped legal
+            # name doing both jobs badly.
+            "Player": raw_name or player.get("web_name", "Unknown"),
+            "Display_Name": to_display_name(
+                player.get("first_name", ""), player.get("second_name", ""),
+                player.get("web_name", "")) or player.get("web_name", "Unknown"),
+            "Web Name": player.get("web_name", "Unknown"),
+            "Team": teams.get(player.get("team"), "???"),
+            "Position": position_converter(player.get("element_type")),
+            "squad_position": 0,  # Will be set by optimal lineup
+            "is_captain": False,
+            "is_vice_captain": False,
+            "multiplier": 1,
+        })
+
+    return pd.DataFrame(rows)
+
+
+#: How the engine labels each projected-XI source on the frame.
+_XI_SOURCE_LABELS = {"rotowire": "Rotowire", "sportsgambler": "Sportsgambler"}
+
+
+def _normal_cdf(x: float) -> float:
+    """Standard normal cumulative distribution function."""
+    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+
+
+def _apply_auto_subs(squad_df: pd.DataFrame, live_stats: dict, bootstrap: dict, gw: int = None) -> tuple:
+    """
+    Apply FPL auto-substitution rules to a squad during a live gameweek.
+
+    Returns (updated_squad_df, sub_list) where sub_list is [(out_name, in_name), ...].
+    """
+    if squad_df.empty or not live_stats:
+        return squad_df, []
+
+    current_gw = gw or get_current_gameweek()
+    finished_teams = get_gw_finished_teams(current_gw)
+    if not finished_teams:
+        return squad_df, []
+
+    elements = {p["id"]: p for p in bootstrap.get("elements", [])}
+    element_to_team = {eid: p.get("team") for eid, p in elements.items()}
+
+    return simulate_auto_subs(squad_df, live_stats, element_to_team, finished_teams)
+
+
+def _build_squad_dataframe(picks: list, bootstrap: dict) -> pd.DataFrame:
+    """Map element IDs from picks to player info from bootstrap data."""
+    elements = {p["id"]: p for p in bootstrap.get("elements", [])}
+    teams = {t["id"]: t["short_name"] for t in bootstrap.get("teams", [])}
+
+    rows = []
+    for pick in picks:
+        element_id = pick["element"]
+        player = elements.get(element_id, {})
+
+        raw_name = f"{player.get('first_name', '')} {player.get('second_name', '')}".strip()
+        rows.append({
+            "element_id": element_id,
+            # `Player` is the full legal name because that is what every
+            # cross-source merge keys on; `Display_Name` is what renders. See
+            # CLAUDE.md's "Player Display Names" -- swapping them silently
+            # degrades match rates, and it used to be the accent-stripped legal
+            # name doing both jobs badly.
+            "Player": raw_name or player.get("web_name", "Unknown"),
+            "Display_Name": to_display_name(
+                player.get("first_name", ""), player.get("second_name", ""),
+                player.get("web_name", "")) or player.get("web_name", "Unknown"),
+            "Web Name": player.get("web_name", "Unknown"),
+            "Team": teams.get(player.get("team"), "???"),
+            "Position": position_converter(player.get("element_type")),
+            "squad_position": pick["position"],
+            "is_captain": pick.get("is_captain", False),
+            "is_vice_captain": pick.get("is_vice_captain", False),
+            "multiplier": pick.get("multiplier", 1),
+        })
+
+    return pd.DataFrame(rows)
+
+
+def _add_projections_to_squad(squad_df: pd.DataFrame, projections_df: pd.DataFrame) -> pd.DataFrame:
+    """Attach Rotowire's weekly ``Points``, ``Pos Rank`` and ``Matchup``.
+
+    Goes through ``analytics.attach_weekly_projections`` -- the shared tiered
+    matcher -- whose docstring records what the hand-rolled ladder this
+    replaces actually did on this page: it rendered the Arsenal goalkeeper as
+    "Rayan", on 4.72 points, against Bournemouth's fixture.
+
+    **The player's name is no longer overwritten with the matched source's.**
+    It used to be, "matching Draft behavior", and that is what turned a bad
+    match from a wrong number into a wrong *person*: the card was captioned
+    with whichever row the ladder had picked. The name belongs to the FPL
+    bootstrap -- the same rule as CLAUDE.md's "Waiver Wire names come from the
+    bootstrap, not the frame" -- so ``Display_Name`` is what renders and
+    ``Player`` stays the legal name the merges key on.
+    """
+    attached = attach_weekly_projections(
+        squad_df, projections_df,
+        name_col="Player", web_col="Web Name",
+        source_name="Rotowire weekly (classic fixture projections)",
+    )
+    squad_df["Points"] = attached["Points"]
+    squad_df["Pos Rank"] = attached["Pos Rank"]
+    squad_df["Matchup"] = attached["Matchup"].fillna("")
+    return squad_df
+
+
+def _calculate_projected_score(squad_df: pd.DataFrame, active_chip: str = None, use_blended: bool = False) -> float:
+    """
+    Calculate total projected score for a squad.
+
+    - Starting XI (positions 1-11) count normally
+    - Captain gets 2x (or 3x for Triple Captain)
+    - Bench Boost: all 15 players count
+
+    Parameters:
+    - squad_df: DataFrame with player data.
+    - active_chip: Active chip for the GW (e.g., 'bboost', '3xc').
+    - use_blended: If True, use 'Blended_Points' column (live + projected) instead of 'Points'.
+    """
+    if squad_df.empty:
+        return 0.0
+
+    # Determine which players count
+    if active_chip == "bboost":
+        # Bench Boost: all players count
+        active_players = squad_df.copy()
+    else:
+        # Normal: only starting XI (positions 1-11)
+        active_players = squad_df[squad_df["squad_position"] <= 11].copy()
+
+    # Choose points column: live mode → Blended_Points; pre-match → Proj_Blended (FFP blend) if available
+    if use_blended and "Blended_Points" in active_players.columns:
+        pts_col = "Blended_Points"
+    elif not use_blended and "Proj_Blended" in active_players.columns:
+        pts_col = "Proj_Blended"
+    else:
+        pts_col = "Points"
+
+    # Calculate base points
+    active_players[pts_col] = pd.to_numeric(active_players[pts_col], errors="coerce").fillna(0.0)
+
+    # Apply captain multiplier
+    captain_mult = 3 if active_chip == "3xc" else 2
+
+    total = 0.0
+    for _, row in active_players.iterrows():
+        pts = row[pts_col]
+        if row.get("is_captain", False):
+            pts *= captain_mult
+        total += pts
+
+    return total
+
+
+def _calculate_live_score(squad_df: pd.DataFrame, active_chip: str = None) -> int:
+    """
+    Calculate live score from Live_Points with captain multiplier applied.
+
+    Same logic as _calculate_projected_score but uses Live_Points column.
+    """
+    if squad_df.empty or "Live_Points" not in squad_df.columns:
+        return 0
+
+    if active_chip == "bboost":
+        active_players = squad_df
+    else:
+        active_players = squad_df[squad_df["squad_position"] <= 11]
+
+    captain_mult = 3 if active_chip == "3xc" else 2
+
+    total = 0
+    for _, row in active_players.iterrows():
+        pts = int(row.get("Live_Points", 0) or 0)
+        if row.get("is_captain", False):
+            pts *= captain_mult
+        total += pts
+
+    return total
+
+
+def _format_movement(current_rank: int, projected_rank: int) -> str:
+    """Format rank movement with arrow indicator."""
+    if current_rank is None or projected_rank is None:
+        return "-"
+
+    diff = current_rank - projected_rank  # Positive = moving up (lower rank is better)
+
+    if diff > 0:
+        return f"↑ {diff}"
+    elif diff < 0:
+        return f"↓ {abs(diff)}"
+    return "→ 0"
+
+
+def _get_league_display_options() -> list:
+    """Build list of league options for the dropdown."""
+    leagues = config.FPL_CLASSIC_LEAGUE_IDS or []
+    options = []
+
+    for league in leagues:
+        league_id = league["id"]
+        if league["name"]:
+            name = league["name"]
+        else:
+            data = get_league_standings(league_id)
+            if data and "league" in data:
+                name = data["league"].get("name", f"League {league_id}")
+            else:
+                name = f"League {league_id}"
+
+        options.append({
+            "id": league_id,
+            "name": name,
+            "display": f"{name} ({league_id})"
+        })
+
+    return options
+
+
+def _get_team_squad_and_lineup(
+    team_id: int,
+    current_gw: int,
+    bootstrap: dict,
+    projections_df: pd.DataFrame,
+    gw_started: bool,
+    ffp_df=None,
+) -> tuple:
+    """
+    Get a team's squad and calculate projections.
+
+    Returns:
+    - (squad_df, active_chip, is_predicted) tuple
+      - squad_df: DataFrame with squad and projections
+      - active_chip: Active chip for the GW (or None)
+      - is_predicted: True if lineup was predicted (pre-deadline)
+    """
+    picks_data = None
+    active_chip = None
+    is_predicted = False
+
+    # Try to get actual picks if GW has started
+    if gw_started:
+        picks_data = get_classic_team_picks(team_id, current_gw)
+
+    if picks_data and picks_data.get("picks"):
+        # Use actual picks
+        squad_df = _build_squad_dataframe(picks_data.get("picks", []), bootstrap)
+        active_chip = picks_data.get("active_chip")
+    else:
+        # Pre-deadline. The shared resolver prefers the authenticated live squad
+        # for the user's own team and otherwise reconstructs from the last
+        # deadline; either way it skips Free Hit gameweeks, which this page's
+        # own walk-back never did (it would rebuild the temporary FH squad).
+        resolution = resolve_classic_squad(team_id, bootstrap, current_gw)
+
+        if not resolution.ok:
+            return pd.DataFrame(), None, True
+
+        active_chip = resolution.active_chip
+
+        if resolution.source == SOURCE_MY_TEAM:
+            # This IS the registered lineup — real positions, real captain.
+            # Nothing to predict.
+            squad_df = _build_squad_dataframe(resolution.picks, bootstrap)
+        else:
+            is_predicted = True
+            squad_df = _build_squad_from_elements(
+                [p["element"] for p in resolution.picks], bootstrap
+            )
+
+    # Add Rotowire projections then blend with FFP
+    if projections_df is not None and not projections_df.empty:
+        squad_df = _add_projections_to_squad(squad_df, projections_df)
+    else:
+        squad_df["Points"] = 0.0
+        squad_df["Pos Rank"] = "N/A"
+
+    # The fixture comes from the fixture list, not from whichever projection
+    # source happened to list the player. Rotowire covers only expected starters,
+    # so every other player was rendering the literal string "N/A" beside a real
+    # projection -- visible now that the blend gives FFP-only players numbers
+    # good enough to reach a lineup.
+    squad_df = attach_matchups(squad_df, config.CURRENT_GAMEWEEK)
+
+    squad_df = blend_fixture_projections(squad_df, ffp_df)
+
+    # If predicted lineup, calculate optimal and assign captain
+    if is_predicted and not squad_df.empty:
+        # Use find_optimal_lineup to get best 11. Rank on the same column the team
+        # total is reported on (_calculate_projected_score prefers Proj_Blended),
+        # otherwise the XI and captain are chosen on raw Rotowire points while the
+        # score shown comes from the blend.
+        squad_df["Points"] = pd.to_numeric(squad_df["Points"], errors="coerce").fillna(0.0)
+        xi_col = "Proj_Blended" if "Proj_Blended" in squad_df.columns else "Points"
+        optimal_xi = find_optimal_lineup(squad_df.copy(), points_col=xi_col)
+
+        # Mark starting XI
+        optimal_players = optimal_xi["Player"].tolist()
+        squad_df["squad_position"] = squad_df["Player"].apply(
+            lambda x: optimal_players.index(x) + 1 if x in optimal_players else 12
+        )
+
+        # Assign captain to highest scorer in starting XI
+        starting_xi = squad_df[squad_df["squad_position"] <= 11].copy()
+        if not starting_xi.empty:
+            max_idx = starting_xi[xi_col].idxmax()
+            squad_df["is_captain"] = False
+            squad_df["multiplier"] = 1
+            squad_df.loc[max_idx, "is_captain"] = True
+            squad_df.loc[max_idx, "multiplier"] = 2
+
+    return squad_df, active_chip, is_predicted
+
+
+def _get_win_pct_color(pct: float) -> str:
+    """
+    Returns a color on a red-to-green gradient based on win percentage.
+    Uses a compressed scale so colors diverge more quickly from 50%.
+
+    0-35% = strong red
+    35-45% = red to yellow
+    45-55% = yellow (narrow band)
+    55-65% = yellow to green
+    65-100% = strong green
+    """
+    if pct <= 35:
+        # Strong red
+        return "rgb(220, 53, 69)"  # Bootstrap danger red
+    elif pct <= 45:
+        # Red to Yellow (35-45%)
+        ratio = (pct - 35) / 10
+        r = 220 + int((255 - 220) * ratio)  # 220 to 255
+        g = 53 + int((193 - 53) * ratio)    # 53 to 193
+        b = 69 - int((69 - 7) * ratio)      # 69 to 7
+        return f"rgb({r}, {g}, {b})"
+    elif pct <= 55:
+        # Yellow zone (45-55%) - narrow band
+        ratio = (pct - 45) / 10
+        r = 255 - int((255 - 200) * ratio)  # 255 to 200
+        g = 193 + int((200 - 193) * ratio)  # 193 to 200
+        b = 7 + int((80 - 7) * ratio)       # 7 to 80
+        return f"rgb({r}, {g}, {b})"
+    elif pct <= 65:
+        # Yellow to Green (55-65%)
+        ratio = (pct - 55) / 10
+        r = 200 - int((200 - 40) * ratio)   # 200 to 40
+        g = 200 - int((200 - 167) * ratio)  # 200 to 167
+        b = 80 - int((80 - 69) * ratio)     # 80 to 69
+        return f"rgb({r}, {g}, {b})"
+    else:
+        # Strong green (65%+)
+        return "rgb(40, 167, 69)"  # Bootstrap success green
+
+
+# ============================================================================
+# The page, as data
+# ============================================================================
+def squad_provenance(team_id, bootstrap, current_gw) -> List[tuple]:
+    """``[(kind, text), ...]`` saying where the user's own squad came from.
+
+    Between gameweeks it is the squad registered at the *last* deadline, since
+    FPL publishes neither pending transfers nor an active chip until the next
+    deadline passes -- so a manager who had just played a wildcard once saw
+    the old team presented as current. ``kind`` is warning / success / caption.
+    """
+    if not team_id:
+        return []
+    resolution = resolve_classic_squad(team_id, bootstrap, current_gw)
+    if not resolution.ok:
+        return []
+    if resolution.auth_status == STATUS_EXPIRED:
+        return [("warning",
+                 "⚠️ Your FPL sign-in has expired, so this page is showing your "
+                 f"**last-deadline** squad — any GW{resolution.target_gw} transfers or an "
+                 "active chip are missing. Re-paste your session cookie on the "
+                 "🆔 League Setup page.")]
+    if resolution.source == SOURCE_MY_TEAM:
+        chip = resolution.active_chip
+        if chip:
+            return [("success",
+                     f"✅ **{CHIP_LABELS.get(chip, chip)}** is active for "
+                     f"GW{resolution.target_gw} — showing your live squad from your FPL account.")]
+        return [("caption", f"✅ {resolution.provenance}")]
+    if resolution.local_stale:
+        names = ", ".join(str(t.get("element_out")) for t in resolution.local_stale)
+        return [("warning",
+                 f"⚠️ You logged transfer(s) locally that FPL does not show in your squad "
+                 f"(out: {names}). They have been left out of these projections.")]
+    if resolution.is_stale:
+        out = [("warning", f"⚠️ {resolution.provenance}")]
+        if resolution.auth_status == STATUS_NO_AUTH:
+            out.append(("caption",
+                        "Connect your FPL account on the 🆔 League Setup page to show your "
+                        "live squad here, including transfers made before the deadline."))
+        return out
+    if resolution.provenance:
+        return [("caption", resolution.provenance)]
+    return []
+
+
+def league_view(league_id) -> Optional[Dict[str, Any]]:
+    """The league's standings payload and whether it is head-to-head."""
+    data = get_league_standings(league_id)
+    if not data:
+        return None
+    info = data.get("league", {})
+    is_h2h = info.get("league_type", "x") == "s" or info.get("scoring", "c") == "h"
+    return {"data": data, "info": info, "is_h2h": is_h2h}
+
+
+def _projections():
+    try:
+        url = config.ROTOWIRE_URL
+        if url:
+            return get_rotowire_player_projections(url)
+    except Exception:
+        pass
+    return None
+
+
+def h2h_context(league_id, current_gw) -> Dict[str, Any]:
+    """Everything an H2H league's page reads once. ``status`` is
+    ``no_bootstrap``, ``no_matches``, ``no_gw_matches``, ``no_valid`` or ``ok``."""
+    bootstrap = get_classic_bootstrap_static()
+    if not bootstrap:
+        return {"status": "no_bootstrap"}
+    started = _is_gameweek_started(current_gw, bootstrap)
+    live = started and is_gameweek_live(current_gw)
+    ctx = {"status": "ok", "gw": current_gw, "bootstrap": bootstrap, "started": started,
+           "live": live, "league_id": league_id,
+           "provenance": [] if started else squad_provenance(
+               config.FPL_CLASSIC_TEAM_ID, bootstrap, current_gw)}
+    ctx["live_stats"] = get_live_gameweek_stats(current_gw) if live else {}
+    matches_data = get_h2h_league_matches(league_id, event=current_gw)
+    if not matches_data or not matches_data.get("results"):
+        return {**ctx, "status": "no_matches"}
+    gw_matches = [m for m in matches_data["results"] if m.get("event") == current_gw]
+    if not gw_matches:
+        return {**ctx, "status": "no_gw_matches"}
+    fixtures = []
+    for match in gw_matches:
+        e1, e2 = match.get("entry_1_entry"), match.get("entry_2_entry")
+        n1, n2 = match.get("entry_1_name", "Unknown"), match.get("entry_2_name", "Unknown")
+        if e1 and e2:
+            fixtures.append({"display": f"{n1} vs {n2}", "team1_id": e1, "team2_id": e2,
+                             "team1_name": n1, "team2_name": n2})
+    if not fixtures:
+        return {**ctx, "status": "no_valid"}
+    ctx["fixtures"] = fixtures
+    ctx["projections"] = _projections()
+    ctx["ffp_feed"] = get_ffp_feed()
+    ctx["ffp_df"] = ctx["ffp_feed"].df
+    ctx["sigma"] = 15.0
+    my_team = config.FPL_CLASSIC_TEAM_ID
+    ctx["default_index"] = next((i for i, f in enumerate(fixtures)
+                                 if my_team and my_team in (f["team1_id"], f["team2_id"])), 0)
+    return ctx
+
+
+def h2h_caption(ctx) -> str:
+    if ctx["live"]:
+        return "🔴 **LIVE**: Scores update as players finish. Projected points shown for players yet to play."
+    return f"Win probability model: P(A>B) = Φ((μA−μB)/√(2σ²)); σ≈{ctx['sigma']:.2f} (default)"
+
+
+def _side(team_id, ctx):
+    squad, chip, predicted = _get_team_squad_and_lineup(
+        team_id, ctx["gw"], ctx["bootstrap"], ctx["projections"], ctx["started"],
+        ffp_df=ctx["ffp_df"])
+    return squad, chip, predicted
+
+
+def h2h_overview(ctx, progress=None) -> List[Dict[str, Any]]:
+    """Every fixture's projected (or live) score and win probability, from the
+    same squads and scoring the detail view uses."""
+    live, live_stats, sigma = ctx["live"], ctx["live_stats"] or {}, ctx["sigma"]
+    denom = math.sqrt(2.0 * (sigma ** 2)) if sigma > 0 else 1.0
+    rows = []
+    for i, fixture in enumerate(ctx["fixtures"]):
+        try:
+            squad_1, chip_1, _ = _side(fixture["team1_id"], ctx)
+            squad_2, chip_2, _ = _side(fixture["team2_id"], ctx)
+            if squad_1.empty or squad_2.empty:
+                continue
+            if live and live_stats:
+                squad_1, _ = _apply_auto_subs(squad_1, live_stats, ctx["bootstrap"], gw=ctx["gw"])
+                squad_2, _ = _apply_auto_subs(squad_2, live_stats, ctx["bootstrap"], gw=ctx["gw"])
+            orig_1 = _calculate_projected_score(squad_1, chip_1)
+            orig_2 = _calculate_projected_score(squad_2, chip_2)
+            if live and live_stats:
+                squad_1 = _blend_live_with_squad(squad_1, live_stats)
+                squad_2 = _blend_live_with_squad(squad_2, live_stats)
+                blended_1 = _calculate_projected_score(squad_1, chip_1, use_blended=True)
+                blended_2 = _calculate_projected_score(squad_2, chip_2, use_blended=True)
+                live_1 = _calculate_live_score(squad_1, chip_1)
+                live_2 = _calculate_live_score(squad_2, chip_2)
+            else:
+                blended_1, blended_2, live_1, live_2 = orig_1, orig_2, None, None
+            p1 = _normal_cdf((blended_1 - blended_2) / denom)
+            rows.append({"team1": fixture["team1_name"], "blended1": blended_1, "live1": live_1,
+                         "orig1": orig_1, "pct1": p1 * 100, "pct2": (1.0 - p1) * 100,
+                         "blended2": blended_2, "live2": live_2, "orig2": orig_2,
+                         "team2": fixture["team2_name"]})
+        except Exception:
+            continue
+        finally:
+            if progress:
+                progress((i + 1) / len(ctx["fixtures"]))
+    return rows
+
+
+def lineup_cards(squad_df: pd.DataFrame, is_live: bool, active_chip=None) -> List[Dict[str, Any]]:
+    """A side's XI (all fifteen under Bench Boost) grouped by position, each
+    card with what it shows: name, club, fixture, captaincy, live status and
+    points, and the sources leaving him out where the projected XIs split."""
+    df = squad_df.copy() if active_chip == "bboost" else squad_df[squad_df["squad_position"] <= 11].copy()
+    groups = []
+    for code in ['G', 'D', 'M', 'F']:
+        info = POSITIONS.get(code, {'name': code, 'color': '#888'})
+        players = df[df['Position'] == code]
+        if players.empty:
+            continue
+        cards = []
+        for _, row in players.iterrows():
+            proj_pts = pd.to_numeric(row.get("Points", 0), errors="coerce") or 0
+            display_pts = pd.to_numeric(row.get("Proj_Blended"), errors="coerce") or proj_pts
+            is_captain = bool(row.get("is_captain", False))
+            card = {"name": display_of(row, default="Unknown"), "team": row.get("Team", ""),
+                    "matchup": row.get("Matchup", ""), "is_captain": is_captain,
+                    "status": None, "live": None, "proj": None, "xi_out": xi_split_sources(row)}
+            if is_live and "Has_Played" in row.index:
+                live_pts = row.get("Live_Points", 0) or 0
+                has_played = bool(row.get("Has_Played", False))
+                card["status"] = live_player_status(
+                    has_played, bool(row.get("Fixture_Finished", False)),
+                    bool(row.get("Fixture_Started", False)))
+                if is_captain:
+                    mult = 3 if active_chip == "3xc" else 2
+                    card["live"] = live_pts * mult if has_played else live_pts
+                    card["proj"] = display_pts * mult
+                else:
+                    card["live"], card["proj"] = live_pts, display_pts
+            else:
+                card["proj"] = display_pts * (3 if active_chip == "3xc" else 2) if is_captain else display_pts
+            cards.append(card)
+        groups.append({"position": code, "name": info['name'], "color": info['color'], "players": cards})
+    return groups
+
+
+def bench_cards(bench_df: pd.DataFrame, is_live: bool, active_chip=None) -> List[Dict[str, Any]]:
+    """The bench in auto-sub order -- the reserve keeper first, then the
+    outfield three by projection. Empty under Bench Boost, where all fifteen
+    are already in the lineup."""
+    if bench_df.empty or active_chip == "bboost":
+        return []
+    bench_df = bench_df.copy()
+    bench_df['Points'] = pd.to_numeric(bench_df.get('Points', 0), errors='coerce').fillna(0.0)
+    bench_df['Proj_Blended'] = pd.to_numeric(bench_df.get('Proj_Blended'), errors='coerce').fillna(bench_df['Points'])
+    sort_col = 'Proj_Blended' if bench_df['Proj_Blended'].gt(0).any() else 'Points'
+    gk_rows = bench_df[bench_df['Position'] == 'G'] if 'Position' in bench_df.columns else pd.DataFrame()
+    out_rows = (bench_df[bench_df['Position'] != 'G'].sort_values(sort_col, ascending=False)
+                if 'Position' in bench_df.columns else bench_df.sort_values(sort_col, ascending=False))
+    ordered = pd.concat([gk_rows, out_rows])
+    labels = ['GK Sub'] + [f'{i+1}{"st" if i==0 else "nd" if i==1 else "rd"} Sub' for i in range(len(out_rows))]
+    cards = []
+    for i, (_, row) in enumerate(ordered.iterrows()):
+        team, position = row.get('Team', ''), row.get('Position', '')
+        proj_pts = row.get('Points', 0) or 0
+        card = {"label": labels[i] if i < len(labels) else f'{i}th Sub',
+                "name": display_of(row, default="Unknown"),
+                "meta": f"{team} · {position}" if team and position else team or position,
+                "proj": row.get('Proj_Blended') or proj_pts, "status": None, "live": None}
+        if is_live and 'Has_Played' in row.index:
+            card["live"] = row.get('Live_Points', 0) or 0
+            card["status"] = live_player_status(
+                bool(row.get('Has_Played', False)), bool(row.get('Fixture_Finished', False)),
+                bool(row.get('Fixture_Started', False)))
+        cards.append(card)
+    return cards
+
+
+def xi_split_sources(row) -> List[str]:
+    """The projected-XI sources leaving him out, where another names him --
+    empty unless they genuinely disagree (a source with no opinion is no vote).
+    """
+    out_names, in_names = [], []
+    for key, label in _XI_SOURCE_LABELS.items():
+        val = pd.to_numeric(row.get("Start_XI__%s" % key), errors="coerce")
+        if pd.isna(val):
+            continue
+        (out_names if float(val) <= 0 else in_names).append(label)
+    return out_names if (out_names and in_names) else []
+
+
+def _captain_info(squad_1, squad_2, live, predicted):
+    cap_1 = squad_1[squad_1['is_captain'] == True] if 'is_captain' in squad_1.columns else pd.DataFrame()  # noqa: E712
+    cap_2 = squad_2[squad_2['is_captain'] == True] if 'is_captain' in squad_2.columns else pd.DataFrame()  # noqa: E712
+    if cap_1.empty and cap_2.empty:
+        return None
+    col = 'Blended_Points' if (live and 'Blended_Points' in squad_1.columns) else 'Points'
+
+    def one(rows):
+        if rows.empty:
+            return "N/A", 0, 2
+        r = rows.iloc[0]
+        return (display_of(r, default="N/A"), float(r.get(col, 0) or 0),
+                int(r.get('multiplier', 2) or 2))
+    n1, p1, m1 = one(cap_1)
+    n2, p2, m2 = one(cap_2)
+    return {"team1_captain": n1, "team1_captain_pts": p1, "team1_multiplier": m1,
+            "team2_captain": n2, "team2_captain_pts": p2, "team2_multiplier": m2,
+            "is_predicted": predicted}
+
+
+def h2h_detail(ctx, fixture) -> Optional[Dict[str, Any]]:
+    """One fixture in full, or None where either squad cannot be loaded."""
+    live, live_stats, bootstrap, gw = ctx["live"], ctx["live_stats"], ctx["bootstrap"], ctx["gw"]
+    squad_1, chip_1, predicted_1 = _side(fixture["team1_id"], ctx)
+    squad_2, chip_2, predicted_2 = _side(fixture["team2_id"], ctx)
+    if squad_1.empty or squad_2.empty:
+        return None
+    subs_1, subs_2 = [], []
+    if live and live_stats:
+        squad_1, subs_1 = _apply_auto_subs(squad_1, live_stats, bootstrap, gw=gw)
+        squad_2, subs_2 = _apply_auto_subs(squad_2, live_stats, bootstrap, gw=gw)
+        squad_1 = _blend_live_with_squad(squad_1, live_stats)
+        squad_2 = _blend_live_with_squad(squad_2, live_stats)
+    bench_1 = squad_1[squad_1['squad_position'] > 11].sort_values('squad_position').copy()
+    bench_2 = squad_2[squad_2['squad_position'] > 11].sort_values('squad_position').copy()
+    orig_1 = _calculate_projected_score(squad_1, chip_1)
+    orig_2 = _calculate_projected_score(squad_2, chip_2)
+    if live and live_stats:
+        score_1 = _calculate_projected_score(squad_1, chip_1, use_blended=True)
+        score_2 = _calculate_projected_score(squad_2, chip_2, use_blended=True)
+        live_1, live_2 = _calculate_live_score(squad_1, chip_1), _calculate_live_score(squad_2, chip_2)
+    else:
+        score_1, score_2, live_1, live_2 = orig_1, orig_2, None, None
+    sigma = ctx["sigma"]
+    denom = math.sqrt(2.0 * (sigma ** 2)) if sigma > 0 else 1.0
+    p1 = _normal_cdf((score_1 - score_2) / denom)
+    n1, n2 = fixture["team1_name"], fixture["team2_name"]
+    subs = [f"{n1}: {o} -> {i}" for o, i in subs_1] + [f"{n2}: {o} -> {i}" for o, i in subs_2]
+    starters_1 = squad_1.copy() if chip_1 == 'bboost' else squad_1[squad_1['squad_position'] <= 11].copy()
+    starters_2 = squad_2.copy() if chip_2 == 'bboost' else squad_2[squad_2['squad_position'] <= 11].copy()
+    diff_col = 'Blended_Points' if (live and 'Blended_Points' in starters_1.columns) else 'Points'
+    diffs = compute_key_differentials(starters_1, starters_2, n1, n2, points_col=diff_col)
+
+    def side(name, squad, bench, chip, predicted, score, orig, live_pts):
+        return {"name": name, "chip": chip, "predicted": predicted, "score": score,
+                "pre_match": orig, "live": live_pts,
+                "lineup": lineup_cards(squad, live, chip), "bench": bench_cards(bench, live, chip),
+                "squad": squad, "bench_frame": bench}
+    return {"p_team1": p1, "subs": subs, "diffs": diffs,
+            "captain_info": _captain_info(squad_1, squad_2, live, predicted_1 or predicted_2),
+            "any_predicted": predicted_1 or predicted_2,
+            "teams": [side(n1, squad_1, bench_1, chip_1, predicted_1, score_1, orig_1, live_1),
+                      side(n2, squad_2, bench_2, chip_2, predicted_2, score_2, orig_2, live_2)]}
+
+
+def h2h_history(league_id, fixture) -> Optional[Dict[str, Any]]:
+    h2h = get_classic_h2h_record(league_id, fixture["team1_id"], fixture["team2_id"])
+    total = h2h["wins"] + h2h["draws"] + h2h["losses"]
+    if total <= 0:
+        return None
+    matches = (pd.DataFrame([{"Gameweek": f"GW{m['gameweek']}",
+                              fixture["team1_name"]: m["my_pts"],
+                              fixture["team2_name"]: m["opp_pts"], "Result": m["outcome"]}
+                             for m in reversed(h2h["matches"])])
+               if h2h["matches"] else None)
+    return {"wins": h2h["wins"], "draws": h2h["draws"], "losses": h2h["losses"],
+            "t1_pct": h2h["wins"] / total * 100, "t2_pct": h2h["losses"] / total * 100,
+            "matches": matches}
+
+
+def leaderboard_context(current_gw) -> Dict[str, Any]:
+    """What a total-points league's table reads once; ``status`` is
+    ``no_bootstrap`` or ``ok``."""
+    bootstrap = get_classic_bootstrap_static()
+    if not bootstrap:
+        return {"status": "no_bootstrap"}
+    started = _is_gameweek_started(current_gw, bootstrap)
+    live = started and is_gameweek_live(current_gw)
+    projections = _projections()
+    feed = get_ffp_feed()
+    return {"status": "ok", "gw": current_gw, "bootstrap": bootstrap, "started": started,
+            "live": live, "projections": projections, "ffp_feed": feed, "ffp_df": feed.df,
+            "projections_available": projections is not None and not projections.empty,
+            "provenance": [] if started else squad_provenance(
+                config.FPL_CLASSIC_TEAM_ID, bootstrap, current_gw),
+            "live_stats": get_live_gameweek_stats(current_gw) if live else {}}
+
+
+def my_team_name():
+    my_team_id = config.FPL_CLASSIC_TEAM_ID
+    if my_team_id:
+        entry = get_entry_details(my_team_id)
+        if entry:
+            return entry.get("name")
+    return None
+
+
+def leaderboard(ctx, results, num_teams, progress=None) -> Dict[str, Any]:
+    """Every analysed team's projected gameweek and total, the projected rank
+    and the movement it implies. ``df`` is the full frame, ``table`` the
+    displayed one."""
+    live, live_stats = ctx["live"], ctx["live_stats"]
+    rows, any_predicted = [], False
+    for i, entry in enumerate(results[:num_teams]):
+        team_id, team_name = entry.get("entry"), entry.get("entry_name", "Unknown")
+        squad_df, chip, predicted = _get_team_squad_and_lineup(
+            team_id, ctx["gw"], ctx["bootstrap"], ctx["projections"], ctx["started"],
+            ffp_df=ctx["ffp_df"])
+        any_predicted = any_predicted or predicted
+        projected_gw, live_gw, blended_gw = 0.0, 0, 0.0
+        if not squad_df.empty:
+            if live and live_stats:
+                squad_df, _ = _apply_auto_subs(squad_df, live_stats, ctx["bootstrap"], gw=ctx["gw"])
+            projected_gw = _calculate_projected_score(squad_df, chip)
+            if live and live_stats:
+                squad_df = _blend_live_with_squad(squad_df, live_stats)
+                blended_gw = _calculate_projected_score(squad_df, chip, use_blended=True)
+                live_gw = _calculate_live_score(squad_df, chip)
+            else:
+                blended_gw = projected_gw
+        current_total = entry.get("total", 0)
+        rows.append({"team_id": team_id, "Team": team_name,
+                     "Manager": entry.get("player_name", "Unknown"),
+                     "Current Rank": entry.get("rank", i + 1), "Current Total": current_total,
+                     "Live GW": live_gw, "Proj GW": projected_gw, "Blended GW": blended_gw,
+                     "Proj Total": current_total + blended_gw,
+                     "Chip": chip.upper() if chip else "", "Predicted": predicted})
+        if progress:
+            progress((i + 1) / num_teams, f"Processing {team_name}...")
+    df = pd.DataFrame(rows)
+    df = df.sort_values("Proj Total", ascending=False).reset_index(drop=True)
+    df["Proj Rank"] = df.index + 1
+    df["Movement"] = df.apply(lambda r: _format_movement(r["Current Rank"], r["Proj Rank"]), axis=1)
+    df = df.sort_values("Current Rank").reset_index(drop=True)
+    if live:
+        table = df[["Current Rank", "Team", "Manager", "Current Total", "Live GW", "Blended GW",
+                    "Proj GW", "Proj Total", "Proj Rank", "Movement", "Chip"]].copy()
+        table.columns = ["Rank", "Team", "Manager", "Current", "Live GW", "Blended GW",
+                         "Orig Proj", "Proj Total", "Proj Rank", "Movement", "Chip"]
+        for c in ("Blended GW", "Orig Proj", "Proj Total"):
+            table[c] = table[c].apply(lambda x: f"{x:.1f}")
+    else:
+        table = df[["Current Rank", "Team", "Manager", "Current Total", "Proj GW", "Proj Total",
+                    "Proj Rank", "Movement", "Chip"]].copy()
+        table.columns = ["Rank", "Team", "Manager", "Current", "Proj GW", "Proj Total",
+                         "Proj Rank", "Movement", "Chip"]
+        for c in ("Proj GW", "Proj Total"):
+            table[c] = table[c].apply(lambda x: f"{x:.1f}")
+    return {"df": df, "table": table, "any_predicted": any_predicted}
+
+
+def my_leaderboard_line(df, team_name, live) -> Optional[str]:
+    if not team_name:
+        return None
+    mine = df[df["Team"] == team_name]
+    if mine.empty:
+        return None
+    row = mine.iloc[0]
+    if live:
+        return (f"**Your Team ({team_name}):** "
+                f"Current Rank: {row['Current Rank']} | "
+                f"Live GW: {row['Live GW']} | "
+                f"Blended GW: {row['Blended GW']:.1f} | "
+                f"Projected Total: {row['Proj Total']:.1f} | "
+                f"Projected Rank: {row['Proj Rank']} ({row['Movement']})")
+    return (f"**Your Team ({team_name}):** "
+            f"Current Rank: {row['Current Rank']} | "
+            f"Projected GW: {row['Proj GW']:.1f} | "
+            f"Projected Total: {row['Proj Total']:.1f} | "
+            f"Projected Rank: {row['Proj Rank']} ({row['Movement']})")
+
+
+def win_pct_color(pct: float) -> str:
+    return _get_win_pct_color(pct)

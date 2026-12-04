@@ -38,7 +38,7 @@ from scripts.common.optimization import best_xi_index
 from scripts.common.player_pool import blended_pool, squad_frame
 from scripts.common.price_signals import build_price_data, squad_price_pressure
 from scripts.common.text_helpers import _map_position_to_rw
-from scripts.classic.fixture_projections import _is_gameweek_started
+from scripts.classic.fixture_service import _is_gameweek_started
 from scripts.fpl.injuries import get_fpl_availability_df
 
 _logger = get_logger("fpl_app.classic.my_week")
