@@ -470,12 +470,12 @@ class TestClassicTransfersPage:
 
 class TestFreeHitPage:
     def test_smoke(self, mock_all_utils):
-        with patch("scripts.classic.free_hit.get_rotowire_player_projections", return_value=pd.DataFrame()), \
-             patch("scripts.classic.free_hit.get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
-             patch("scripts.classic.free_hit.get_current_gameweek", return_value=25), \
-             patch("scripts.classic.free_hit.get_entry_details", return_value={"name": "Test", "id": 1}), \
-             patch("scripts.classic.free_hit.get_classic_team_picks", return_value=None), \
-             patch("scripts.classic.free_hit.position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
+        with patch("scripts.classic.free_hit_service.get_rotowire_player_projections", return_value=pd.DataFrame()), \
+             patch("scripts.classic.free_hit_service.get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
+             patch("scripts.classic.free_hit_service.get_current_gameweek", return_value=25), \
+             patch("scripts.classic.free_hit_service.get_squad_budget", return_value=(100.0, "default")), \
+             patch("scripts.classic.free_hit_service.availability_note", return_value=None), \
+             patch("scripts.classic.free_hit_service.position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
              patch("scripts.classic.free_hit.show_api_error"):
             from scripts.classic.free_hit import show_free_hit_page
             show_free_hit_page()

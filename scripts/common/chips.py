@@ -670,3 +670,41 @@ def best_week(values: Dict[int, float],
         if best is None or float(val) > best[1] + 1e-9:
             best = (int(gw), float(val))
     return best
+
+
+def availability_note(chip: str, team_id, current_gw: int) -> Optional[tuple]:
+    """``(kind, text)`` saying whether ``chip`` can be played now, and when it
+    next can -- or None where there is nothing to say or it cannot be checked.
+
+    Reads FPL's published windows rather than assuming, so a spent chip names
+    the gameweek its next window opens instead of reading as gone. Shared by
+    the Free Hit and Wildcard optimizers, which each carried an identical copy.
+    Context, never a block: planning ahead is a good reason to be on either page.
+    """
+    if not team_id:
+        return None
+    try:
+        from scripts.common.fpl_classic_api import (
+            get_classic_bootstrap_static, get_classic_team_history,
+        )
+        status = chip_status_from_bootstrap(
+            get_classic_bootstrap_static(), get_classic_team_history(team_id), current_gw)
+    except Exception as exc:
+        _logger.warning("Could not resolve chip availability: %s", exc)
+        return None
+    label = CHIP_LABELS.get(chip, chip)
+    state = (status.get("states") or {}).get(chip)
+    played = ", ".join(f"GW{e}" for e in (getattr(state, "used_in", ()) or ()))
+    spent = f" (played {played})" if played else ""
+    if chip in status.get("available", []):
+        left = getattr(state, "gws_left", None)
+        expires = getattr(state, "expires_after", None)
+        if left and expires:
+            return ("caption", f"✅ Your {label} is available — {left} gameweek"
+                               f"{'s' if left != 1 else ''} left to use it (through GW{expires}).")
+        return ("caption", f"✅ Your {label} is available this gameweek.")
+    if chip in status.get("available_later", []):
+        opens = getattr(state, "next_window_opens", None) or status.get("slot2_first_gw", 20)
+        return ("caption", f"ℹ️ Your {label} is spent for this half{spent} — the next one opens "
+                           f"**GW{opens}**. Planning ahead is fine; it cannot be played yet.")
+    return ("caption", f"⚠️ You have no {label} left this season{spent}.")
