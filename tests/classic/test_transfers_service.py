@@ -60,3 +60,8 @@ def test_the_blank_alert_prices_the_best_affordable_replacement():
     msg = svc.blank_alert({"current_gw": 20, "bank": 10},
                           {"squad_df": squad, "available": available, "blanking_team_ids": {1}})
     assert "~5.5 pts" in msg and "worth a **−4 hit**" in msg
+
+
+def test_a_rounded_zero_is_not_a_cost():
+    leg = {"net_cost": -3.8, "delta": -0.0448}
+    assert "-0.0" not in svc._plan_leg_rationale(leg, 17.6)

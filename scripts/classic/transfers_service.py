@@ -953,7 +953,12 @@ def build_transfer_plan(pool: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
     outs["Sell_Price"] = outs.apply(_selling_price, axis=1) / 10.0
     outs["Plan_Score"] = build_plan_scores(outs, w_now, w_next3)
 
-    legs = pair_transfer_legs(outs, ins, score_col="Plan_Score")
+    # Legs are named by the common name: `Player` on this page's frames is
+    # FPL's web_name ("B.Fernandes"), and the legs are what a manager reads.
+    legs = pair_transfer_legs(
+        outs, ins, score_col="Plan_Score",
+        name_col="Display_Name" if "Display_Name" in outs.columns and "Display_Name" in ins.columns
+        else "Player")
     released = sum(leg["out_price"] for leg in legs)
     spent = sum(leg["in_price"] for leg in legs)
     bank_before = float(bank or 0) / 10.0
@@ -986,6 +991,9 @@ def _plan_leg_rationale(leg: Dict, released: float) -> str:
     """
     net = leg["net_cost"]
     delta = leg.get("delta")
+    # Rounded first, so -0.04 reads as no change rather than "a cost of -0.0".
+    if delta is not None and round(delta, 1) == 0:
+        delta = 0.0
     delta_txt = f"{delta:+.1f} pts/GW" if delta is not None else ""
     if net < -0.05:
         return (f"Frees £{-net:.1f}m for the rest of the plan"
@@ -1373,14 +1381,14 @@ def _build_transfer_suggestions(squad_df: pd.DataFrame, available_df: pd.DataFra
             "drop_id": drop_row.get("Player_ID"),
             "add_id": add_row.get("Player_ID"),
             "drop_player": display_of(drop_row),
-            "drop_full_name": drop_row.get("Full Name") or drop_row["Player"],
+            "drop_full_name": display_of(drop_row, default=drop_row.get("Full Name") or drop_row["Player"]),
             "drop_team": drop_row["Team"],
             "drop_price": f"£{drop_row['now_cost']/10:.1f}m",
             "drop_form": f"{drop_form_val:.1f}",
             "drop_season_pts": drop_row.get("total_points", 0),
             "drop_injury": drop_injury,
             "add_player": display_of(add_row),
-            "add_full_name": add_row.get("Full Name") or add_row["Player"],
+            "add_full_name": display_of(add_row, default=add_row.get("Full Name") or add_row["Player"]),
             "add_team": add_row["Team"],
             "add_price": f"£{add_row['now_cost']/10:.1f}m",
             "add_form": f"{add_form_val:.1f}",
@@ -1481,7 +1489,7 @@ def _plan_card(drop_row, add_row, pos_labels: Dict, depth_map: Optional[Dict],
         "position": pos_labels.get(pos, pos),
         "score_diff": float(add_row.get("Transfer Score", 0)) - float(drop_row.get("Keep Score", 0)),
         "drop_player": display_of(drop_row),
-        "drop_full_name": drop_row.get("Full Name") or drop_row["Player"],
+        "drop_full_name": display_of(drop_row, default=drop_row.get("Full Name") or drop_row["Player"]),
         "drop_team": drop_row["Team"],
         "drop_price": f"£{_selling_price(drop_row)/10:.1f}m",
         "drop_form": f"{float(drop_row.get(drop_form_col, 0) or 0):.1f}",
@@ -1489,7 +1497,7 @@ def _plan_card(drop_row, add_row, pos_labels: Dict, depth_map: Optional[Dict],
         "drop_injury": _get_availability_indicator(
             drop_row.get("chance_of_playing_next_round"), drop_row.get("news", "")),
         "add_player": display_of(add_row),
-        "add_full_name": add_row.get("Full Name") or add_row["Player"],
+        "add_full_name": display_of(add_row, default=add_row.get("Full Name") or add_row["Player"]),
         "add_team": add_row["Team"],
         "add_price": f"£{add_row['now_cost']/10:.1f}m",
         "add_form": f"{float(add_row.get(add_form_col, 0) or 0):.1f}",
@@ -2008,6 +2016,7 @@ def squad_table(ctx, a) -> pd.DataFrame:
     """Your fifteen by Keep Score, weakest first."""
     squad_df, all_players = a["squad_df"], a["all_players"]
     d = squad_df.sort_values("Keep Score", ascending=True).copy()
+    d["Player"] = display_series(d)   # the common name, not web_name ("B.Fernandes")
     d["Status"] = d.apply(lambda r: _get_availability_indicator(r["chance_of_playing_next_round"], r["news"]), axis=1)
     d["Pos_Rank"] = positional_rank(d, all_players, "total_points", ref_value_col="total_points")
     form_col = "HealthyForm" if "HealthyForm" in d.columns else "form"
@@ -2031,6 +2040,7 @@ def squad_table(ctx, a) -> pd.DataFrame:
 def targets_table(a, n: int = 20) -> pd.DataFrame:
     """The best available players by Transfer Score, every position."""
     t = a["available"].head(n).copy()
+    t["Player"] = display_series(t)
     t["Status"] = t.apply(lambda r: _get_availability_indicator(r["chance_of_playing_next_round"], r["news"]), axis=1)
     t["Price_Change"] = t["cost_change_event"].apply(_format_price_change)
     t["Rush"] = t["transfers_in_event"].apply(lambda x: "🔥" if int(x or 0) > 200_000 else "")
@@ -2063,6 +2073,7 @@ def position_table(a, code: str, n: int = 10) -> Optional[pd.DataFrame]:
     t = a["available"][a["available"]["Position"] == code].head(n).copy()
     if t.empty:
         return None
+    t["Player"] = display_series(t)
     cols = [c for c in ["Player", "Team", "now_cost", "form", "total_points", "Proj", "Proj_Src",
                         "selected_by_percent", "AvgFDR", "1GW", "ROS", "Transfer Score"] if c in t.columns]
     show = t[cols].copy()
