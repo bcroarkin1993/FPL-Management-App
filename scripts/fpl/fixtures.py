@@ -2,8 +2,6 @@
 window, and the schedule day by day. The logic is in
 ``scripts/fpl/fixtures_service.py``, which the React app reads too."""
 
-import random
-
 import pandas as pd
 import streamlit as st
 
@@ -111,19 +109,18 @@ def show_club_fixtures_section():
     fixtures_raw = svc.fetch_fixtures_range(start_gw, end_gw)
     club_long = svc.club_fixtures_long(fixtures_raw)
 
-    st.markdown("### 🔔 Discord Alerts")
-    alerts = svc.alerts_view(fixtures_raw)
-    if not alerts:
-        st.info("No upcoming fixtures found — alerts will show once new fixtures are listed.")
+    st.markdown("### ⏰ Next Deadlines")
+    nxt = svc.next_deadlines()
+    if not nxt:
+        st.info("Could not read FPL's published deadlines.")
     else:
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            st.metric("Next Kickoff (ET)", alerts["kickoff"])
-        with c2:
-            st.metric("Transaction Deadline (ET)", alerts["deadline"])
-        with c3:
-            st.metric("Last 30-min Reminder", alerts["last30"])
-        st.caption("Deadline uses kickoff − 25h30m per your rule of thumb.")
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric(f"GW{nxt['gameweek']} Deadline", nxt["deadline"])
+        c2.metric("Draft Waivers", nxt["waivers"] or "—")
+        c3.metric("Draft Trades (approval)", nxt["trades"] or "—")
+        c4.metric("First Kickoff", nxt["kickoff"] or "—")
+        st.caption("Published by FPL for each gameweek. Test the Discord reminders on the "
+                   "**Alert Settings** page.")
 
     st.subheader("All Clubs — Sorted Fixture List")
     render_styled_table(
@@ -137,8 +134,9 @@ def show_club_fixtures_section():
         st.subheader("🔎 Team Fixture Table")
         clubs = svc.clubs_available(club_long)
         if clubs:
-            default_idx = clubs.index(random.choice(clubs))
-            team_pick = st.selectbox("Select a team", options=clubs, index=default_idx)
+            # The first club, not a random one: a random default changed the
+            # table on every rerun, a filter tick included.
+            team_pick = st.selectbox("Select a team", options=clubs, index=0)
             render_styled_table(
                 svc.team_table(club_long, team_pick),
                 col_formats={"FDR": "{:.1f}"},

@@ -17,6 +17,7 @@ import requests
 
 import config
 from scripts.common.cache import cached_api_call
+from scripts.common.fpl_classic_api import get_classic_bootstrap_static
 
 try:
     from zoneinfo import ZoneInfo
@@ -27,7 +28,8 @@ except Exception:  # pragma: no cover - zoneinfo ships with 3.9+
 
 # ---------- FPL helpers ----------
 def teams_reference() -> Tuple[pd.DataFrame, dict, dict]:
-    data = requests.get("https://fantasy.premierleague.com/api/bootstrap-static/", timeout=30).json()
+    # The cached bootstrap: this ran an uncached request four times a render.
+    data = get_classic_bootstrap_static() or {}
     teams_df = pd.DataFrame(data.get("teams", []))[["id", "name", "short_name"]].rename(
         columns={"name": "Team", "short_name": "Short"}
     )
@@ -70,85 +72,51 @@ def fetch_fixtures_range(start_gw: int, end_gw: int) -> pd.DataFrame:
     return df
 
 
-def _flatten_fixtures(fixtures_raw):
-    """A flat list of match dicts from a list, or a {gw: [matches]} dict."""
-    if isinstance(fixtures_raw, dict):
-        flat = []
-        for gw, matches in fixtures_raw.items():
-            if not isinstance(matches, list):
-                continue
-            for m in matches:
-                if isinstance(m, dict):
-                    mm = dict(m)
-                    try:
-                        mm["_gw"] = int(gw)
-                    except Exception:
-                        mm["_gw"] = m.get("event")
-                    flat.append(mm)
-        return flat
-    elif isinstance(fixtures_raw, list):
-        return [m for m in fixtures_raw if isinstance(m, dict)]
-    return []
-
-
-def next_upcoming_kickoff_utc(fixtures_raw):
-    """The earliest upcoming kickoff (UTC), or None."""
-    matches = _flatten_fixtures(fixtures_raw)
-    now = datetime.now(timezone.utc)
-    upcoming_times = []
-    for m in matches:
-        if m.get("finished") is True:
-            continue
-        ko = m.get("kickoff_time")
-        if not ko:
-            continue
-        try:
-            ko_dt = datetime.fromisoformat(ko.replace("Z", "+00:00"))
-        except Exception:
-            continue
-        if ko_dt > now:
-            upcoming_times.append(ko_dt)
-    return min(upcoming_times) if upcoming_times else None
-
-
-def compute_deadline_et(kickoff_utc: datetime) -> datetime:
-    """Deadline is 25h30m before the first match kickoff, in ET."""
-    deadline_utc = kickoff_utc - timedelta(hours=25, minutes=30)
-    return deadline_utc.astimezone(_TZ)
-
-
-def compute_primary_alert_et(deadline_et: datetime, kickoff_et: datetime) -> datetime:
-    """Friday kickoff: Thursday 10:00 ET. Early Saturday: Thursday 18:00 ET.
-    Otherwise six hours before the deadline, rounded to the half hour."""
-    if kickoff_et.weekday() == 4:
-        return deadline_et.replace(hour=10, minute=0, second=0, microsecond=0)
-    if kickoff_et.weekday() == 5 and kickoff_et.hour <= 9:
-        thursday = (deadline_et - timedelta(days=1)).date()
-        return datetime.combine(thursday, datetime.min.time(), tzinfo=deadline_et.tzinfo).replace(hour=18)
-    cand = deadline_et - timedelta(hours=6)
-    minute = 0 if cand.minute < 30 else 30
-    return cand.replace(minute=minute, second=0, microsecond=0)
-
-
 def fmt_et(dt: datetime) -> str:
     return dt.strftime("%a %b %d, %I:%M %p ET")
 
 
-def alerts_view(fixtures_raw) -> Optional[Dict[str, str]]:
-    """The next kickoff and the deadlines derived from it; None if no
-    upcoming fixture is found."""
-    next_ko_utc = next_upcoming_kickoff_utc(fixtures_raw)
-    if not next_ko_utc:
+def next_deadlines(now: Optional[datetime] = None, events=None) -> Optional[Dict[str, Any]]:
+    """The next gameweek whose deadline is still ahead, with FPL's published
+    deadlines for it and its first kickoff; None if FPL cannot be read.
+
+    This replaced a panel that never rendered: it looked for the next kickoff
+    in a list or dict of fixtures and was handed a DataFrame, so it always
+    reported "No upcoming fixtures found" above a page of upcoming fixtures.
+    It also derived the deadline as kickoff - 25h30m, where FPL publishes
+    every gameweek's deadline, waiver and trade times outright -- and
+    shortens the waiver window for some gameweeks, which no offset can see.
+    """
+    from scripts.common.waiver_alerts import _draft_events, published_deadlines
+    now = now or datetime.now(timezone.utc)
+    events = events if events is not None else _draft_events()
+    upcoming = []
+    for e in events or []:
+        pub = published_deadlines(e.get("id"), events=events) if isinstance(e, dict) else None
+        if pub and pub.get("deadline") and pub["deadline"] > now:
+            upcoming.append((pub["deadline"], int(e["id"]), pub))
+    if not upcoming:
         return None
-    kickoff_et = next_ko_utc.astimezone(_TZ)
-    deadline_et = compute_deadline_et(next_ko_utc)
-    primary_et = compute_primary_alert_et(deadline_et, kickoff_et)
-    return {"kickoff": fmt_et(kickoff_et), "deadline": fmt_et(deadline_et),
-            "last30": fmt_et(deadline_et - timedelta(minutes=30)), "primary": fmt_et(primary_et)}
+    _, gw, pub = min(upcoming, key=lambda t: t[0])
+    fixtures = fetch_fixtures_range(gw, gw)
+    kickoff = None
+    if not fixtures.empty and "KickoffDT" in fixtures.columns:
+        kicks = fixtures["KickoffDT"].dropna()
+        kickoff = min(kicks) if len(kicks) else None
+    def stamp(dt):
+        # The waiver and trade deadlines close a day or two before the FPL
+        # one, so mid-week they are usually already gone; say so.
+        if dt is None:
+            return None
+        return fmt_et(dt) + (" — passed" if dt <= now else "")
+
+    return {"gameweek": gw, "deadline": stamp(pub["deadline"]),
+            "waivers": stamp(pub.get("waivers")), "trades": stamp(pub.get("trades")),
+            "kickoff": fmt_et(kickoff) if kickoff is not None else None}
 
 
 # ---------- tables ----------
-MATCH_COLUMNS = ["Gameweek", "Date (EST)", "Time (EST)", "Home Team", "Away Team", "Home FDR", "Away FDR"]
+MATCH_COLUMNS = ["Gameweek", "Date (ET)", "Time (ET)", "Home Team", "Away Team", "Home FDR", "Away FDR"]
 
 
 def match_table(fixtures_df: pd.DataFrame, team_filter=None) -> pd.DataFrame:
@@ -166,8 +134,8 @@ def match_table(fixtures_df: pd.DataFrame, team_filter=None) -> pd.DataFrame:
             dt = r["KickoffDT"]
             rows.append({
                 "Gameweek": int(r.get("event")),
-                "Date (EST)": fmt_date(dt),
-                "Time (EST)": fmt_time(dt),
+                "Date (ET)": fmt_date(dt),
+                "Time (ET)": fmt_time(dt),
                 "Home Team": id_to_team.get(r.get("team_h"), f"Team {r.get('team_h')}"),
                 "Away Team": id_to_team.get(r.get("team_a"), f"Team {r.get('team_a')}"),
                 "Home FDR": pd.to_numeric(r.get("team_h_difficulty"), errors="coerce"),
@@ -184,8 +152,8 @@ def match_table(fixtures_df: pd.DataFrame, team_filter=None) -> pd.DataFrame:
 def club_fixtures_long(fixtures_df: pd.DataFrame) -> pd.DataFrame:
     _, id_to_team, _ = teams_reference()
     if fixtures_df.empty:
-        return pd.DataFrame(columns=["Gameweek", "Club", "Opponent", "Venue", "Date (EST)",
-                                     "Time (EST)", "FDR", "KickoffDT"])
+        return pd.DataFrame(columns=["Gameweek", "Club", "Opponent", "Venue", "Date (ET)",
+                                     "Time (ET)", "FDR", "KickoffDT"])
     rows = []
     for _, r in fixtures_df.iterrows():
         dt = r.get("KickoffDT")
@@ -193,12 +161,12 @@ def club_fixtures_long(fixtures_df: pd.DataFrame) -> pd.DataFrame:
         time_str = dt.strftime("%I:%M %p") if isinstance(dt, datetime) else ""
         rows += [
             {"Gameweek": int(r["event"]), "Club": id_to_team.get(r["team_h"]),
-             "Opponent": id_to_team.get(r["team_a"]), "Venue": "H", "Date (EST)": date_str,
-             "Time (EST)": time_str, "FDR": pd.to_numeric(r.get("team_h_difficulty"), errors="coerce"),
+             "Opponent": id_to_team.get(r["team_a"]), "Venue": "H", "Date (ET)": date_str,
+             "Time (ET)": time_str, "FDR": pd.to_numeric(r.get("team_h_difficulty"), errors="coerce"),
              "KickoffDT": dt},
             {"Gameweek": int(r["event"]), "Club": id_to_team.get(r["team_a"]),
-             "Opponent": id_to_team.get(r["team_h"]), "Venue": "A", "Date (EST)": date_str,
-             "Time (EST)": time_str, "FDR": pd.to_numeric(r.get("team_a_difficulty"), errors="coerce"),
+             "Opponent": id_to_team.get(r["team_h"]), "Venue": "A", "Date (ET)": date_str,
+             "Time (ET)": time_str, "FDR": pd.to_numeric(r.get("team_a_difficulty"), errors="coerce"),
              "KickoffDT": dt},
         ]
     df = pd.DataFrame(rows)
@@ -212,7 +180,7 @@ def clubs_available(club_long: pd.DataFrame) -> List[str]:
 def team_table(club_long: pd.DataFrame, team: str) -> pd.DataFrame:
     """One club's fixtures in the window, by kickoff."""
     t = (club_long[club_long["Club"] == team]
-         [["Gameweek", "Date (EST)", "Time (EST)", "Opponent", "Venue", "FDR", "KickoffDT"]]
+         [["Gameweek", "Date (ET)", "Time (ET)", "Opponent", "Venue", "FDR", "KickoffDT"]]
          .sort_values("KickoffDT").drop(columns=["KickoffDT"]).reset_index(drop=True))
     t["FDR"] = pd.to_numeric(t["FDR"], errors="coerce")
     return t
