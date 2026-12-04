@@ -178,7 +178,7 @@ def show_chip_strategy_page():
         st.markdown("### Against who you actually play")
         try:
             deltas, context_ = svc.h2h_deltas(ctx, values, league)
-            _render_h2h(svc.h2h_view(deltas, context_, values))
+            _render_h2h(svc.h2h_view(deltas, context_, values, ctx["chip_status"]))
         except Exception as exc:
             _logger.warning("H2H chip lane unavailable: %s", exc)
             st.caption(svc.H2H_UNAVAILABLE)

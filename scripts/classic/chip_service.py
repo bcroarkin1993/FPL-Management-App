@@ -101,9 +101,16 @@ def context(team_id=None) -> Dict[str, Any]:
     if not resolution.ok:
         return {**out, "status": "no_squad"}
     out["resolution"] = resolution
-    out["stale_note"] = (f"⚠️ Squad as of GW{resolution.source_gw} "
-                         f"({resolution.provenance or resolution.source}) — transfers "
-                         f"made since are not reflected.") if resolution.is_stale else None
+    # The provenance already says what the squad is and why; wrapping it in a
+    # second "Squad as of GWn" read "Squad as of GW13 (Squad as of the GW13
+    # deadline. ...)".
+    if not resolution.is_stale:
+        out["stale_note"] = None
+    elif resolution.provenance:
+        out["stale_note"] = f"⚠️ {resolution.provenance}"
+    else:
+        out["stale_note"] = (f"⚠️ Squad as of GW{resolution.source_gw} ({resolution.source}) — "
+                             f"transfers made since are not reflected.")
 
     pool = blended_pool(current_gw, config.ROTOWIRE_URL)
     squad_df = squad_frame(resolution.picks, pool)
@@ -234,6 +241,43 @@ SOLVE_CAPTION = ("Both need a squad to be re-solved against the whole player poo
                  "they are computed on demand.")
 
 
+def window_pool(ctx) -> pd.DataFrame:
+    """The pool scored on its mean expected points a gameweek over the window
+    the page shows -- the rate a Wildcard squad is bought to earn.
+
+    The Wildcard was scored on this week's projection alone and reported as a
+    rate "per gameweek": a rebuild judged on one week's fixtures. Live at GW14
+    that read +4.9 a gameweek against +2.5 over GW14-GW19. A player the grid
+    does not price keeps this week's projection.
+    """
+    pool = ctx["pool"].copy()
+    if pool.empty or "Proj" not in pool.columns:
+        return pool  # `chips.wildcard_value` answers None for an empty pool
+    points, gws = ctx["points"], ctx["gameweeks"]
+    cols = [g for g in gws if points is not None and g in points.columns]
+    if cols:
+        rate = points[cols].apply(pd.to_numeric, errors="coerce").mean(axis=1)
+        pool["_window_rate"] = pd.to_numeric(pool["Player_ID"].map(rate), errors="coerce")
+        pool["_window_rate"] = pool["_window_rate"].fillna(pool["Proj"])
+    else:
+        pool["_window_rate"] = pool["Proj"]
+    return pool
+
+
+def _window_label(ctx) -> str:
+    gws = ctx["gameweeks"]
+    return f"GW{min(gws)}" if len(gws) == 1 else f"GW{min(gws)}–GW{max(gws)}"
+
+
+def _not_playable(chip, status) -> Optional[str]:
+    """Why ``chip`` cannot be played this gameweek, or None if it can."""
+    if chip in status.get("available", []):
+        return None
+    state = (status.get("states") or {}).get(chip)
+    opens = getattr(state, "next_window_opens", None)
+    return f"you cannot play it until **GW{opens}**" if opens else "you have none left"
+
+
 def solve(ctx) -> Dict[str, Any]:
     """Free Hit and Wildcard values, each an ILP solve: ``values`` (possibly
     empty), ``budget_label`` and the page's lines about them."""
@@ -242,8 +286,8 @@ def solve(ctx) -> Dict[str, Any]:
     fh = chips.free_hit_value(ctx["squad_df"], ctx["matrix"], ctx["pool"], ctx["points"], budget)
     if fh:
         out[chips.CHIP_FREEHIT] = fh
-    wc = chips.wildcard_value(ctx["squad_df"], ctx["pool"], score_col="Proj", budget=budget,
-                              free_transfers=ctx["free_transfers"])
+    wc = chips.wildcard_value(ctx["squad_df"], window_pool(ctx), score_col="_window_rate",
+                              budget=budget, free_transfers=ctx["free_transfers"])
     if wc is not None:
         out[chips.CHIP_WILDCARD] = wc
     if not out:
@@ -251,19 +295,25 @@ def solve(ctx) -> Dict[str, Any]:
                                           "budget could not be resolved. The chips above are "
                                           "unaffected."}
     lines = []
+    status = ctx["chip_status"]
     if chips.CHIP_FREEHIT in out:
         best = chips.best_week(out[chips.CHIP_FREEHIT], minimum=MIN_INTERESTING_GAIN)
         if best:
-            lines.append(f"**Free Hit** — best week in view is **GW{best[0]}**, worth "
-                         f"**{best[1]:.1f} pts** over your own best XI that week.")
+            line = (f"**Free Hit** — best week in view is **GW{best[0]}**, worth "
+                    f"**{best[1]:.1f} pts** over your own best XI that week")
         else:
-            lines.append("**Free Hit** — your own squad is close enough to the "
-                         "best available XI in every week here to not be worth it.")
+            line = ("**Free Hit** — your own squad is close enough to the "
+                    "best available XI in every week here to not be worth it")
+        why = _not_playable(chips.CHIP_FREEHIT, status)
+        lines.append(line + (f"; but {why}." if why else "."))
     if chips.CHIP_WILDCARD in out:
         ft = ctx["free_transfers"]
+        why = _not_playable(chips.CHIP_WILDCARD, status)
         lines.append(f"**Wildcard** — a full rebuild is worth about "
-                     f"**{out[chips.CHIP_WILDCARD]:+.1f} pts per gameweek** more than "
-                     f"your {ft} free transfer{'s' if ft != 1 else ''} can already buy.")
+                     f"**{out[chips.CHIP_WILDCARD]:+.1f} pts per gameweek** over "
+                     f"{_window_label(ctx)} more than your {ft} free "
+                     f"transfer{'s' if ft != 1 else ''} can already buy"
+                     + (f"; but {why}." if why else "."))
     return {"values": out, "budget_caption": f"Budget £{budget:.1f}m — {budget_label}.",
             "lines": lines}
 
@@ -316,7 +366,7 @@ H2H_UNAVAILABLE = ("Could not resolve the head-to-head schedule, so the "
                    "are unaffected.")
 
 
-def h2h_view(deltas, context_, values) -> Optional[Dict[str, Any]]:
+def h2h_view(deltas, context_, values, status=None) -> Optional[Dict[str, Any]]:
     """The lane's table, its verdict and caption; None with no fixture."""
     if not context_:
         return None
@@ -335,7 +385,11 @@ def h2h_view(deltas, context_, values) -> Optional[Dict[str, Any]]:
 
     best_text = disagree = None
     best = None
-    for chip in GRID_ORDER:
+    # Only a chip you can play is a "best use": Triple Captain spent until
+    # GW20 could otherwise headline the lane. The table still shows every chip.
+    playable = [c for c in GRID_ORDER
+                if status is None or _not_playable(c, status) is None]
+    for chip in playable:
         hit = chips.best_week(deltas.get(chip) or {}, minimum=0.0)
         if hit and (best is None or hit[1] > best[2]):
             best = (chip, hit[0], hit[1])
@@ -425,6 +479,11 @@ def verdicts(values, status, gameweeks, horizon_end, dead, deltas) -> List[str]:
         if dead:
             bits.append(f"**{dead}** of your fifteen cannot contribute at all "
                         f"(injured, suspended, or not expected to start)")
+        # The other three chips say when they cannot be played; this line
+        # never did, so a spent Wildcard read as a live recommendation.
+        why = _not_playable(chips.CHIP_WILDCARD, status)
+        if bits and why:
+            bits.append(f"but {why}")
         if bits:
             lines.append(f"**{chips.CHIP_LABELS[chips.CHIP_WILDCARD]}** — " + "; ".join(bits) + ".")
     return lines
