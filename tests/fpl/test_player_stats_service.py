@@ -31,3 +31,10 @@ def test_unreadable_fixtures_fall_back_to_the_finished_gameweeks():
          patch("config.CURRENT_GAMEWEEK", 14):
         df = svc.prepare_advanced_stats_df(_frame())
     assert df["start_pct"].iloc[0] == 100.0
+
+
+def test_the_clean_sheet_chart_includes_goalkeepers():
+    """FPL spells them GKP; filtering on GK matched nobody."""
+    df = pd.DataFrame({"player": ["Keeper", "Back"], "team_name": ["A", "B"], "position_abbrv": ["GKP", "DEF"],
+                       "clean_sheets": [8, 7]})
+    assert svc.leaders(df, "clean_sheets", svc.CLEAN_SHEET_POSITIONS, 10)["player"].tolist() == ["Keeper", "Back"]

@@ -298,6 +298,12 @@ def sortable_columns(selected_columns: List[str]) -> List[str]:
 
 
 # ---------- charts, as data ----------
+#: The positions a clean sheet scores for. FPL's frame spells goalkeepers
+#: "GKP": the chart filtered on "GK", matched nobody, and so ranked only
+#: defenders under a "GK + DEF" label -- Verbruggen's eight clean sheets, joint
+#: top, never appeared.
+CLEAN_SHEET_POSITIONS = ["GKP", "DEF"]
+
 def leaders(player_df: pd.DataFrame, stat: str, positions: List[str], top_n: int) -> pd.DataFrame:
     """The top ``top_n`` by ``stat`` among ``positions``, highest first."""
     df = player_df.copy()

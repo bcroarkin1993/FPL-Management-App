@@ -31,7 +31,7 @@ export const SECTIONS: Section[] = [
       { icon: "📅", label: "Gameweek Fixtures", path: "/fpl/fixtures" },
       legacy("📋", "Projected Lineups"),
       { icon: "📊", label: "Projections Hub", path: "/projections" },
-      legacy("📈", "Player Statistics"),
+      { icon: "📈", label: "Player Statistics", path: "/fpl/player-stats" },
       legacy("💰", "Price Changes"),
       legacy("🚦", "Availability"),
       legacy("⚙️", "Alert Settings"),

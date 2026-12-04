@@ -351,7 +351,8 @@ def show_player_stats_page():
 
         # Clean sheets filter (GK + DEF only)
         clean_sheets_filter = col_filter_3.multiselect(
-            "Filter Clean Sheets by Position", options=['GK', 'DEF'], default=['GK', 'DEF'],
+            "Filter Clean Sheets by Position", options=svc.CLEAN_SHEET_POSITIONS,
+            default=svc.CLEAN_SHEET_POSITIONS,
             placeholder="Select GK or DEF"
         )
 
