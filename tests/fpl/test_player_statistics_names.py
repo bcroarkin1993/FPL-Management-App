@@ -83,8 +83,9 @@ class TestThePageRendersTheDisplayName:
         def _capture(df, *a, **k):
             seen["df"] = df.copy()
 
-        with patch.object(ps, "pull_fpl_player_stats", return_value=stats), \
-             patch.object(ps, "get_fixture_difficulty_grid",
+        from scripts.fpl import player_stats_service as pss
+        with patch.object(pss, "pull_fpl_player_stats", return_value=stats), \
+             patch.object(pss, "get_fixture_difficulty_grid",
                           return_value=(pd.DataFrame(), pd.DataFrame(), pd.Series(dtype=float))), \
              patch.object(ps, "display_advanced_stats_table", side_effect=_capture), \
              patch.object(ps, "display_top_goal_scorers"), \

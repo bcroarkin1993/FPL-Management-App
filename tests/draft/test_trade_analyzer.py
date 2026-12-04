@@ -94,7 +94,7 @@ class TestEnrichWithStats:
 
         # Patch FDR lookup to avoid network calls
         with patch("scripts.draft.trade_service._avg_fdr_for_team", return_value=3.0), \
-             patch("scripts.fpl.player_statistics.get_fixture_difficulty_grid",
+             patch("scripts.fpl.player_stats_service.get_fixture_difficulty_grid",
                    return_value=(pd.DataFrame(), pd.DataFrame(), pd.Series(dtype=float))):
             # This should NOT raise ZeroDivisionError
             result = _enrich_with_stats(rosters, stats_df, current_gw=25, fdr_weeks=3, weights=weights)

@@ -144,8 +144,8 @@ class TestPlayerStatisticsPage:
     def test_smoke(self, mock_all_utils):
         # Need a minimal DataFrame with position_abbrv column
         stats_df = pd.DataFrame({"position_abbrv": [], "team_name_short": []})
-        with patch("scripts.fpl.player_statistics.pull_fpl_player_stats", return_value=stats_df), \
-             patch("scripts.fpl.player_statistics.get_fixture_difficulty_grid", return_value=pd.DataFrame()):
+        with patch("scripts.fpl.player_stats_service.pull_fpl_player_stats", return_value=stats_df), \
+             patch("scripts.fpl.player_stats_service.get_fixture_difficulty_grid", return_value=pd.DataFrame()):
             from scripts.fpl.player_statistics import show_player_stats_page
             try:
                 show_player_stats_page()
