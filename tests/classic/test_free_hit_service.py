@@ -42,3 +42,9 @@ def test_a_later_gameweek_beyond_the_forecasts_is_refused():
         horizon.return_value.ok = True
         r = svc.optimise(100.0, 20)
     assert r["status"] == "no_target_projection" and "reach GW15" in r["reason"]
+
+
+def test_the_bench_is_a_tie_break_never_a_reason_to_weaken_the_xi():
+    """A bench point is worth a hundredth of an XI point: enough to choose a
+    bench among equal XIs, never enough to trade XI points for bench ones."""
+    assert 0 < svc.BENCH_WEIGHT <= 0.01

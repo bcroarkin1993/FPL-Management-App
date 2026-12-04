@@ -2,8 +2,8 @@
 Classic FPL - Free Hit Optimizer
 
 Uses linear programming (PuLP) to find the mathematically optimal squad
-for a Free Hit chip, maximizing projected points for the starting XI
-while using cheap bench fillers. The logic is in
+for a Free Hit chip, maximizing projected points for the starting XI,
+with the bench as auto-sub cover. The logic is in
 ``scripts/classic/free_hit_service.py``, which the React app reads too.
 """
 
@@ -50,7 +50,7 @@ def show_free_hit_page():
     st.title("Free Hit Optimizer")
     st.caption(
         "Find the mathematically optimal squad for your Free Hit chip. "
-        "Maximizes projected points for your starting XI while using cheap bench fillers."
+        "Maximizes projected points for your starting XI, then picks the best bench cover the rest of the budget buys."
     )
     ctx = svc.page_context()
     default_budget, budget_source, current_gw = ctx["budget"], ctx["budget_source"], ctx["gameweek"]
@@ -137,7 +137,7 @@ def show_free_hit_page():
     render_styled_table(v["starters"], col_formats={"Proj Pts": "{:.1f}"})
     st.markdown("---")
 
-    st.markdown("### Bench (Cheap Fillers)")
+    st.markdown("### Bench")
     st.caption(f"Bench cost: {v['bench_cost']}")
     render_styled_table(v["bench"], col_formats={"Proj Pts": "{:.1f}"})
     st.markdown("---")
@@ -151,7 +151,7 @@ def show_free_hit_page():
     st.info(
         "**Tips:**\n"
         "- The captain (⭐) is automatically assigned to the highest projected scorer\n"
-        "- Bench players are chosen to minimize cost while meeting squad requirements\n"
+        "- Bench players are the best auto-sub cover the budget left after the XI buys\n"
         "- Try different formations to see which gives the best projected score\n"
         "- Consider fixtures and FDR when making your final decision"
     )

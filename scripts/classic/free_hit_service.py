@@ -148,13 +148,24 @@ def _build_player_pool(
     return pool.drop(columns=["_is_cheap_fodder"]).reset_index(drop=True)
 
 
+#: How much a bench point counts against an XI point. Small enough that the
+#: XI decides the squad -- a hundred bench points to outweigh one XI point --
+#: and non-zero so that, among squads with the same XI, the bench is the best
+#: auto-sub cover the leftover budget buys. At exactly 0 the solver was
+#: indifferent between benches and returned an arbitrary one: at GW14 Piero
+#: Hincapié, £5.2m and 0.8 projected, with £3.9m left unspent. Measured live
+#: at GW14 and GW16, the XI and its points are unchanged and the bench's
+#: projection goes 9.5 -> 16.1 and 12.4 -> 13.8.
+BENCH_WEIGHT = 0.01
+
+
 def solve_optimal_squad(df: pd.DataFrame, budget: float,
                         formation: str = "auto") -> Tuple[Optional[pd.DataFrame], Optional[float]]:
     """The fifteen that maximise the starting XI's expected points within the
-    budget (2/5/5/3, three per club, a legal formation). The bench carries no
-    weight, so the budget ceiling alone pushes it to cheap fillers."""
+    budget (2/5/5/3, three per club, a legal formation), with the bench as the
+    tie-break (`BENCH_WEIGHT`)."""
     squad_df, totals = solve_squad_ilp(df, budget, score_col="Proj", formation=formation,
-                                       bench_weight=0.0, problem_name="FPL_Free_Hit_Optimizer")
+                                       bench_weight=BENCH_WEIGHT, problem_name="FPL_Free_Hit_Optimizer")
     if squad_df is None:
         return None, None
     return squad_df, totals["starter_score"]

@@ -1,6 +1,7 @@
 /**
  * The Free Hit Optimizer -- the squad that maximises the starting XI's
- * expected points within your budget, for this gameweek or a later one. From
+ * expected points within your budget, for this gameweek or a later one, with
+ * the bench as auto-sub cover. From
  * classic/free_hit_service, the module the legacy page renders from; a later
  * gameweek is priced from the same grid Chip Strategy values a Free Hit with.
  */
@@ -40,7 +41,7 @@ export default function FreeHit() {
     <div className="mx-auto max-w-[1400px] space-y-4">
       <div>
         <h1 className="text-3xl font-bold">Free Hit Optimizer</h1>
-        <p className="text-sm text-muted">Find the mathematically optimal squad for your Free Hit chip. Maximizes projected points for your starting XI while using cheap bench fillers.</p>
+        <p className="text-sm text-muted">Find the mathematically optimal squad for your Free Hit chip. Maximizes projected points for your starting XI, then picks the best bench cover the rest of the budget buys.</p>
       </div>
       <QueryState q={q} loading="Reading your budget…">{(c) => <Form c={c} />}</QueryState>
     </div>
@@ -121,7 +122,7 @@ function Results({ s }: { s: Settings }) {
           <SectionTitle>Starting XI</SectionTitle>
           <Caption>Formation: {r.formation}</Caption>
           <StyledTable table={r.starters!} opts={{ format: PTS, left: ["Fixture"] }} />
-          <SectionTitle>Bench (Cheap Fillers)</SectionTitle>
+          <SectionTitle>Bench</SectionTitle>
           <Caption>Bench cost: {r.bench_cost}</Caption>
           <StyledTable table={r.bench!} opts={{ format: PTS }} />
           <details className="rounded-lg border border-border px-3 py-2 text-sm">
@@ -132,7 +133,7 @@ function Results({ s }: { s: Settings }) {
             <summary className="cursor-pointer">Position Breakdown</summary>
             <StyledTable table={r.by_position!} />
           </details>
-          <Notice kind="info" text={"**Tips:** The captain (⭐) is the highest projected scorer · bench players are chosen to minimise cost while meeting squad requirements · try different formations to compare projected scores · check fixtures before committing."} />
+          <Notice kind="info" text={"**Tips:** The captain (⭐) is the highest projected scorer · bench players are the best auto-sub cover the budget left after the XI buys · try different formations to compare projected scores · check fixtures before committing."} />
         </>
       )}
     </div>
