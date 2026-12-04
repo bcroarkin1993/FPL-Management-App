@@ -7,6 +7,7 @@ import TradeAnalyzer from "./pages/draft/TradeAnalyzer";
 import DraftHelper from "./pages/draft/DraftHelper";
 import DraftFixtures from "./pages/draft/Fixtures";
 import ClassicFixtures from "./pages/classic/Fixtures";
+import ClassicTransfers from "./pages/classic/Transfers";
 import ProjectionsHub from "./pages/projections/Hub";
 
 export default function App() {
@@ -21,6 +22,7 @@ export default function App() {
         <Route path="/draft/helper" element={<DraftHelper />} />
         <Route path="/draft/fixtures" element={<DraftFixtures />} />
         <Route path="/classic/fixtures" element={<ClassicFixtures />} />
+        <Route path="/classic/transfers" element={<ClassicTransfers />} />
         <Route path="/projections" element={<ProjectionsHub />} />
         <Route path="*" element={<Navigate to="/classic" replace />} />
       </Route>

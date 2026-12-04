@@ -59,7 +59,7 @@ export const SECTIONS: Section[] = [
     pages: [
       { icon: "🏠", label: "Home", path: "/classic" },
       { icon: "📅", label: "Fixture Projections", path: "/classic/fixtures" },
-      legacy("🔄", "Transfer Suggestions"),
+      { icon: "🔄", label: "Transfer Suggestions", path: "/classic/transfers" },
       legacy("⚡", "Free Hit Optimizer"),
       legacy("🃏", "Wildcard Optimizer"),
       legacy("🎯", "Chip Strategy"),

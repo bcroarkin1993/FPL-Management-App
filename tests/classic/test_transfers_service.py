@@ -64,4 +64,5 @@ def test_the_blank_alert_prices_the_best_affordable_replacement():
 
 def test_a_rounded_zero_is_not_a_cost():
     leg = {"net_cost": -3.8, "delta": -0.0448}
-    assert "-0.0" not in svc._plan_leg_rationale(leg, 17.6)
+    text = svc._plan_leg_rationale(leg, 17.6)
+    assert "0.0" not in text and text.startswith("Frees £3.8m")

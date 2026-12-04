@@ -991,9 +991,10 @@ def _plan_leg_rationale(leg: Dict, released: float) -> str:
     """
     net = leg["net_cost"]
     delta = leg.get("delta")
-    # Rounded first, so -0.04 reads as no change rather than "a cost of -0.0".
+    # Rounded first, so -0.04 reads as no change rather than "a cost of -0.0"
+    # or "gains +0.0".
     if delta is not None and round(delta, 1) == 0:
-        delta = 0.0
+        delta = None
     delta_txt = f"{delta:+.1f} pts/GW" if delta is not None else ""
     if net < -0.05:
         return (f"Frees £{-net:.1f}m for the rest of the plan"
@@ -1808,7 +1809,8 @@ def plan_view(plan: Optional[Dict], free_transfers: int, w_now: float, w_next3: 
         view_legs.append({**{k: leg[k] for k in ("position", "out_player", "out_price",
                                                   "in_player", "in_price")},
                           "delta": delta,
-                          "delta_text": f"{delta:+.1f} pts/GW" if delta is not None else "—",
+                          "delta_text": ("±0.0 pts/GW" if delta is not None and round(delta, 1) == 0
+                                         else f"{delta:+.1f} pts/GW" if delta is not None else "—"),
                           "hit": hits if (hits and i == len(legs)) else 0,
                           "rationale": _plan_leg_rationale(leg, plan["released"])})
     frontier_text = None
