@@ -498,6 +498,44 @@ def _get_win_pct_color(pct: float) -> str:
         return "rgb(40, 167, 69)"  # Bootstrap success green
 
 
+def remaining_share(team_df: pd.DataFrame) -> float:
+    """How much of a side's projection is still to be played: 1.0 before the
+    gameweek, 0.0 once every player's match is over.
+
+    Weighted by each player's projection, so a goalkeeper still to play leaves
+    less open than a premium forward. A player whose match is under way counts
+    as wholly open -- he can still score -- which errs towards uncertainty.
+    """
+    if 'Fixture_Finished' not in team_df.columns or team_df.empty:
+        return 1.0
+    proj = numeric_col(team_df, 'Proj_Blended', float('nan')).fillna(
+        numeric_col(team_df, 'Points', 0.0)).clip(lower=0)
+    still_open = ~team_df['Fixture_Finished'].fillna(False).astype(bool)
+    total = float(proj.sum())
+    if total <= 0:
+        return 1.0 if still_open.any() else 0.0
+    return float(proj[still_open].sum()) / total
+
+
+def win_probability(score1: float, score2: float, sigma: float,
+                    share1: float = 1.0, share2: float = 1.0) -> float:
+    """P(side 1 finishes ahead), with each side's spread scaled by how much of
+    its gameweek is left.
+
+    ``Phi((mu1 - mu2) / sqrt(sigma^2 * (share1 + share2)))``: before kick-off
+    both shares are 1 and this is the familiar ``sqrt(2 sigma^2)``. The old
+    form kept the full-week spread to the final whistle, so a 37-38 result
+    with nobody left to play read 48% -- a decided match priced as a coin toss.
+    With nothing left on either side the result is the probability: 1, 0, or
+    0.5 for a tie.
+    """
+    sigma_eff = _winprob_denom(sigma) / math.sqrt(2.0)   # degenerate sigma -> prior
+    var = (sigma_eff ** 2) * (max(0.0, share1) + max(0.0, share2))
+    if var <= 0:
+        return 1.0 if score1 > score2 else 0.0 if score1 < score2 else 0.5
+    return _normal_cdf((score1 - score2) / math.sqrt(var))
+
+
 # ============================================================================
 # The page, as data
 # ============================================================================
@@ -547,7 +585,6 @@ def overview(ctx) -> List[Dict[str, Any]]:
     and win probability, from the same analysis the detail view uses -- so the
     two can never disagree about a fixture."""
     live_stats, mapping, live = ctx["live_stats"] or {}, ctx["player_mapping"] or {}, ctx["is_live"]
-    denom = _winprob_denom(ctx["sigma"])
     rows = []
     for fixture in ctx["fixtures"]:
         try:
@@ -561,11 +598,13 @@ def overview(ctx) -> List[Dict[str, Any]]:
                 team2_df = _blend_live_with_projections(team2_df, live_stats, mapping)
                 blended1, blended2 = team1_df['Blended_Points'].sum(), team2_df['Blended_Points'].sum()
                 live1, live2 = team1_df['Live_Points'].sum(), team2_df['Live_Points'].sum()
+                share1, share2 = remaining_share(team1_df), remaining_share(team2_df)
             else:
                 col = 'Proj_Blended' if 'Proj_Blended' in team1_df.columns else 'Points'
                 blended1, blended2 = team1_df[col].sum(), team2_df[col].sum()
                 live1 = live2 = 0
-            p1 = _normal_cdf((blended1 - blended2) / denom)
+                share1 = share2 = 1.0
+            p1 = win_probability(blended1, blended2, ctx["sigma"], share1, share2)
             rows.append({
                 "fixture": fixture,
                 "team1": format_team_name(team1_name), "blended1": blended1,
@@ -691,7 +730,9 @@ def detail(fixture, ctx) -> Optional[Dict[str, Any]]:
         score1 = team1_df['Proj_Blended'].sum() if use_blended else team1_df['Points'].sum()
         score2 = team2_df['Proj_Blended'].sum() if use_blended else team2_df['Points'].sum()
         live1 = live2 = None
-    p1 = _normal_cdf((score1 - score2) / _winprob_denom(ctx["sigma"]))
+    shares = ((remaining_share(team1_df), remaining_share(team2_df))
+              if live and live_stats else (1.0, 1.0))
+    p1 = win_probability(score1, score2, ctx["sigma"], *shares)
     f1, f2 = format_team_name(name1), format_team_name(name2)
     subs = ([f"{f1}: {o} -> {i}" for o, i in subs1] + [f"{f2}: {o} -> {i}" for o, i in subs2])
     points_col = 'Blended_Points' if (live and 'Blended_Points' in team1_df.columns) else 'Points'

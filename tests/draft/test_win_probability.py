@@ -97,3 +97,31 @@ class TestWinProbDenom:
     def test_lopsided_matchup_still_reads_lopsided(self):
         pct = _normal_cdf((53.3 - 25.6) / _winprob_denom(_DEFAULT_SCORE_STD)) * 100
         assert pct > 85
+
+
+class TestALiveMatchResolvesAsItIsPlayed:
+    """37-38 with nobody left to play read 48%: the full-week spread was kept
+    to the final whistle."""
+
+    def test_a_finished_match_is_decided(self):
+        from scripts.draft.fixture_service import win_probability
+        assert win_probability(37, 38, 15.0, 0.0, 0.0) == 0.0
+        assert win_probability(40, 38, 15.0, 0.0, 0.0) == 1.0
+        assert win_probability(38, 38, 15.0, 0.0, 0.0) == 0.5
+
+    def test_before_kickoff_it_is_the_usual_model(self):
+        import math
+        from scripts.draft.fixture_service import win_probability, _normal_cdf
+        assert win_probability(50, 45, 15.0) == _normal_cdf(5 / math.sqrt(2 * 15.0 ** 2))
+
+    def test_less_left_to_play_means_more_certainty(self):
+        from scripts.draft.fixture_service import win_probability
+        assert win_probability(40, 38, 15.0, 0.2, 0.2) > win_probability(40, 38, 15.0, 1, 1)
+
+    def test_remaining_share_weights_by_projection(self):
+        import pandas as pd
+        from scripts.draft.fixture_service import remaining_share
+        df = pd.DataFrame({"Points": [6.0, 2.0], "Fixture_Finished": [True, False]})
+        assert remaining_share(df) == 0.25
+        assert remaining_share(df.assign(Fixture_Finished=True)) == 0.0
+        assert remaining_share(pd.DataFrame({"Points": [6.0]})) == 1.0
