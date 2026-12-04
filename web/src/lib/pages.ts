@@ -62,7 +62,7 @@ export const SECTIONS: Section[] = [
       { icon: "🔄", label: "Transfer Suggestions", path: "/classic/transfers" },
       { icon: "⚡", label: "Free Hit Optimizer", path: "/classic/free-hit" },
       { icon: "🃏", label: "Wildcard Optimizer", path: "/classic/wildcard" },
-      legacy("🎯", "Chip Strategy"),
+      { icon: "🎯", label: "Chip Strategy", path: "/classic/chips" },
       legacy("🆕", "Initial Squad Optimizer"),
       legacy("👥", "Team Analysis"),
       legacy("🏆", "League Analysis"),
