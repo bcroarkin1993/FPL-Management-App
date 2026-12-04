@@ -497,13 +497,14 @@ class TestWildcardPage:
 
 class TestInitialSquadOptimizerPage:
     def test_smoke(self, mock_all_utils):
-        with patch("scripts.classic.initial_squad.get_rotowire_player_projections", return_value=pd.DataFrame()), \
-             patch("scripts.classic.initial_squad.get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
+        with patch("scripts.classic.initial_squad_service.get_rotowire_player_projections", return_value=pd.DataFrame()), \
+             patch("scripts.classic.initial_squad_service.get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
              patch("scripts.classic.initial_squad.get_current_gameweek", return_value=25), \
-             patch("scripts.classic.initial_squad.get_fixture_difficulty_grid", return_value=pd.DataFrame()), \
-             patch("scripts.classic.initial_squad.get_rotowire_season_rankings", return_value=pd.DataFrame()), \
-             patch("scripts.classic.initial_squad.get_ffp_feed", return_value=_empty_ffp_feed()), \
-             patch("scripts.classic.initial_squad.position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
+             patch("scripts.classic.initial_squad_service.get_current_gameweek", return_value=25), \
+             patch("scripts.classic.initial_squad_service.get_fixture_difficulty_grid", return_value=pd.DataFrame()), \
+             patch("scripts.classic.initial_squad_service.get_rotowire_season_rankings", return_value=pd.DataFrame()), \
+             patch("scripts.classic.initial_squad_service.get_ffp_feed", return_value=_empty_ffp_feed()), \
+             patch("scripts.classic.initial_squad_service.position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
              patch("scripts.classic.initial_squad.show_api_error"):
             from scripts.classic.initial_squad import show_initial_squad_optimizer_page
             show_initial_squad_optimizer_page()
