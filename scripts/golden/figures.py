@@ -470,6 +470,20 @@ def chip_figures(g: Dict[str, Any]) -> None:
                        "show_chip_strategy_page", overrides, also_st=("scripts.common.scraping",))
 
 
+INITIAL_SQUAD_VIEWS = (
+    ("default", {"Build Optimal Squad": True}),
+    ("h5_442", {"Build Optimal Squad": True, "Opening Fixture Horizon (GWs)": 5, "Formation": "4-4-2"}),
+)
+
+
+def initial_squad_figures(g: Dict[str, Any]) -> None:
+    """The Initial Squad Optimizer as it renders, in each `INITIAL_SQUAD_VIEWS`."""
+    for name, overrides in INITIAL_SQUAD_VIEWS:
+        capture_render(g, f"initial_squad.{name}", "scripts.classic.initial_squad",
+                       "show_initial_squad_optimizer_page", overrides,
+                       also_st=("scripts.common.scraping",))
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -489,6 +503,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "free_hit": lambda: free_hit_figures(g),
         "wildcard": lambda: wildcard_figures(g),
         "chips": lambda: (chip_figures(g) if meta.get("classic_team_id") else None),
+        "initial_squad": lambda: initial_squad_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
