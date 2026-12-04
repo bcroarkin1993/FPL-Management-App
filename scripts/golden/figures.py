@@ -428,6 +428,21 @@ def transfers_figures(g: Dict[str, Any]) -> None:
                        also_st=("scripts.common.scraping",))
 
 
+#: The Free Hit Optimizer after Calculate, with the formation left to the
+#: solver and fixed. The button is pressed by its label.
+FREE_HIT_VIEWS = (
+    ("auto", {"Calculate Optimal Squad": True}),
+    ("442", {"Calculate Optimal Squad": True, "Formation": "4-4-2"}),
+)
+
+
+def free_hit_figures(g: Dict[str, Any]) -> None:
+    """The Free Hit Optimizer as it renders, in each `FREE_HIT_VIEWS`."""
+    for name, overrides in FREE_HIT_VIEWS:
+        capture_render(g, f"free_hit.{name}", "scripts.classic.free_hit",
+                       "show_free_hit_page", overrides, also_st=("scripts.common.scraping",))
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -444,6 +459,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "trade": lambda: (trade_figures(g) if meta.get("draft_league_id") else None),
         "helper": lambda: helper_figures(g),
         "classic_fixtures": lambda: classic_fixture_figures(g, gw),
+        "free_hit": lambda: free_hit_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
