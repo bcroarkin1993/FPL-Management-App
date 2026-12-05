@@ -93,7 +93,7 @@ def test_fuzzy_scoring_is_confined_to_one_module():
 #:                         `scraping._attach_projection_ids` at the Rotowire
 #:                         fetch boundary
 #:   rotowire_lineups.py   `resolve_lineup_name`, shared with Sportsgambler
-#:   projected_lineups.py  the lineup cards' club-scoped player index
+#:   lineups_service.py    the lineup cards' club-scoped player index
 #:   transfer_risk_app.py  the Rotowire Top-400 board against bootstrap news
 #:
 #: A new entry means a new place where a name becomes a player, which is the
@@ -103,7 +103,7 @@ MATCHER_ALLOWED = {
     "analytics.py",
     "projection_engine.py",
     "rotowire_lineups.py",
-    "projected_lineups.py",
+    "lineups_service.py",
     "transfer_risk_app.py",
 }
 

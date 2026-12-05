@@ -16,6 +16,7 @@ import pytest
 from scripts.common.text_helpers import TEAM_FULL_TO_SHORT
 from scripts.common import rotowire_lineups as rl
 from scripts.fpl import projected_lineups as pl
+from scripts.fpl import lineups_service as ls
 
 # The scraper moved to `scripts.common.rotowire_lineups` so the projection
 # engine can read the same XIs without importing Streamlit. `pl` re-exports it,
@@ -284,9 +285,9 @@ def index():
     *matching*, and leaving it live made every one of them fetch Rotowire and
     FFP -- two seconds each, over the network, in the offline suite.
     """
-    with patch.object(pl, "get_classic_bootstrap_static", return_value=_BOOTSTRAP), \
-         patch.object(pl, "get_fpl_availability_df", return_value=_AVAIL), \
-         patch.object(pl, "_attach_engine_start_pct", return_value=None):
+    with patch.object(ls, "get_classic_bootstrap_static", return_value=_BOOTSTRAP), \
+         patch.object(ls, "get_fpl_availability_df", return_value=_AVAIL), \
+         patch.object(ls, "_attach_engine_start_pct", return_value=None):
         return pl.build_player_index()
 
 
@@ -366,11 +367,11 @@ class TestPlayerIndexLookup:
 
 class TestPlayerIndexDegradation:
     def test_an_empty_bootstrap_yields_the_empty_index(self):
-        with patch.object(pl, "get_classic_bootstrap_static", return_value={}):
+        with patch.object(ls, "get_classic_bootstrap_static", return_value={}):
             assert pl.build_player_index() is pl.EMPTY_PLAYER_INDEX
 
     def test_a_failing_bootstrap_does_not_raise(self):
-        with patch.object(pl, "get_classic_bootstrap_static",
+        with patch.object(ls, "get_classic_bootstrap_static",
                           side_effect=RuntimeError("FPL down")):
             assert pl.build_player_index() is pl.EMPTY_PLAYER_INDEX
 
@@ -379,9 +380,9 @@ class TestPlayerIndexDegradation:
 
     def test_missing_availability_still_builds_the_index(self):
         """Availability is an enhancement; losing it must not lose the stats."""
-        with patch.object(pl, "get_classic_bootstrap_static", return_value=_BOOTSTRAP), \
-             patch.object(pl, "_attach_engine_start_pct", return_value=None), \
-             patch.object(pl, "get_fpl_availability_df",
+        with patch.object(ls, "get_classic_bootstrap_static", return_value=_BOOTSTRAP), \
+             patch.object(ls, "_attach_engine_start_pct", return_value=None), \
+             patch.object(ls, "get_fpl_availability_df",
                           side_effect=RuntimeError("bootstrap down")):
             idx = pl.build_player_index()
         assert idx.lookup("Palmer", "Chelsea", "AMC")["total_points"] == 26
@@ -389,12 +390,11 @@ class TestPlayerIndexDegradation:
 
 class TestTacticalPositionMap:
     def test_every_code_the_field_can_draw_is_mapped(self):
-        """plot_soccer_field's position_mapping is the set of codes Rotowire
-        publishes. One missing here silently drops position scoping for it."""
-        import inspect
-        source = inspect.getsource(pl.plot_soccer_field)
-        drawn = set(re.findall(r"'([A-Z]{2,3})':\s*\(", source))
-        assert drawn, "could not read position_mapping out of plot_soccer_field"
+        """The pitch's slots (`lineups_service.POSITION_XY`) are the codes
+        Rotowire publishes. One missing here silently drops position scoping
+        for it."""
+        drawn = set(ls.POSITION_XY)
+        assert drawn, "the pitch has no slots"
         missing = drawn - set(pl.ROTOWIRE_TACTICAL_TO_POSITION)
         assert not missing, "unmapped tactical codes: %s" % sorted(missing)
 

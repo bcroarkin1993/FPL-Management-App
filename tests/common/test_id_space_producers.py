@@ -36,6 +36,7 @@ CLASSIC_KEYED_PAGES = [
     SCRIPTS / "fpl" / "injuries.py",
     SCRIPTS / "fpl" / "availability.py",
     SCRIPTS / "fpl" / "projected_lineups.py",
+    SCRIPTS / "fpl" / "lineups_service.py",
     SCRIPTS / "fpl" / "gameweek_review.py",
 ]
 

@@ -83,7 +83,7 @@ class TestProjectedLineupsPage:
         return image
 
     def test_smoke(self, mock_all_utils):
-        with patch("scripts.fpl.projected_lineups.get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
+        with patch("scripts.fpl.lineups_service.get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
              patch("scripts.fpl.projected_lineups.requests.get", return_value=MagicMock(content=b"<html></html>", status_code=200)):
             from scripts.fpl.projected_lineups import show_projected_lineups
             show_projected_lineups()
@@ -106,7 +106,7 @@ class TestProjectedLineupsPage:
         import config
         from scripts.fpl import projected_lineups as pl_page
         image = self._image_mock(mock_streamlit)
-        with patch("scripts.fpl.projected_lineups.get_pl_predicted_lineups",
+        with patch("scripts.fpl.lineups_service.get_pl_predicted_lineups",
                    return_value=self._lineups(config.CURRENT_GAMEWEEK)):
             pl_page._render_pl_section("Aston Villa", "Nottingham Forest")
         assert image.call_count == 2
@@ -117,7 +117,7 @@ class TestProjectedLineupsPage:
         import config
         from scripts.fpl import projected_lineups as pl_page
         image = self._image_mock(mock_streamlit)
-        with patch("scripts.fpl.projected_lineups.get_pl_predicted_lineups",
+        with patch("scripts.fpl.lineups_service.get_pl_predicted_lineups",
                    return_value=self._lineups(config.CURRENT_GAMEWEEK - 1)):
             pl_page._render_pl_section("Aston Villa", "Nottingham Forest")
         assert image.call_count == 0
@@ -126,7 +126,7 @@ class TestProjectedLineupsPage:
         import config
         from scripts.fpl import projected_lineups as pl_page
         image = self._image_mock(mock_streamlit)
-        with patch("scripts.fpl.projected_lineups.get_pl_predicted_lineups",
+        with patch("scripts.fpl.lineups_service.get_pl_predicted_lineups",
                    return_value=self._lineups(config.CURRENT_GAMEWEEK)):
             pl_page._render_pl_section("Chelsea", "Hull City")
         assert image.call_count == 0
@@ -134,7 +134,7 @@ class TestProjectedLineupsPage:
     def test_pl_section_survives_a_dead_feed(self, mock_all_utils, mock_streamlit):
         from scripts.fpl import projected_lineups as pl_page
         image = self._image_mock(mock_streamlit)
-        with patch("scripts.fpl.projected_lineups.get_pl_predicted_lineups",
+        with patch("scripts.fpl.lineups_service.get_pl_predicted_lineups",
                    side_effect=RuntimeError("PL API down")):
             pl_page._render_pl_section("Aston Villa", "Nottingham Forest")
         assert image.call_count == 0
