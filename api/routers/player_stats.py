@@ -73,7 +73,7 @@ def charts(top_n: int = Query(10, ge=5, le=20), positions: str = "", cs_position
         "goals": lead("goals_scored", pos), "assists": lead("assists", pos),
         "clean_sheets": lead("clean_sheets", _split(cs_positions) or svc.CLEAN_SHEET_POSITIONS),
         "xgi": table(xgi[keep + ["expected_goal_involvements", "actual_goal_involvements", "total_points"]]),
-        "points": table(box[keep + ["total_points"]]),
+        "points": table(box[keep + ["total_points", "minutes"]]),
         # Each club's own colour, claimed once (`team_color_map`), as the
         # legacy charts draw them.
         "colors": team_color_map(sorted(df["team_name"].dropna().unique().tolist())),

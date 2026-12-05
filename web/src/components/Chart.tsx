@@ -18,10 +18,12 @@ export const DARK_LAYOUT: Partial<Layout> = {
 // Plotly is ~1MB: loaded the first time a chart is drawn, not with the app.
 const Plot = lazy(() => import("./PlotImpl"));
 
-export default function Chart({ data, layout, height = 460 }: { data: Data[]; layout: Partial<Layout>; height?: number }) {
+/** ``modebar={false}`` hides Plotly's hover toolbar, which otherwise sits
+ *  over a chart's top-right corner -- where a leader board's top value is. */
+export default function Chart({ data, layout, height = 460, modebar = true }: { data: Data[]; layout: Partial<Layout>; height?: number; modebar?: boolean }) {
   return (
     <Suspense fallback={<Skeleton label="Drawing chart…" />}>
-      <Plot data={data} layout={{ ...DARK_LAYOUT, ...layout, height }} />
+      <Plot data={data} layout={{ ...DARK_LAYOUT, ...layout, height }} modebar={modebar} />
     </Suspense>
   );
 }

@@ -21,6 +21,13 @@ interface SetPieces { grid: { team: string; duties: Record<string, Duty | null> 
 
 const TABS = ["Advanced Stats", "Charts", "Set Pieces"] as const;
 
+/** Squad order, wherever positions are listed. */
+const POSITION_ORDER = ["GKP", "DEF", "MID", "FWD"];
+const byPosition = (ps: string[]) => [...ps].sort((a, b) => POSITION_ORDER.indexOf(a) - POSITION_ORDER.indexOf(b));
+const POS_COLOURS: Record<string, string> = { GKP: "#f0c419", DEF: "#38bdf8", MID: "#00ff87", FWD: "#ff4757" };
+/** A marker label: the surname, which is what a reader scans for. */
+const surname = (name: string) => name.split(" ").slice(-1)[0] ?? name;
+
 /** The legacy format kinds as functions. */
 function formatter(kind: string): ((v: number) => string) | undefined {
   if (kind === "text") return undefined;
@@ -37,7 +44,8 @@ function ordinal(n: number) {
 }
 
 /** A toggleable chip list, all on by default. */
-function Chips({ label, options, value, onChange }: { label: string; options: string[]; value: string[]; onChange: (v: string[]) => void }) {
+function Chips({ label, options: raw, value, onChange }: { label: string; options: string[]; value: string[]; onChange: (v: string[]) => void }) {
+  const options = byPosition(raw);
   const on = value.length ? value : options;
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -149,7 +157,10 @@ function leaderChart(t: Table, title: string, label: string, colors: Record<stri
       customdata: rows.map((r) => String(r.team_name)),
       hovertemplate: `<b>%{y}</b><br>%{customdata}<br>${label}: %{x}<extra></extra>`,
     } as Data],
-    layout: { title: { text: title }, margin: { l: 140, r: 40, t: 50, b: 30 }, showlegend: false },
+    // automargin sizes the left margin to the longest name, which a fixed
+    // margin cut off ("Dominic Calvert-Lewin").
+    layout: { title: { text: title, font: { size: 16 } }, margin: { l: 10, r: 36, t: 46, b: 30 }, showlegend: false,
+      yaxis: { automargin: true, tickfont: { size: 12 } }, xaxis: { gridcolor: "#2a2a3e", rangemode: "tozero" } },
   };
 }
 
@@ -171,39 +182,52 @@ function ChartsTab({ meta }: { meta: Meta }) {
         <TeamPicker teams={meta.teams} value={teams} onChange={setTeams} label="Teams (scatter and spread)" />
       </div>
       <QueryState q={q} loading="Loading charts…">{(c) => {
-        const scatterMax = Math.max(1, ...c.xgi.rows.flatMap((r) => [r.expected_goal_involvements as number, r.actual_goal_involvements as number])) * 1.12;
-        const posColours: Record<string, string> = { GKP: "#f0c419", DEF: "#38bdf8", MID: "#00ff87", FWD: "#ff4757" };
-        const byPos = (rows: Table["rows"]) => meta.positions.map((p) => [p, rows.filter((r) => r.position_abbrv === p)] as const);
+        // One range for both axes, tight to the data: from zero, and with a
+        // forced square aspect, the axis ran to 15+ and every dot bunched in
+        // one corner with its labels on top of each other.
+        const vals = c.xgi.rows.flatMap((r) => [r.expected_goal_involvements as number, r.actual_goal_involvements as number]);
+        const lo = vals.length ? Math.max(0, Math.floor(Math.min(...vals) - 1)) : 0;
+        const scatterMax = vals.length ? Math.ceil(Math.max(...vals) + 1) : 1;
+        const scatterLo = lo;
+        const posColours = POS_COLOURS;
+        const byPos = (rows: Table["rows"]) => byPosition(meta.positions).map((p) => [p, rows.filter((r) => r.position_abbrv === p)] as const);
+        // Height follows the number of players, so 20 bars are not squashed.
+        const barHeight = 90 + topN * 30;
+        // The spread covers players who have played: unused backups at 0
+        // points pulled the goalkeeper median to zero.
+        const played = c.points.rows.filter((r) => (r.minutes as number) > 0);
         return (
           <>
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
               {([["goals", "🏆 Top Goal Scorers", "Goals"], ["assists", "🎯 Top Assist Providers", "Assists"], ["clean_sheets", "🧤 Clean Sheet Leaders", "Clean sheets"]] as const).map(([k, title, label]) => {
                 const fig = leaderChart(c[k], title, label, c.colors);
-                return <Chart key={k} data={fig.data} layout={fig.layout} height={420} />;
+                return <Chart key={k} data={fig.data} layout={fig.layout} height={barHeight} modebar={false} />;
               })}
             </div>
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
               <Chart height={460} data={[
                 ...byPos(c.xgi.rows).filter(([, rows]) => rows.length).map(([p, rows]) => ({
-                  type: "scatter", mode: "markers", name: p,
+                  type: "scatter", mode: "text+markers", name: p,
+                  textposition: "top center", texttemplate: rows.map((r) => surname(String(r.player))), textfont: { size: 10, color: "#e0e0e0" },
                   x: rows.map((r) => r.expected_goal_involvements as number), y: rows.map((r) => r.actual_goal_involvements as number),
                   text: rows.map((r) => `<b>${r.player}</b><br>${r.team_name} · ${p}<br>xGI ${(r.expected_goal_involvements as number).toFixed(2)} · actual ${r.actual_goal_involvements}<br>${r.total_points} pts`),
                   hovertemplate: "%{text}<extra></extra>",
                   marker: { color: posColours[p] ?? "#00ff87", opacity: 0.85, size: rows.map((r) => Math.max(8, Math.sqrt(r.total_points as number) * 2.4)) },
                 } as Data)),
-                { type: "scatter", mode: "lines", x: [0, scatterMax], y: [0, scatterMax], line: { color: "#6b7280", dash: "dash", width: 1 }, hoverinfo: "skip", showlegend: false } as Data,
-              ]} layout={{
-                title: { text: "Expected vs Actual Goal Involvements" },
-                xaxis: { range: [0, scatterMax], title: { text: "Expected (xGI)" }, gridcolor: "#2a2a3e" },
-                yaxis: { range: [0, scatterMax], title: { text: "Actual (goals + assists)" }, gridcolor: "#2a2a3e", scaleanchor: "x" },
-                annotations: [{ x: scatterMax * 0.97, y: scatterMax * 0.97, text: "xGI = actual", showarrow: false, xanchor: "right", font: { color: "#9aa0a6", size: 10 } }],
+                { type: "scatter", mode: "lines", x: [scatterLo, scatterMax], y: [scatterLo, scatterMax], line: { color: "#6b7280", dash: "dash", width: 1 }, hoverinfo: "skip", showlegend: false } as Data,
+              ]} modebar={false} layout={{
+                title: { text: "Expected vs Actual Goal Involvements", font: { size: 16 } },
+                legend: { orientation: "h", y: 1.08, x: 0 }, margin: { l: 60, r: 20, t: 70, b: 50 },
+                xaxis: { range: [scatterLo, scatterMax], dtick: 1, title: { text: "Expected (xGI)" }, gridcolor: "#2a2a3e" },
+                yaxis: { range: [scatterLo, scatterMax], dtick: 1, title: { text: "Actual (goals + assists)" }, gridcolor: "#2a2a3e" },
+                annotations: [{ x: scatterLo + (scatterMax - scatterLo) * 0.12, y: scatterLo + (scatterMax - scatterLo) * 0.12, text: "xGI = actual", showarrow: false, xanchor: "left", yanchor: "top", font: { color: "#9aa0a6", size: 10 } }],
               }} />
-              <Chart height={460} data={byPos(c.points.rows).map(([p, rows]) => ({
+              <Chart height={460} modebar={false} data={byPos(played).map(([p, rows]) => ({
                 type: "box", name: p, x: rows.map(() => p), y: rows.map((r) => r.total_points as number), marker: { color: posColours[p] ?? "#00ff87" },
                 text: rows.map((r) => `${r.player} (${r.team_name})`), hovertemplate: "%{text}: %{y} pts<extra></extra>", boxpoints: "outliers",
-              } as Data))} layout={{ title: { text: "Total Points by Position" }, showlegend: false, xaxis: { type: "category" }, yaxis: { title: { text: "Total points" }, gridcolor: "#2a2a3e" } }} />
+              } as Data))} layout={{ title: { text: "Total Points by Position", font: { size: 16 } }, showlegend: false, xaxis: { type: "category" }, yaxis: { title: { text: "Total points" }, gridcolor: "#2a2a3e" } }} />
             </div>
-            <Caption>Above the dashed line a player is out-scoring his chances; below it he is due a correction. Marker size is total points.</Caption>
+            <Caption>Above the dashed line a player is out-scoring his chances; below it he is due a correction. Marker size is total points. The points spread covers the {played.length} players who have played this season.</Caption>
           </>
         );
       }}</QueryState>
