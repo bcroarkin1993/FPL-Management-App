@@ -138,6 +138,21 @@ def _attach_engine_start_pct(pool: pd.DataFrame, stats: dict) -> None:
         _logger.warning("Could not attach engine start probabilities: %s", e)
 
 
+def _chance_field(bootstrap: dict) -> str:
+    """Which of FPL's two chance-of-playing fields describes the gameweek
+    this page shows.
+
+    ``this_round`` is the gameweek FPL calls current; between one gameweek
+    finishing and the next deadline, the page shows the *next* one, and
+    ``this_round`` still describes the week just played -- ten players
+    differed at GW14, a suspension among them. Read the field for the page's
+    own gameweek.
+    """
+    current = next((e.get("id") for e in bootstrap.get("events", []) if e.get("is_current")), None)
+    return ("chance_of_playing_this_round" if current == config.CURRENT_GAMEWEEK
+            else "chance_of_playing_next_round")
+
+
 def build_player_index() -> PlayerIndex:
     """Build the FPL reference pool and its matcher for the lineups page.
 
@@ -151,6 +166,7 @@ def build_player_index() -> PlayerIndex:
 
         elements = bootstrap.get('elements', [])
         teams = {t['id']: t['short_name'] for t in bootstrap.get('teams', [])}
+        chance_field = _chance_field(bootstrap)
 
         # Availability is keyed on the element id, not the name: this frame and
         # the bootstrap are the same source, so there is nothing to match.
@@ -199,7 +215,8 @@ def build_player_index() -> PlayerIndex:
                 'goals_scored': elem.get('goals_scored', 0),
                 'assists': elem.get('assists', 0),
                 'clean_sheets': elem.get('clean_sheets', 0),
-                'chance_of_playing': elem.get('chance_of_playing_this_round'),
+                'chance_of_playing': elem.get(chance_field),
+                'display_name': to_display_name(first_name, second_name, web_name),
                 'status': elem.get('status', 'a'),
                 'news': elem.get('news', ''),
                 'team': teams.get(elem.get('team'), ''),
@@ -335,8 +352,20 @@ LIKELIHOOD_BANDS = [(90, '#27ae60', '90%+'), (70, '#2ecc71', '70-89%'), (50, '#f
 
 
 def team_colours(team_name: str) -> Dict[str, str]:
+    """The club's colours, from any spelling of its name.
+
+    Resolved through the club code rather than a hand-kept alias list,
+    which had drifted: Rotowire writes "Brighton & Hove Albion" and "Leeds
+    United", neither was listed, and both clubs drew in the default blue.
+    """
     key = _TEAM_COLOUR_KEY.get(team_name, team_name)
-    return config.TEAM_COLORS.get(key, {"primary": "#3498db", "secondary": "#FFFFFF"})
+    if key in config.TEAM_COLORS:
+        return config.TEAM_COLORS[key]
+    code = TEAM_FULL_TO_SHORT.get(team_name)
+    for name in config.TEAM_COLORS:
+        if code and TEAM_FULL_TO_SHORT.get(name) == code:
+            return config.TEAM_COLORS[name]
+    return {"primary": "#3498db", "secondary": "#FFFFFF"}
 
 
 def likelihood_colour(start: float) -> str:
@@ -357,12 +386,16 @@ def side(lineups_df: pd.DataFrame, team: str, matchup_index: int) -> pd.DataFram
     return lineups_df[(lineups_df['Team'] == team) & (lineups_df['MatchupIndex'] == matchup_index)]
 
 
-def overview_side(players_df: pd.DataFrame) -> List[Dict[str, str]]:
-    """One side's XI for the overview card: GK, DEF, MID, FWD in order."""
+def overview_side(players_df: pd.DataFrame, player_index=None) -> List[Dict[str, str]]:
+    """One side's XI for the overview card: GK, DEF, MID, FWD in order, by
+    display name where the entry resolves."""
     rows = []
     for _, row in players_df.iterrows():
         grp = _POS_GROUP.get(row['Position'], 'MID')
-        rows.append({'Player': row['Player'], 'Position': row['Position'], 'Group': grp,
+        name = row['Player']
+        if player_index is not None:
+            name = player_index.lookup(name, row.get('Team'), row['Position']).get('display_name') or name
+        rows.append({'Player': name, 'Position': row['Position'], 'Group': grp,
                      'Order': _POS_ORDER.get(grp, 9)})
     rows.sort(key=lambda r: r['Order'])
     return rows
@@ -387,6 +420,9 @@ def field_players(player_df: pd.DataFrame, team_name: str, player_index=None) ->
                 elif i == 2:
                     x += 2.0
             pdata = player_index.lookup(player_name, team_name, position)
+            # The app's display name once the lineup entry resolves; Rotowire
+            # prints initials ("E. Martinez") that no other page uses.
+            player_name = pdata.get('display_name') or player_name
             form = pdata.get('form', 0)
             status_bucket = pdata.get('status_bucket', 'Available')
             news = pdata.get('news', '')
@@ -416,7 +452,8 @@ def card_rows(player_df: pd.DataFrame, player_index) -> List[Dict[str, Any]]:
     out = []
     for _, row in player_df.iterrows():
         pdata = player_index.lookup(row['Player'], row.get('Team'), row['Position'])
-        out.append({"name": row['Player'], "position": row['Position'], "resolved": bool(pdata),
+        out.append({"name": pdata.get('display_name') or row['Player'], "position": row['Position'],
+                    "resolved": bool(pdata),
                     "form": pdata.get('form', 0), "status": pdata.get('status_bucket', 'Available'),
                     "points": pdata.get('total_points', 0), "goals": pdata.get('goals_scored', 0),
                     "assists": pdata.get('assists', 0), "news": pdata.get('news', '')})

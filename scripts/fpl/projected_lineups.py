@@ -100,7 +100,7 @@ def render_player_cards_html(player_df, player_index):
     return ''.join(cards)
 
 
-def _build_lineup_card_html(home_team, away_team, home_players, away_players):
+def _build_lineup_card_html(home_team, away_team, home_players, away_players, player_index=None):
     """Both sides' XIs, one player per line (`svc.overview_side`)."""
 
     def _render_side(players_df):
@@ -108,7 +108,7 @@ def _build_lineup_card_html(home_team, away_team, home_players, away_players):
             return '<div style="color:#999;font-size:0.85em;">Lineup not available</div>'
         lines = []
         current_group = None
-        for r in svc.overview_side(players_df):
+        for r in svc.overview_side(players_df, player_index):
             grp = r['Group']
             pos = r['Position']
             color = _GROUP_COLOR.get(grp, '#ccc')
@@ -187,6 +187,11 @@ def show_projected_lineups():
         st.warning("No matchups available. Rotowire may not have published lineups yet.")
         return
 
+    # One index for the page: the overview and the drill-down both name
+    # players by it.
+    with st.spinner("Loading player data..."):
+        player_index = build_player_index()
+
     # -- Overview cards: all matchups at a glance --
     if not lineups_df.empty:
         with st.expander("Lineup Overview (all matches)", expanded=True):
@@ -194,7 +199,7 @@ def show_projected_lineups():
             for i, (home_team, away_team, idx) in enumerate(matchups):
                 home_df = lineups_df[(lineups_df['Team'] == home_team) & (lineups_df['MatchupIndex'] == idx)]
                 away_df = lineups_df[(lineups_df['Team'] == away_team) & (lineups_df['MatchupIndex'] == idx)]
-                card_html = _build_lineup_card_html(home_team, away_team, home_df, away_df)
+                card_html = _build_lineup_card_html(home_team, away_team, home_df, away_df, player_index)
                 cols[i % 2].markdown(compact_html(card_html), unsafe_allow_html=True)
 
     # -- Drill-down: full soccer field + squad detail cards --
@@ -219,10 +224,6 @@ def show_projected_lineups():
             (lineups_df['Team'] == away_team) &
             (lineups_df['MatchupIndex'] == matchup_index)
         ]
-
-        # Fetch player data for enhancements
-        with st.spinner("Loading player data..."):
-            player_index = build_player_index()
 
         # Add legend for start likelihood colors (shown as border color on field)
         st.markdown("""

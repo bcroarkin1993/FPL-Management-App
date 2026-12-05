@@ -471,3 +471,18 @@ class TestEngineStartPctAttachment:
             pl._attach_engine_start_pct(pool, stats)
         assert "start_pct_engine" not in stats[0]
         assert pl.start_likelihood_pct(stats[0]) > 0
+
+
+class TestRoundAndColours:
+    def test_chance_of_playing_is_read_for_the_pages_own_gameweek(self):
+        """Between gameweeks the page shows the next one, and this_round
+        still describes the week just played."""
+        boot = {"events": [{"id": 13, "is_current": True}, {"id": 14, "is_current": False}]}
+        with patch.object(ls.config, "CURRENT_GAMEWEEK", 14):
+            assert ls._chance_field(boot) == "chance_of_playing_next_round"
+        with patch.object(ls.config, "CURRENT_GAMEWEEK", 13):
+            assert ls._chance_field(boot) == "chance_of_playing_this_round"
+
+    @pytest.mark.parametrize("label", ["Brighton & Hove Albion", "Leeds United", "Ipswich Town"])
+    def test_every_rotowire_club_label_finds_its_colours(self, label):
+        assert ls.team_colours(label)["primary"] != "#3498db"
