@@ -10,13 +10,17 @@ import { get } from "../../lib/api";
 import { Caption, Md, Notice, QueryState, SectionTitle, Skeleton } from "../../components/ui";
 
 interface XiRow { Player: string; Position: string; Group: string }
-interface Matchup { index: number; home: string; away: string; home_xi: XiRow[]; away_xi: XiRow[] }
+interface Matchup { index: number; home: string; away: string; home_xi: XiRow[]; away_xi: XiRow[]; status: string | null; finished: boolean; actual: boolean }
 interface Band { floor: number; colour: string; label: string }
 interface PageData { gameweek: number; matchups: Matchup[]; bands: Band[]; group_colours: Record<string, string> }
 interface FieldPlayer { name: string; position: string; x: number; y: number; start: number; opacity: number; border: string; hover: string }
 interface Card { name: string; position: string; resolved: boolean; form: number; status: string; points: number; goals: number; assists: number; news: string }
 interface Side { team: string; colours: { primary: string; secondary: string }; field: FieldPlayer[]; cards: Card[] }
+interface Played { name: string; position: string; started: boolean; minutes: number; points: number; goals: number; assists: number; yellow: number; red: number }
+interface PlayedSide { team: string; colours: { primary: string; secondary: string }; players: Played[]; field: (Played & { x: number; y: number })[] }
+interface ActualData { actual: true; status: string; finished: boolean; home: PlayedSide; away: PlayedSide }
 interface MatchData {
+  actual: false;
   home: Side; away: Side;
   pl: null | { caption: string } | { url: string | null; updated: string | null; graphics: { team: string; image: string | null }[]; news: { team: string; text: string }[] };
 }
@@ -88,10 +92,68 @@ function Cards({ cards }: { cards: Card[] }) {
   );
 }
 
+/** A match that has kicked off: who actually played, from FPL's live data. */
+function ActualPitch({ side }: { side: PlayedSide }) {
+  return (
+    <div className="relative aspect-[10/8] w-full overflow-hidden rounded-lg bg-[#1f7a3a]">
+      <div className="absolute inset-[4%] rounded-sm border-2 border-white/70" />
+      <div className="absolute left-[4%] right-[4%] top-1/2 border-t-2 border-dashed border-white/60" />
+      <div className="absolute left-1/2 top-1/2 aspect-square w-[18%] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/50" />
+      {side.field.map((p, i) => (
+        <div key={i} title={`${p.name} · ${p.minutes}' · ${p.points} pts`} className="absolute flex -translate-x-1/2 translate-y-1/2 flex-col items-center"
+          style={{ left: `${p.x * 10}%`, bottom: `${((p.y + 0.5) / 6) * 100}%` }}>
+          <span className="mb-0.5 max-w-40 truncate rounded bg-black/55 px-1.5 text-[11px] font-semibold leading-4 text-white">{p.name}</span>
+          <span className="flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold text-white" style={{ background: side.colours.primary, border: "2px solid rgba(255,255,255,0.8)", boxShadow: "0 0 0 2px rgba(0,0,0,0.55)", textShadow: "0 0 3px #000" }}>{p.points}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PlayedList({ players }: { players: Played[] }) {
+  const row = (p: Played, i: number) => (
+    <div key={i} className="flex items-center gap-3 rounded-lg bg-[#2c3e50] px-3 py-1.5 text-sm">
+      <span className="w-10 shrink-0 rounded bg-[#34495e] py-0.5 text-center text-xs font-bold">{p.position}</span>
+      <span className="min-w-0 flex-1 truncate font-semibold">{p.name}
+        {p.yellow > 0 && <span className="ml-1.5 inline-block h-3 w-2 rounded-[1px] bg-[#f1c40f] align-middle" title="Yellow card" />}
+        {p.red > 0 && <span className="ml-1 inline-block h-3 w-2 rounded-[1px] bg-[#e74c3c] align-middle" title="Red card" />}
+      </span>
+      <span className="text-xs text-muted">{p.minutes}'</span>
+      {(p.goals > 0 || p.assists > 0) && <span className="text-xs">{p.goals > 0 && `⚽${p.goals > 1 ? `×${p.goals}` : ""}`} {p.assists > 0 && `🅰${p.assists > 1 ? `×${p.assists}` : ""}`}</span>}
+      <span className="w-12 text-right font-bold text-[#2ecc71]">{p.points} pts</span>
+    </div>
+  );
+  const subs = players.filter((p) => !p.started);
+  return (
+    <div className="space-y-1.5">
+      {players.filter((p) => p.started).map(row)}
+      {subs.length > 0 && <div className="pt-1 text-xs font-semibold uppercase tracking-wide text-muted">Came on</div>}
+      {subs.map(row)}
+    </div>
+  );
+}
+
 function Drill({ index, bands }: { index: number; bands: Band[] }) {
-  const q = useQuery({ queryKey: ["lineups", "match", index], queryFn: () => get<MatchData>(`/api/fpl/lineups/match/${index}`) });
+  const q = useQuery({ queryKey: ["lineups", "match", index], queryFn: () => get<MatchData | ActualData>(`/api/fpl/lineups/match/${index}`), refetchInterval: 60_000 });
   if (q.isPending) return <Skeleton label="Loading the match…" />;
   if (q.isError) return <Notice kind="warning" text={(q.error as Error).message} />;
+  if (q.data.actual) {
+    const a = q.data;
+    return (
+      <div className="space-y-3">
+        <Caption>{a.finished ? "Full time" : "In play"} — the XIs that actually started, from FPL's live data; markers show each player's points.</Caption>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {[a.home, a.away].map((s) => (
+            <div key={s.team} className="min-w-0 space-y-2">
+              <h3 className="flex items-center gap-2 text-lg font-bold"><span className="inline-block h-4 w-4 rounded-sm" style={{ background: s.colours.primary }} />{s.team}</h3>
+              <ActualPitch side={s} />
+              <PlayedList players={s.players} />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
   const m = q.data;
   return (
     <div className="space-y-3">
@@ -134,7 +196,8 @@ function Drill({ index, bands }: { index: number; bands: Band[] }) {
 }
 
 export default function Lineups() {
-  const q = useQuery({ queryKey: ["lineups", "page"], queryFn: () => get<PageData>("/api/fpl/lineups/page") });
+  // Refreshed each minute, so a match's badge and XI follow it from kick-off.
+  const q = useQuery({ queryKey: ["lineups", "page"], queryFn: () => get<PageData>("/api/fpl/lineups/page"), refetchInterval: 60_000 });
   const [picked, setPicked] = useState<number | null>(null);
   return (
     <div className="mx-auto max-w-[1400px] space-y-4">
@@ -145,7 +208,7 @@ export default function Lineups() {
           <>
             <div>
               <h1 className="text-3xl font-bold">Projected Lineups — GW {p.gameweek}</h1>
-              <p className="text-sm text-muted">Rotowire's projected XIs with each player's form and availability. Click a match to see its pitch and squad cards.</p>
+              <p className="text-sm text-muted">Rotowire's projected XIs with each player's form and availability; once a match kicks off, the XIs that actually started. Click a match to see its pitch and squad.</p>
             </div>
             {p.matchups.length === 0 ? <Notice kind="warning" text="No matchups available. Rotowire may not have published lineups yet." /> : (
               <>
@@ -153,7 +216,11 @@ export default function Lineups() {
                   {p.matchups.map((m) => (
                     <button key={m.index} onClick={() => setPicked(m.index)}
                       className={`rounded-lg border bg-[#1e2a3a] p-3 text-left transition ${m.index === sel ? "border-accent" : "border-[#2c3e50] hover:border-muted"}`}>
-                      <div className="mb-2 text-center text-sm font-bold">{m.home} <span className="font-normal text-muted">vs</span> {m.away}</div>
+                      <div className="mb-1 text-center text-sm font-bold">{m.home} <span className="font-normal text-muted">vs</span> {m.away}</div>
+                      <div className="mb-2 flex justify-center gap-2 text-[11px]">
+                        {m.status && <span className={`rounded px-1.5 font-bold ${m.finished ? "bg-[#34495e] text-white" : "bg-[#e74c3c] text-white"}`}>{m.status}</span>}
+                        <span className="text-muted">{m.actual ? "Actual XI" : "Projected XI"}</span>
+                      </div>
                       <div className="grid grid-cols-2 gap-3">
                         <XiList rows={m.home_xi} colours={p.group_colours} />
                         <XiList rows={m.away_xi} colours={p.group_colours} />
@@ -163,7 +230,7 @@ export default function Lineups() {
                 </div>
                 {current && (
                   <div className="space-y-2 border-t border-border pt-4">
-                    <h2 className="text-xl font-bold">{current.home} vs {current.away}</h2>
+                    <h2 className="text-xl font-bold">{current.home} vs {current.away}{current.status && <span className="ml-3 rounded bg-[#34495e] px-2 py-0.5 align-middle text-sm">{current.status}</span>}</h2>
                     <Drill index={current.index} bands={p.bands} />
                   </div>
                 )}

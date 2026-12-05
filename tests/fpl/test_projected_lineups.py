@@ -486,3 +486,39 @@ class TestRoundAndColours:
     @pytest.mark.parametrize("label", ["Brighton & Hove Albion", "Leeds United", "Ipswich Town"])
     def test_every_rotowire_club_label_finds_its_colours(self, label):
         assert ls.team_colours(label)["primary"] != "#3498db"
+
+
+class TestMatchesUnderWay:
+    """Once a match kicks off the page shows who actually played."""
+
+    BOOT = {"teams": [{"id": 6, "short_name": "CHE"}, {"id": 14, "short_name": "LIV"}],
+            "elements": [
+                {"id": 1, "team": 14, "element_type": 3, "first_name": "Alexis", "second_name": "Mac Allister", "web_name": "Mac Allister"},
+                {"id": 2, "team": 14, "element_type": 2, "first_name": "Joe", "second_name": "Gomez", "web_name": "Gomez"},
+                {"id": 3, "team": 14, "element_type": 4, "first_name": "Unused", "second_name": "Sub", "web_name": "Sub"}]}
+    LIVE = {1: {"stats": {"starts": 1}, "explain": [{"fixture": 134, "stats": [{"identifier": "minutes", "value": 63, "points": 2}]}]},
+            2: {"stats": {"starts": 0}, "explain": [{"fixture": 134, "stats": [{"identifier": "minutes", "value": 7, "points": 1}]}]},
+            3: {"stats": {"starts": 0}, "explain": [{"fixture": 134, "stats": [{"identifier": "minutes", "value": 0, "points": 0}]}]}}
+    FIXTURES = [{"id": 134, "team_h": 6, "team_a": 14, "started": True, "finished": False,
+                 "finished_provisional": True, "minutes": 90, "team_h_score": 3, "team_a_score": 0}]
+
+    def _patches(self):
+        return (patch.object(ls, "get_classic_bootstrap_static", return_value=self.BOOT),
+                patch.object(ls, "_live", return_value=self.LIVE),
+                patch.object(ls, "_gw_fixtures", return_value=self.FIXTURES))
+
+    def test_a_provisionally_finished_match_reads_as_full_time(self):
+        a, b, c = self._patches()
+        with a, b, c:
+            state = ls.match_state("Chelsea", "Liverpool")
+        assert state["finished"] and ls.state_label(state) == "FT 3–0"
+
+    def test_starters_then_substitutes_and_the_unused_are_left_out(self):
+        a, b, c = self._patches()
+        with a, b, c:
+            side = ls.actual_side(14, 134)
+        assert [(p["name"], p["started"], p["minutes"]) for p in side] == [
+            ("Alexis Mac Allister", True, 63), ("Joe Gomez", False, 7)]
+
+    def test_nothing_is_reported_before_kick_off(self):
+        assert ls.state_label({"started": False}) is None

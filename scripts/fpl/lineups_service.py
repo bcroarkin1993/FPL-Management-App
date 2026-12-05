@@ -490,3 +490,118 @@ def pl_section(home_team: str, away_team: str) -> Optional[Dict[str, Any]]:
                                                                     (away_team, away_code))
                  if pl.club_news.get(c)],
     }
+
+
+# ============================================================================
+# Matches already under way: what happened, not what was projected
+# ============================================================================
+#
+# Reported from the app: Chelsea v Liverpool had finished 3-0 and the page
+# still drew Rotowire's projection, with Mac Allister and Barcola marked Out
+# -- both had started that morning. FPL's news had moved on to their *next*
+# match (a suspension from 19 Dec), and a projection page reads every status
+# as about the match it shows. Once a match kicks off, FPL publishes who
+# actually started, so the page shows that instead.
+import requests  # noqa: E402
+
+from scripts.common.memo import memo  # noqa: E402
+
+_FPL_POSITION = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
+_LINE_Y = {"GK": 0.3, "DEF": 1.45, "MID": 2.9, "FWD": 4.35}
+
+
+@memo(ttl=60, show_spinner=False)
+def _gw_fixtures(gw: int) -> list:
+    try:
+        r = requests.get("https://fantasy.premierleague.com/api/fixtures/", params={"event": int(gw)}, timeout=20)
+        r.raise_for_status()
+        return r.json()
+    except Exception as exc:
+        _logger.warning("Could not read GW%s fixtures for match states: %s", gw, exc)
+        return []
+
+
+@memo(ttl=60, show_spinner=False)
+def _live(gw: int) -> dict:
+    """``{element_id: live element}`` for the gameweek; {} on failure."""
+    try:
+        r = requests.get(f"https://fantasy.premierleague.com/api/event/{int(gw)}/live/", timeout=30)
+        r.raise_for_status()
+        return {e["id"]: e for e in r.json().get("elements", [])}
+    except Exception as exc:
+        _logger.warning("Could not read GW%s live stats: %s", gw, exc)
+        return {}
+
+
+def match_state(home_team: str, away_team: str) -> Optional[Dict[str, Any]]:
+    """The FPL fixture for a Rotowire matchup, with whether it has started
+    or finished and the score; None if it cannot be matched.
+
+    ``finished`` accepts ``finished_provisional``: FPL leaves ``finished``
+    False for hours after full time while bonus is confirmed."""
+    bootstrap = get_classic_bootstrap_static() or {}
+    short_to_id = {t["short_name"]: t["id"] for t in bootstrap.get("teams", [])}
+    h, a = (short_to_id.get(TEAM_FULL_TO_SHORT.get(t, "")) for t in (home_team, away_team))
+    if h is None or a is None:
+        return None
+    for f in _gw_fixtures(config.CURRENT_GAMEWEEK):
+        if f.get("team_h") == h and f.get("team_a") == a:
+            return {"id": f["id"], "home_id": h, "away_id": a,
+                    "started": bool(f.get("started")),
+                    "finished": bool(f.get("finished") or f.get("finished_provisional")),
+                    "minutes": f.get("minutes") or 0,
+                    "home_score": f.get("team_h_score"), "away_score": f.get("team_a_score")}
+    return None
+
+
+def state_label(state: Optional[Dict[str, Any]]) -> Optional[str]:
+    """'FT 3–0', "23' 1–0", or None before kick-off."""
+    if not state or not state["started"]:
+        return None
+    score = f"{state['home_score'] or 0}–{state['away_score'] or 0}"
+    return f"FT {score}" if state["finished"] else f"{state['minutes']}' {score}"
+
+
+def actual_side(team_id: int, fixture_id: int) -> List[Dict[str, Any]]:
+    """Everyone who played for ``team_id`` in ``fixture_id``: the starters
+    (in squad order), then the substitutes who came on, each with minutes,
+    points, goals, assists and cards from FPL's live data."""
+    bootstrap = get_classic_bootstrap_static() or {}
+    live = _live(config.CURRENT_GAMEWEEK)
+    out = []
+    for el in bootstrap.get("elements", []):
+        if el.get("team") != team_id:
+            continue
+        entry = live.get(el["id"])
+        if not entry:
+            continue
+        stats = {s["identifier"]: s["value"] for ex in entry.get("explain", [])
+                 if ex.get("fixture") == fixture_id for s in ex.get("stats", [])}
+        minutes = stats.get("minutes", 0)
+        if not minutes:
+            continue
+        pos = _FPL_POSITION.get(el.get("element_type"), "MID")
+        points = sum(s.get("points", 0) for ex in entry.get("explain", [])
+                     if ex.get("fixture") == fixture_id for s in ex.get("stats", []))
+        out.append({
+            "name": to_display_name(el.get("first_name"), el.get("second_name"), el.get("web_name")),
+            "position": pos, "started": bool(entry["stats"].get("starts")),
+            "minutes": minutes, "points": points,
+            "goals": stats.get("goals_scored", 0), "assists": stats.get("assists", 0),
+            "yellow": stats.get("yellow_cards", 0), "red": stats.get("red_cards", 0),
+        })
+    order = {"GK": 0, "DEF": 1, "MID": 2, "FWD": 3}
+    out.sort(key=lambda p: (not p["started"], order[p["position"]], -p["minutes"]))
+    return out
+
+
+def actual_field(players: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The starters on a pitch by FPL position, one line each, spread evenly:
+    FPL publishes no tactical slot, only the position."""
+    starters = [p for p in players if p["started"]]
+    out = []
+    for line, y in _LINE_Y.items():
+        group = [p for p in starters if p["position"] == line]
+        for i, p in enumerate(group):
+            out.append({**p, "x": 10 * (i + 1) / (len(group) + 1), "y": y})
+    return out
