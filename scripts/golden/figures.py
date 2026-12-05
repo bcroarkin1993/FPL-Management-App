@@ -273,8 +273,10 @@ def capture_render(g: Dict[str, Any], p: str, module: str, renderer: str,
         log.append(("table", df, {key: k.get(key) for key in _TABLE_KWARGS
                                   if k.get(key) is not None}))
 
-    patches = [mock.patch.object(mod, "st", fake),
-               mock.patch.object(mod, "render_styled_table", table)]
+    patches = [mock.patch.object(mod, "st", fake)]
+    # Not every page draws a styled table (Projected Lineups does not).
+    if hasattr(mod, "render_styled_table"):
+        patches.append(mock.patch.object(mod, "render_styled_table", table))
     for extra in also_st:
         patches.append(mock.patch.object(importlib.import_module(extra), "st", fake))
     if components:
@@ -513,6 +515,13 @@ def player_stats_figures(g: Dict[str, Any]) -> None:
                        "show_player_stats_page", overrides)
 
 
+def lineups_figures(g: Dict[str, Any]) -> None:
+    """Projected Lineups as it renders: every overview card and the first
+    matchup's drill-down."""
+    capture_render(g, "lineups.default", "scripts.fpl.projected_lineups",
+                   "show_projected_lineups", {}, also_st=("scripts.common.scraping",))
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -535,6 +544,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "initial_squad": lambda: initial_squad_figures(g),
         "fixtures": lambda: fixtures_figures(g),
         "player_stats": lambda: player_stats_figures(g),
+        "lineups": lambda: lineups_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
