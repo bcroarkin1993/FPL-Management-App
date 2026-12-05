@@ -522,3 +522,19 @@ class TestMatchesUnderWay:
 
     def test_nothing_is_reported_before_kick_off(self):
         assert ls.state_label({"started": False}) is None
+
+
+class TestPointsBreakdown:
+    def test_the_breakdown_sums_to_the_points_and_carries_bonus(self):
+        boot = TestMatchesUnderWay.BOOT
+        live = {1: {"stats": {"starts": 1}, "explain": [{"fixture": 134, "stats": [
+            {"identifier": "minutes", "value": 90, "points": 2},
+            {"identifier": "goals_scored", "value": 1, "points": 5},
+            {"identifier": "bonus", "value": 3, "points": 3},
+            {"identifier": "bps", "value": 58, "points": 0}]}]}}
+        with patch.object(ls, "get_classic_bootstrap_static", return_value=boot), \
+             patch.object(ls, "_live", return_value=live):
+            [p] = ls.actual_side(14, 134)
+        assert p["points"] == 10 and p["bonus"] == 3 and p["goals"] == 1
+        assert [b["label"] for b in p["breakdown"]] == ["Minutes played", "Goals", "Bonus"]
+        assert sum(b["points"] for b in p["breakdown"]) == p["points"]

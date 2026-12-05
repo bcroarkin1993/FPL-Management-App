@@ -62,7 +62,8 @@ def match(matchup_index: int) -> dict:
                 return {"team": name, "colours": svc.team_colours(name), "players": sides[name],
                         "field": svc.actual_field(sides[name])}
             return jsonable({"actual": True, "status": svc.state_label(state),
-                             "finished": state["finished"], "home": played(home), "away": played(away)})
+                             "finished": state["finished"], "confirmed": state["confirmed"],
+                             "home": played(home), "away": played(away)})
     index = svc.build_player_index()
 
     def team(name):

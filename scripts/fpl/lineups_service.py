@@ -507,6 +507,15 @@ import requests  # noqa: E402
 from scripts.common.memo import memo  # noqa: E402
 
 _FPL_POSITION = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
+
+#: FPL's live ``explain`` identifiers, as a points breakdown reads them.
+_EXPLAIN_LABELS = {
+    "minutes": "Minutes played", "goals_scored": "Goals", "assists": "Assists",
+    "clean_sheets": "Clean sheet", "goals_conceded": "Goals conceded", "own_goals": "Own goals",
+    "penalties_saved": "Penalties saved", "penalties_missed": "Penalties missed",
+    "yellow_cards": "Yellow card", "red_cards": "Red card", "saves": "Saves", "bonus": "Bonus",
+    "defensive_contribution": "Defensive contribution",
+}
 _LINE_Y = {"GK": 0.3, "DEF": 1.45, "MID": 2.9, "FWD": 4.35}
 
 
@@ -549,6 +558,8 @@ def match_state(home_team: str, away_team: str) -> Optional[Dict[str, Any]]:
             return {"id": f["id"], "home_id": h, "away_id": a,
                     "started": bool(f.get("started")),
                     "finished": bool(f.get("finished") or f.get("finished_provisional")),
+                    # Bonus stays provisional until FPL sets `finished`.
+                    "confirmed": bool(f.get("finished")),
                     "minutes": f.get("minutes") or 0,
                     "home_score": f.get("team_h_score"), "away_score": f.get("team_a_score")}
     return None
@@ -575,20 +586,25 @@ def actual_side(team_id: int, fixture_id: int) -> List[Dict[str, Any]]:
         entry = live.get(el["id"])
         if not entry:
             continue
-        stats = {s["identifier"]: s["value"] for ex in entry.get("explain", [])
-                 if ex.get("fixture") == fixture_id for s in ex.get("stats", [])}
+        explained = [s for ex in entry.get("explain", []) if ex.get("fixture") == fixture_id
+                     for s in ex.get("stats", [])]
+        stats = {s["identifier"]: s["value"] for s in explained}
         minutes = stats.get("minutes", 0)
         if not minutes:
             continue
         pos = _FPL_POSITION.get(el.get("element_type"), "MID")
-        points = sum(s.get("points", 0) for ex in entry.get("explain", [])
-                     if ex.get("fixture") == fixture_id for s in ex.get("stats", []))
+        points = sum(s.get("points", 0) for s in explained)
+        # Every line that scored or cost a point, as FPL itemises it.
+        breakdown = [{"label": _EXPLAIN_LABELS.get(s["identifier"], s["identifier"].replace("_", " ").capitalize()),
+                      "value": s["value"], "points": s.get("points", 0)}
+                     for s in explained if s.get("points")]
         out.append({
             "name": to_display_name(el.get("first_name"), el.get("second_name"), el.get("web_name")),
             "position": pos, "started": bool(entry["stats"].get("starts")),
             "minutes": minutes, "points": points,
             "goals": stats.get("goals_scored", 0), "assists": stats.get("assists", 0),
             "yellow": stats.get("yellow_cards", 0), "red": stats.get("red_cards", 0),
+            "bonus": stats.get("bonus", 0), "breakdown": breakdown,
         })
     order = {"GK": 0, "DEF": 1, "MID": 2, "FWD": 3}
     out.sort(key=lambda p: (not p["started"], order[p["position"]], -p["minutes"]))

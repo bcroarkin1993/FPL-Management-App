@@ -16,9 +16,48 @@ interface PageData { gameweek: number; matchups: Matchup[]; bands: Band[]; group
 interface FieldPlayer { name: string; position: string; x: number; y: number; start: number; opacity: number; border: string; hover: string }
 interface Card { name: string; position: string; resolved: boolean; form: number; status: string; points: number; goals: number; assists: number; news: string }
 interface Side { team: string; colours: { primary: string; secondary: string }; field: FieldPlayer[]; cards: Card[] }
-interface Played { name: string; position: string; started: boolean; minutes: number; points: number; goals: number; assists: number; yellow: number; red: number }
+interface Played {
+  name: string; position: string; started: boolean; minutes: number; points: number; goals: number; assists: number;
+  yellow: number; red: number; bonus: number; breakdown: { label: string; value: number; points: number }[];
+}
 interface PlayedSide { team: string; colours: { primary: string; secondary: string }; players: Played[]; field: (Played & { x: number; y: number })[] }
-interface ActualData { actual: true; status: string; finished: boolean; home: PlayedSide; away: PlayedSide }
+interface ActualData { actual: true; status: string; finished: boolean; confirmed: boolean; home: PlayedSide; away: PlayedSide }
+
+/** Goals, assists and cards as icons: a ball, a boot, a card. */
+function Events({ p, size = "text-xs" }: { p: Played; size?: string }) {
+  if (!p.goals && !p.assists && !p.yellow && !p.red) return null;
+  return (
+    <span className={`inline-flex items-center gap-0.5 ${size}`} style={{ fontFamily: '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif' }}>
+      {Array.from({ length: p.goals }, (_, i) => <span key={`g${i}`} title="Goal">⚽</span>)}
+      {Array.from({ length: p.assists }, (_, i) => <span key={`a${i}`} title="Assist">👟</span>)}
+      {p.yellow > 0 && <span className="inline-block h-3 w-2 rounded-[1px] bg-[#f1c40f]" title="Yellow card" />}
+      {p.red > 0 && <span className="inline-block h-3 w-2 rounded-[1px] bg-[#e74c3c]" title="Red card" />}
+    </span>
+  );
+}
+
+/** Lines whose value is a count read as "(n)"; the rest as "×n" when more than one. */
+const COUNTED = new Set(["Minutes played", "Defensive contribution", "Saves", "Goals conceded"]);
+
+/** A player's points, with FPL's line-by-line breakdown on hover. */
+function PointsWithBreakdown({ p, provisional }: { p: Played; provisional: boolean }) {
+  return (
+    <span className={`group relative inline-block w-14 cursor-help text-right font-bold ${p.points < 0 ? "text-[#e74c3c]" : "text-[#2ecc71]"}`}>
+      {p.points} pts
+      <span className="pointer-events-none absolute right-0 top-full z-30 mt-1 hidden w-56 rounded-lg border border-border bg-panel p-2 text-left text-xs font-normal text-text shadow-lg group-hover:block">
+        <span className="mb-1 block font-semibold">{p.name}</span>
+        {p.breakdown.map((b, i) => (
+          <span key={i} className="flex justify-between gap-2">
+            <span className="text-muted">{b.label}{COUNTED.has(b.label) ? ` (${b.value})` : b.label !== "Bonus" && b.value > 1 ? ` ×${b.value}` : ""}</span>
+            <span className={b.points < 0 ? "text-[#e74c3c]" : "text-[#2ecc71]"}>{b.points > 0 ? `+${b.points}` : b.points}</span>
+          </span>
+        ))}
+        <span className="mt-1 flex justify-between border-t border-border pt-1 font-semibold"><span>Total</span><span>{p.points}</span></span>
+        {provisional && p.bonus > 0 && <span className="mt-1 block text-[10px] text-muted">Bonus is provisional until FPL confirms the result.</span>}
+      </span>
+    </span>
+  );
+}
 interface MatchData {
   actual: false;
   home: Side; away: Side;
@@ -104,23 +143,22 @@ function ActualPitch({ side }: { side: PlayedSide }) {
           style={{ left: `${p.x * 10}%`, bottom: `${((p.y + 0.5) / 6) * 100}%` }}>
           <span className="mb-0.5 max-w-40 truncate rounded bg-black/55 px-1.5 text-[11px] font-semibold leading-4 text-white">{p.name}</span>
           <span className="flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold text-white" style={{ background: side.colours.primary, border: "2px solid rgba(255,255,255,0.8)", boxShadow: "0 0 0 2px rgba(0,0,0,0.55)", textShadow: "0 0 3px #000" }}>{p.points}</span>
+          {(p.goals > 0 || p.assists > 0 || p.yellow > 0 || p.red > 0) && <span className="mt-0.5 rounded bg-black/55 px-1 leading-4"><Events p={p} size="text-[11px]" /></span>}
         </div>
       ))}
     </div>
   );
 }
 
-function PlayedList({ players }: { players: Played[] }) {
+function PlayedList({ players, provisional }: { players: Played[]; provisional: boolean }) {
   const row = (p: Played, i: number) => (
     <div key={i} className="flex items-center gap-3 rounded-lg bg-[#2c3e50] px-3 py-1.5 text-sm">
       <span className="w-10 shrink-0 rounded bg-[#34495e] py-0.5 text-center text-xs font-bold">{p.position}</span>
-      <span className="min-w-0 flex-1 truncate font-semibold">{p.name}
-        {p.yellow > 0 && <span className="ml-1.5 inline-block h-3 w-2 rounded-[1px] bg-[#f1c40f] align-middle" title="Yellow card" />}
-        {p.red > 0 && <span className="ml-1 inline-block h-3 w-2 rounded-[1px] bg-[#e74c3c] align-middle" title="Red card" />}
-      </span>
-      <span className="text-xs text-muted">{p.minutes}'</span>
-      {(p.goals > 0 || p.assists > 0) && <span className="text-xs">{p.goals > 0 && `⚽${p.goals > 1 ? `×${p.goals}` : ""}`} {p.assists > 0 && `🅰${p.assists > 1 ? `×${p.assists}` : ""}`}</span>}
-      <span className="w-12 text-right font-bold text-[#2ecc71]">{p.points} pts</span>
+      <span className="min-w-0 flex-1 truncate font-semibold">{p.name}</span>
+      <Events p={p} />
+      <span className="w-9 text-right text-xs text-muted">{p.minutes}'</span>
+      <span className="w-12 text-center">{p.bonus > 0 && <span className="rounded bg-[#f0c419] px-1.5 text-[11px] font-bold text-[#1a1a2e]" title={provisional ? "Bonus points (provisional)" : "Bonus points"}>+{p.bonus} B</span>}</span>
+      <PointsWithBreakdown p={p} provisional={provisional} />
     </div>
   );
   const subs = players.filter((p) => !p.started);
@@ -141,13 +179,13 @@ function Drill({ index, bands }: { index: number; bands: Band[] }) {
     const a = q.data;
     return (
       <div className="space-y-3">
-        <Caption>{a.finished ? "Full time" : "In play"} — the XIs that actually started, from FPL's live data; markers show each player's points.</Caption>
+        <Caption>{a.finished ? "Full time" : "In play"} — the XIs that actually started, from FPL's live data; markers show each player's points. Hover a player's points for the breakdown{!a.confirmed ? "; bonus is provisional until FPL confirms the result" : ""}.</Caption>
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {[a.home, a.away].map((s) => (
             <div key={s.team} className="min-w-0 space-y-2">
               <h3 className="flex items-center gap-2 text-lg font-bold"><span className="inline-block h-4 w-4 rounded-sm" style={{ background: s.colours.primary }} />{s.team}</h3>
               <ActualPitch side={s} />
-              <PlayedList players={s.players} />
+              <PlayedList players={s.players} provisional={!a.confirmed} />
             </div>
           ))}
         </div>
@@ -220,6 +258,7 @@ export default function Lineups() {
                       <div className="mb-2 flex justify-center gap-2 text-[11px]">
                         {m.status && <span className={`rounded px-1.5 font-bold ${m.finished ? "bg-[#34495e] text-white" : "bg-[#e74c3c] text-white"}`}>{m.status}</span>}
                         <span className="text-muted">{m.actual ? "Actual XI" : "Projected XI"}</span>
+                        {m.index === sel && <span className="rounded bg-accent/15 px-1.5 font-semibold text-accent">Shown below</span>}
                       </div>
                       <div className="grid grid-cols-2 gap-3">
                         <XiList rows={m.home_xi} colours={p.group_colours} />
