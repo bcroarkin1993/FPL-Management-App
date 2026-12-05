@@ -222,7 +222,7 @@ class TestAvailabilityPage:
     def test_smoke_with_every_source_empty(self, mock_all_utils):
         from scripts.common.transfer_odds import ODDS_INDEX_COLUMNS
         empty_avail = pd.DataFrame(columns=_AVAIL_COLS)
-        with patch("scripts.fpl.availability.get_fpl_availability_df", return_value=empty_avail), \
+        with patch("scripts.fpl.availability_service.get_fpl_availability_df", return_value=empty_avail), \
              patch("scripts.fpl.availability.get_transfer_odds_index",
                    return_value=pd.DataFrame(columns=ODDS_INDEX_COLUMNS)), \
              patch("scripts.fpl.availability.get_transfer_news", return_value=pd.DataFrame()), \
@@ -258,11 +258,11 @@ class TestAvailabilityPage:
             "URL": "https://example.com/a", "Published": "Tue, 02 Sep 2026 10:00:00 GMT",
             "Source": "BBC",
         }])
-        with patch("scripts.fpl.availability.get_fpl_availability_df", return_value=avail), \
+        with patch("scripts.fpl.availability_service.get_fpl_availability_df", return_value=avail), \
              patch("scripts.fpl.availability.get_transfer_odds_index", return_value=odds), \
              patch("scripts.fpl.availability.get_transfer_news", return_value=news), \
              patch("scripts.fpl.availability.transfer_news_cache_status", return_value=(3, 0)), \
-             patch("scripts.fpl.availability.get_player_odds_ladder",
+             patch("scripts.fpl.availability_service.get_player_odds_ladder",
                    return_value=pd.DataFrame()), \
              patch("scripts.fpl.availability.render_injuries_tab"):
             from scripts.fpl.availability import show_availability_page

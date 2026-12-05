@@ -194,7 +194,7 @@ def with_fpl_rank(rankings: pd.DataFrame) -> pd.DataFrame:
 def load_reference_data():
     """FPL availability (ground truth on completed moves) and the PL club list."""
     from scripts.common.fpl_classic_api import get_classic_bootstrap_static
-    from scripts.fpl.injuries import get_fpl_availability_df
+    from scripts.fpl.availability_service import get_fpl_availability_df
 
     try:
         availability = get_fpl_availability_df()

@@ -8,9 +8,8 @@ See ``my_week.py`` for why the checklist exists and the three properties it is
 built around. The one that matters most here: **it never guesses**. A question
 whose inputs are missing comes back *unknown*, never as an all-clear.
 
-Streamlit-free in its own body. It borrows from the Transfers and Fixture
-Projections services; ``fpl.injuries`` still imports Streamlit at module
-level until its own wave, and importing this module imports Streamlit with it.
+Streamlit-free. It borrows from the Transfers and Fixture Projections
+services, and reads availability from ``fpl.availability_service``.
 """
 
 from __future__ import annotations
@@ -38,7 +37,7 @@ from scripts.common.player_pool import blended_pool, squad_frame
 from scripts.common.price_signals import build_price_data, squad_price_pressure
 from scripts.common.text_helpers import _map_position_to_rw
 from scripts.classic.fixture_service import _is_gameweek_started
-from scripts.fpl.injuries import get_fpl_availability_df
+from scripts.fpl.availability_service import get_fpl_availability_df
 
 _logger = get_logger("fpl_app.classic.my_week")
 

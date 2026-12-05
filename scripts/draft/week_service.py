@@ -9,8 +9,9 @@ session state; the API keeps it in :data:`CLAIM_RESULTS`, a process-local
 store keyed by league, team and gameweek, so a search survives a page reload
 until the API restarts.
 
-Streamlit-free in its own body; ``fpl.injuries`` (availability) and
-``draft.waiver_core`` still import Streamlit until their own waves.
+Streamlit-free in its own body; availability comes from
+``fpl.availability_service``, and ``draft.waiver_core`` still imports
+Streamlit (for ``st.cache_data``) until its own wave.
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ from scripts.common.memo import memo
 from scripts.common.player_pool import blended_pool
 from scripts.common.text_helpers import _map_position_to_rw
 from scripts.common.waiver_priority import managers_ahead, my_waiver_pick
-from scripts.fpl.injuries import get_fpl_availability_df
+from scripts.fpl.availability_service import get_fpl_availability_df
 
 
 _logger = get_logger("fpl_app.draft.my_week")

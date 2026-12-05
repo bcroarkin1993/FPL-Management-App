@@ -34,6 +34,7 @@ DRAFT_BOOTSTRAP = "draft.premierleague.com/api/bootstrap-static"
 #: it, the others for league and club data that carries no element id.
 CLASSIC_KEYED_PAGES = [
     SCRIPTS / "fpl" / "injuries.py",
+    SCRIPTS / "fpl" / "availability_service.py",
     SCRIPTS / "fpl" / "availability.py",
     SCRIPTS / "fpl" / "projected_lineups.py",
     SCRIPTS / "fpl" / "lineups_service.py",
@@ -61,7 +62,7 @@ class TestTheAvailabilityFrame:
     """`get_fpl_availability_df` -- the frame three pages join on."""
 
     def test_its_ids_come_from_the_classic_bootstrap(self):
-        from scripts.fpl import injuries
+        from scripts.fpl import availability_service as injuries
         with patch.object(injuries, "get_classic_bootstrap_static",
                           return_value=_bootstrap(pid=572)) as boot:
             df = injuries.get_fpl_availability_df()
@@ -72,7 +73,7 @@ class TestTheAvailabilityFrame:
     def test_an_unreachable_bootstrap_yields_an_empty_frame_not_a_crash(self):
         """It is wrapped in a try/except by `availability.py`, but a raise here
         would also take the Injuries page down, which has no such guard."""
-        from scripts.fpl import injuries
+        from scripts.fpl import availability_service as injuries
         with patch.object(injuries, "get_classic_bootstrap_static", return_value=None):
             df = injuries.get_fpl_availability_df()
         assert df.empty

@@ -33,9 +33,9 @@ _logger = get_logger("fpl_app.projected_lineups")
 
 
 def get_fpl_availability_df():
-    """`fpl.injuries.get_fpl_availability_df`, imported late: that page module
-    imports Streamlit until its own wave extracts it."""
-    from scripts.fpl.injuries import get_fpl_availability_df as _get
+    """`availability_service.get_fpl_availability_df`, imported late to keep
+    the two services' import graphs independent."""
+    from scripts.fpl.availability_service import get_fpl_availability_df as _get
     return _get()
 
 
