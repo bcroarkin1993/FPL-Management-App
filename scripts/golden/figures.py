@@ -278,7 +278,12 @@ def capture_render(g: Dict[str, Any], p: str, module: str, renderer: str,
     if hasattr(mod, "render_styled_table"):
         patches.append(mock.patch.object(mod, "render_styled_table", table))
     for extra in also_st:
-        patches.append(mock.patch.object(importlib.import_module(extra), "st", fake))
+        extra_mod = importlib.import_module(extra)
+        patches.append(mock.patch.object(extra_mod, "st", fake))
+        # A helper page module draws its own tables (Availability's Injuries
+        # tab is `fpl.injuries`); record them in the same log.
+        if extra_mod is not mod and hasattr(extra_mod, "render_styled_table"):
+            patches.append(mock.patch.object(extra_mod, "render_styled_table", table))
     if components:
         import types
         patches.append(mock.patch.object(mod, "components", types.SimpleNamespace(
@@ -522,6 +527,13 @@ def lineups_figures(g: Dict[str, Any]) -> None:
                    "show_projected_lineups", {}, also_st=("scripts.common.scraping",))
 
 
+def availability_figures(g: Dict[str, Any]) -> None:
+    """Availability as it renders: the window banner and all three tabs
+    (`st.tabs` renders every body), from whatever transfer news is cached."""
+    capture_render(g, "availability.default", "scripts.fpl.availability",
+                   "show_availability_page", {}, also_st=("scripts.fpl.injuries", "scripts.common.scraping"))
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -545,6 +557,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "fixtures": lambda: fixtures_figures(g),
         "player_stats": lambda: player_stats_figures(g),
         "lineups": lambda: lineups_figures(g),
+        "availability": lambda: availability_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
