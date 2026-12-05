@@ -82,7 +82,7 @@ toml==0.10.2
 toolz==0.12.1
 tornado==6.4.1
 tqdm==4.67.1
-typing-extensions==4.14.1
+typing-extensions==4.16.0
 typing-inspection==0.4.5
 tzdata==2024.1
 urllib3==2.5.0

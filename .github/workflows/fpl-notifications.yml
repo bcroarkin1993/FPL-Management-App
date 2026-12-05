@@ -19,8 +19,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      # No `|| true`: pip installs all or nothing, so a single conflict left
+      # every package uninstalled and the job then died on `import requests`
+      # -- which looked like a code fault and hid the real one for days.
       - name: Install requirements
-        run: python -m pip install -r requirements.txt || true
+        run: python -m pip install -r requirements.txt
 
       - name: Run waiver alerts
         env:
