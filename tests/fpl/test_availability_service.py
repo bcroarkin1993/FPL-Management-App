@@ -40,3 +40,18 @@ def test_the_table_opens_on_players_with_something_to_report():
     with patch.object(svc, "gameweek_deadlines", return_value=None):
         assert svc.injuries_table(df, flagged_only=True)["Player"].tolist() == ["Hurt", "News"]
         assert len(svc.injuries_table(df)) == 3
+
+
+def test_a_free_agent_departure_is_a_departure_not_an_injury():
+    from scripts.common.injury_helpers import is_departed
+    assert is_departed("has departed the club as a free agent.")
+
+
+def test_a_stated_return_that_has_arrived_reads_due_back():
+    df = pd.DataFrame({"Display_Name": ["Collins"], "Team": ["BRE"], "Position": ["D"], "Status": ["i"],
+                       "News": ["Knee injury - Expected back 5 Dec"], "PlayPct": [0.0],
+                       "StatusBucket": ["Out"], "News_Added": [""]})
+    with patch.object(svc, "gameweek_deadlines", return_value=None), \
+         patch.object(svc, "absence_estimate", return_value=(0, svc.ABSENCE_FROM_NEWS)):
+        row = svc.injuries_table(df).iloc[0]
+    assert (row["Out For"], row["Basis"]) == ("due back", "stated")

@@ -33,7 +33,7 @@ export const SECTIONS: Section[] = [
       { icon: "📊", label: "Projections Hub", path: "/projections" },
       { icon: "📈", label: "Player Statistics", path: "/fpl/player-stats" },
       legacy("💰", "Price Changes"),
-      legacy("🚦", "Availability"),
+      { icon: "🚦", label: "Availability", path: "/fpl/availability" },
       legacy("⚙️", "Alert Settings"),
       legacy("🆔", "League Setup"),
     ],

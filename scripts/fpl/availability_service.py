@@ -563,6 +563,10 @@ def injuries_table(df: pd.DataFrame, teams=None, positions=None, min_play: int =
         news = str(r.get("News") or "")
         if is_departed(news):
             est.append("season"); src.append("left the club")
+        elif source == ABSENCE_FROM_NEWS and not weeks:
+            # A stated return date that has arrived: back for the next match.
+            # Left blank, it read as missing data.
+            est.append("due back"); src.append("stated")
         elif source == ABSENCE_NONE or not weeks:
             est.append(""); src.append("")
         elif source == ABSENCE_FROM_NEWS:

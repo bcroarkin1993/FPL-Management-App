@@ -15,6 +15,7 @@ import InitialSquad from "./pages/classic/InitialSquad";
 import Fixtures from "./pages/fpl/Fixtures";
 import PlayerStats from "./pages/fpl/PlayerStats";
 import Lineups from "./pages/fpl/Lineups";
+import Availability from "./pages/fpl/Availability";
 import ProjectionsHub from "./pages/projections/Hub";
 
 export default function App() {
@@ -37,6 +38,7 @@ export default function App() {
         <Route path="/fpl/fixtures" element={<Fixtures />} />
         <Route path="/fpl/player-stats" element={<PlayerStats />} />
         <Route path="/fpl/lineups" element={<Lineups />} />
+        <Route path="/fpl/availability" element={<Availability />} />
         <Route path="/projections" element={<ProjectionsHub />} />
         <Route path="*" element={<Navigate to="/classic" replace />} />
       </Route>

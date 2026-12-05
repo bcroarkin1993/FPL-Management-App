@@ -216,7 +216,9 @@ ABSENCE_STATED_SOURCES = (ABSENCE_FROM_NEWS,)
 # the broadest of the three patterns this replaces (``waiver_core``'s). It
 # costs nothing: no English word contains "loan" but the loan family itself,
 # and narrowing it to ``\\bloan\\b`` silently dropped "Loaned out".
-_DEPARTURE_PATTERN = r"has joined|has left|not included in squad|loan"
+# "departed" covers FPL's free-agent wording ("has departed the club as a
+# free agent"), which read as an injury with a guessed ~5 GW absence.
+_DEPARTURE_PATTERN = r"has joined|has left|departed|not included in squad|loan"
 _DEPARTED_RE = re.compile(_DEPARTURE_PATTERN, re.IGNORECASE)
 
 
