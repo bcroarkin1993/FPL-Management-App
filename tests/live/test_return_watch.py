@@ -156,8 +156,24 @@ def test_current_usage_agrees_with_the_bootstrap(current, pool):
     publishes independently -- so a changed `history` shape shows up as a
     disagreement rather than as a quietly different number."""
     merged = current.merge(
-        pool[["code", "starts", "minutes"]].rename(columns={"code": "Player_Code"}),
+        pool[["code", "starts", "minutes", "team_name_abbrv"]].rename(columns={"code": "Player_Code"}),
         on="Player_Code", how="inner")
+    # Mid-gameweek the bootstrap updates as matches finish while the history
+    # is cached for a day, so a club that has played since the cache was
+    # filled disagrees for the wrong reason. Compare only the clubs that have
+    # not kicked off in an unchecked gameweek: measured on a Saturday with six
+    # matches done, agreement fell to 88% across the board and the test failed
+    # on nothing but the calendar.
+    from scripts.common.fpl_classic_api import get_classic_bootstrap_static, get_gw_team_fixture_status
+    boot = get_classic_bootstrap_static() or {}
+    live_gw = next((e for e in boot.get("events", []) if e.get("is_current")), None)
+    if live_gw and not live_gw.get("data_checked"):
+        id_to_short = {t["id"]: t["short_name"] for t in boot.get("teams", [])}
+        played = {id_to_short.get(tid) for tid, st in get_gw_team_fixture_status(live_gw["id"]).items()
+                  if st.get("started")}
+        merged = merged[~merged["team_name_abbrv"].isin(played)]
+    if len(merged) <= 10:
+        pytest.skip("Too few clubs untouched by the live gameweek to compare")
     assert len(merged) > 10
     assert (pd.to_numeric(merged["Current_Starts"], errors="coerce")
             == pd.to_numeric(merged["starts"], errors="coerce")).mean() > 0.95
