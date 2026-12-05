@@ -29,7 +29,7 @@ export const SECTIONS: Section[] = [
       legacy("🏠", "Home"),
       legacy("📋", "Gameweek Review"),
       { icon: "📅", label: "Gameweek Fixtures", path: "/fpl/fixtures" },
-      legacy("📋", "Projected Lineups"),
+      { icon: "📋", label: "Projected Lineups", path: "/fpl/lineups" },
       { icon: "📊", label: "Projections Hub", path: "/projections" },
       { icon: "📈", label: "Player Statistics", path: "/fpl/player-stats" },
       legacy("💰", "Price Changes"),
