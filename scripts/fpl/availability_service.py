@@ -258,6 +258,22 @@ def _fallback_pct_from_status(status: str) -> int:
     if s in {"i","n","s","u"}: return 0
     return 50
 
+def _clubs_past_this_round(bootstrap: dict) -> set:
+    """Clubs whose next match falls in the *next* round: every club once the
+    current gameweek is finished (or between gameweeks), otherwise the clubs
+    whose current-gameweek fixtures are all over."""
+    current = next((e for e in bootstrap.get("events", []) if e.get("is_current")), None)
+    every = {t["id"] for t in bootstrap.get("teams", [])}
+    if current is None or current.get("finished"):
+        return every if current is not None else set()
+    try:
+        from scripts.common.fpl_classic_api import get_gw_team_fixture_status
+        status = get_gw_team_fixture_status(current["id"])
+    except Exception:
+        return set()
+    return {tid for tid, s in status.items() if s.get("finished")}
+
+
 def get_fpl_availability_df() -> pd.DataFrame:
     """
     Returns a DataFrame with columns:
@@ -278,6 +294,7 @@ def get_fpl_availability_df() -> pd.DataFrame:
     """
     js = get_classic_bootstrap_static() or {}
     teams = {t["id"]: t["short_name"] for t in js.get("teams", [])}
+    next_round_clubs = _clubs_past_this_round(js)
 
     rows = []
     for p in js.get("elements", []):
@@ -287,10 +304,17 @@ def get_fpl_availability_df() -> pd.DataFrame:
         team_short = teams.get(p["team"])
         pos = _POS_LETTER.get(p["element_type"])
         status = p.get("status")  # 'a','d','i','n','s','u'
-        # prefer official chances if present (this round, else next round)
+        # The chance for the player's *next* match. FPL's "this round" is
+        # the current gameweek; once his club has played it, the next match
+        # is next round's. Preferring this round regardless left 16 players
+        # wrong on a GW14 Saturday -- Andrés at 100% while suspended until
+        # 20 Dec, McBurnie Out while back to 100%.
         c_this = p.get("chance_of_playing_this_round")
         c_next = p.get("chance_of_playing_next_round")
-        play_pct = c_this if c_this is not None else c_next
+        if p.get("team") in next_round_clubs:
+            play_pct = c_next if c_next is not None else c_this
+        else:
+            play_pct = c_this if c_this is not None else c_next
         if play_pct is None:
             play_pct = _fallback_pct_from_status(status)
         bucket = _bucket_from_playpct(float(play_pct) if play_pct is not None else None)
@@ -511,11 +535,21 @@ def injuries_frame() -> pd.DataFrame:
     return _attach_pl_injuries(attach_display_names(df))
 
 
-def injuries_table(df: pd.DataFrame, teams=None, positions=None, min_play: int = 0) -> pd.DataFrame:
+def has_something_to_report(df: pd.DataFrame) -> pd.Series:
+    """Not fully available, or carrying news: the players an injury table is
+    for. Of 677 players at GW14, 471 were fit with no news and buried them."""
+    return ((df["Status"].fillna("a") != "a") | (df["News"].fillna("") != "")
+            | (df["PlayPct"].fillna(100) < 100))
+
+
+def injuries_table(df: pd.DataFrame, teams=None, positions=None, min_play: int = 0,
+                   flagged_only: bool = False) -> pd.DataFrame:
     """The injury table for these filters, with how long each player is out
     and on what basis: a stated return date, or a bucket guess hedged as one,
     or a departure (which is not an absence)."""
     show = df.copy()
+    if flagged_only:
+        show = show[has_something_to_report(show)]
     if teams:
         show = show[show["Team"].isin(teams)]
     if positions:

@@ -52,9 +52,12 @@ def render_injuries_tab(key_prefix: str = "inj"):
     team_sel = c1.multiselect("Teams", teams, default=None, key="%s_teams" % key_prefix)
     pos_sel = c2.multiselect("Positions", poss, default=poss, key="%s_pos" % key_prefix)
     min_play = c3.slider("Min Play %", 0, 100, 0, 5, key="%s_minplay" % key_prefix)
+    show_all = st.checkbox("Show fit players too", value=False, key="%s_all" % key_prefix,
+                           help="By default the table lists players who are not fully "
+                                "available or carry news.")
 
     render_styled_table(
-        svc.injuries_table(df, team_sel, pos_sel, min_play),
+        svc.injuries_table(df, team_sel, pos_sel, min_play, flagged_only=not show_all),
         positive_color_cols=["PlayPct"],
         max_height=500,
     )
