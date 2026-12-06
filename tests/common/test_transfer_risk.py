@@ -471,3 +471,10 @@ def test_a_lowercase_phrase_after_left_is_not_a_club():
     club, _w = parse_destination("Has joined Leicester City on loan for the rest of the season",
                                  PL_TEAMS)
     assert club == "Leicester City"
+
+
+def test_a_rumoured_pl_move_is_a_link_not_a_move():
+    from scripts.common.transfer_risk import STATUS_LINKED_PL, _format_note
+    assert STATUS_LINKED_PL != "Moving"
+    note = _format_note(0.0, "Man United", 0, False, STATUS_LINKED_PL)
+    assert note.startswith("linked with Man United") and "unconfirmed" in note

@@ -150,6 +150,9 @@ function Tracker({ p }: { p: Page }) {
   // Players still in the league are the question; a confirmed departure is
   // settled, and those were the whole default view.
   const [showDeparted, setShowDeparted] = useState(false);
+  // A link to another PL club is not a departure: the player stays in the
+  // game, so Exit % (leaving the league) is 0 by definition.
+  const [showPlLinks, setShowPlLinks] = useState(false);
   const [clubs, setClubs] = useState<string[]>([]);
   const [positions, setPositions] = useState<string[]>([]);
   const [minExit, setMinExit] = useState(0);
@@ -157,10 +160,13 @@ function Tracker({ p }: { p: Page }) {
   const b = p.board;
   const all = b.table?.rows ?? [];
   const departedRows = all.filter((r) => r.Status === "Departed");
-  const rows = all.filter((r) => (showDeparted || r.Status !== "Departed")
+  const inPl = (r: Row) => r.Status === "PL link" || r.Status === "Moving";
+  const plRows = all.filter(inPl);
+  const rows = all.filter((r) => (showDeparted || r.Status !== "Departed") && (showPlLinks || !inPl(r))
     && (!clubs.length || clubs.includes(String(r.Club)))
     && (!positions.length || positions.includes(String(r.Pos)))
-    && Number(r["Exit %"] ?? 0) >= minExit);
+    && Number(r["Exit %"] ?? 0) >= minExit)
+    .map((r) => (inPl(r) ? { ...r, "Exit %": "—" } : r));
   const clubOptions = [...new Set(all.map((r) => String(r.Club)))].sort();
   const posOptions = [...new Set(all.map((r) => String(r.Pos)))];
   return (
@@ -191,6 +197,7 @@ function Tracker({ p }: { p: Page }) {
               <input type="range" min={0} max={100} step={5} value={minExit} onChange={(e) => setMinExit(Number(e.target.value))} className="accent-[#ff4757]" />
             </label>
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={showDeparted} onChange={(e) => setShowDeparted(e.target.checked)} /> Include confirmed departures ({departedRows.length})</label>
+            <label className="flex items-center gap-1.5" title="Rumoured or completed moves to another Premier League club. The player stays in the game, so there is no exit chance."><input type="checkbox" checked={showPlLinks} onChange={(e) => setShowPlLinks(e.target.checked)} /> Include moves between PL clubs ({plRows.length})</label>
           </div>
           {rows.length === 0 ? (
             <Notice kind="info" text={showDeparted || departedRows.length < all.length
@@ -201,7 +208,7 @@ function Tracker({ p }: { p: Page }) {
           ) : (
             <StyledTable table={{ columns: ["Player", "Club", "Pos", "Importance", "Pts", "Own %", ...b.table.columns.filter((c) => !["Player", "Club", "Pos", "Importance", "Pts", "Own %"].includes(c))], rows }} opts={{ positive: ["Exit %", "Importance"], range: { "Exit %": [0, 100], Importance: [0, 100] }, maxHeight: 520 }} />
           )}
-          <Caption>{rows.length} players{showDeparted ? "" : " still in the league"}, most important first (season points, price and ownership; click <b>Exit %</b> to rank by risk instead). <b>Exit %</b> blends the news model with the market, aged down by how old the quote is. <b>Mkt %</b> is the raw bookmaker price. A completed move in the FPL data overrides both.</Caption>
+          <Caption>{rows.length} players{showDeparted ? "" : " still in the league"}, most important first (season points, price and ownership; click <b>Exit %</b> to rank by risk instead). <b>Exit %</b> blends the news model with the market, aged down by how old the quote is. <b>Mkt %</b> is the raw bookmaker price. A completed move in the FPL data overrides both. A <b>PL link</b> is a rumoured move to another Premier League club; he stays in the game, so it has no exit chance.</Caption>
           <SectionTitle>Evidence</SectionTitle>
           {b.evidence.length === 0 ? <Caption>Nothing unresolved to explain — every move on the board is already confirmed in the FPL data.</Caption> : (
             <div className="space-y-2">

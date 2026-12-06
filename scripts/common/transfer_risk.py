@@ -886,6 +886,10 @@ RISK_COLUMNS = [
 STATUS_NONE = ""
 STATUS_AT_RISK = "At risk"
 STATUS_MOVING_PL = "Moving"
+#: A *rumoured* move to another Premier League club. It shipped as "Moving",
+#: which reads as a done deal: Tavernier wore it at 0% exit off one
+#: unattributed rumour. "Moving" is now kept for a move FPL has confirmed.
+STATUS_LINKED_PL = "PL link"
 STATUS_DEPARTED = "Departed"
 
 
@@ -909,6 +913,9 @@ def _format_note(risk, destination, outlets, resolved, status, fee=None) -> str:
     if status == STATUS_MOVING_PL:
         # No discount attaches to this, so the note is the whole signal.
         return "→ %s%s (stays in EPL)" % (where, suffix)
+    if status == STATUS_LINKED_PL:
+        sourced = "%d outlet%s" % (outlets, "" if outlets == 1 else "s") if outlets else "unconfirmed"
+        return "linked with %s%s (%s; stays in EPL)" % (where, suffix, sourced)
     if status == STATUS_AT_RISK:
         if not outlets:
             return "%s%s (unconfirmed)" % (where, suffix)
@@ -1050,7 +1057,7 @@ def attach_transfer_risk(player_df, news_df=None, pl_teams=None, today=None,
             if risk > 0:
                 status = STATUS_AT_RISK
             elif destination and weight == WEIGHT_INTRA_PL:
-                status = STATUS_MOVING_PL
+                status = STATUS_LINKED_PL
             else:
                 status = STATUS_NONE
 
@@ -1450,7 +1457,7 @@ def apply_minutes_competition(player_df, arrivals, team_col: str = "Team",
 
         if status_col in result.columns:
             leaving = result[status_col].astype(str).isin(
-                (STATUS_AT_RISK, STATUS_DEPARTED, STATUS_MOVING_PL))
+                (STATUS_AT_RISK, STATUS_DEPARTED, STATUS_MOVING_PL, STATUS_LINKED_PL))
             mask &= ~leaving
 
         incumbents = result[mask]
