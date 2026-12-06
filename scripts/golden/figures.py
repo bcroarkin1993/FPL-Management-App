@@ -534,6 +534,13 @@ def availability_figures(g: Dict[str, Any]) -> None:
                    "show_availability_page", {}, also_st=("scripts.fpl.injuries", "scripts.common.scraping"))
 
 
+def price_changes_figures(g: Dict[str, Any]) -> None:
+    """Price Changes as it renders: squad exposure, team value, the watchlist,
+    this gameweek's changes, season movers and transfer activity."""
+    capture_render(g, "prices.default", "scripts.fpl.price_changes",
+                   "show_price_changes_page", {})
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -558,6 +565,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "player_stats": lambda: player_stats_figures(g),
         "lineups": lambda: lineups_figures(g),
         "availability": lambda: availability_figures(g),
+        "prices": lambda: price_changes_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
