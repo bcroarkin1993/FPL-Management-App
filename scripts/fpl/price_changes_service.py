@@ -234,7 +234,10 @@ def gw_changes(df: pd.DataFrame) -> Dict[str, pd.DataFrame]:
 
 
 def _name_column(rows: pd.DataFrame) -> pd.Series:
-    return rows["Player"]
+    """Display names. The tables printed `Player`, which this frame fills from
+    FPL's `web_name` -- "N.Jackson", "Bruno G.", "J.Timber" (37 players) --
+    while the watchlist beside them printed the real name."""
+    return rows.apply(display_of, axis=1) if len(rows) else rows.get("Player", pd.Series(dtype=str))
 
 
 def season_movers(df: pd.DataFrame) -> Dict[str, pd.DataFrame]:
