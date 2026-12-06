@@ -199,7 +199,7 @@ function Tracker({ p }: { p: Page }) {
                 ? `No player still in the league is linked with a move in the cached news, and ${p.scan.missing} of ${p.scan.players} players have not been scanned yet — press **Scan transfer news**.`
                 : "No player still in the league is linked with a move right now."} />
           ) : (
-            <StyledTable table={{ columns: b.table.columns, rows }} opts={{ positive: ["Exit %", "Importance"], range: { "Exit %": [0, 100], Importance: [0, 100] }, maxHeight: 520 }} />
+            <StyledTable table={{ columns: ["Player", "Club", "Pos", "Importance", "Pts", "Own %", ...b.table.columns.filter((c) => !["Player", "Club", "Pos", "Importance", "Pts", "Own %"].includes(c))], rows }} opts={{ positive: ["Exit %", "Importance"], range: { "Exit %": [0, 100], Importance: [0, 100] }, maxHeight: 520 }} />
           )}
           <Caption>{rows.length} players{showDeparted ? "" : " still in the league"}, most important first (season points, price and ownership; click <b>Exit %</b> to rank by risk instead). <b>Exit %</b> blends the news model with the market, aged down by how old the quote is. <b>Mkt %</b> is the raw bookmaker price. A completed move in the FPL data overrides both.</Caption>
           <SectionTitle>Evidence</SectionTitle>
