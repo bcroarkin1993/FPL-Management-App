@@ -89,12 +89,7 @@ function Injuries({ t, pl }: { t: Table | null; pl: Table | null }) {
               className={`rounded-full border px-2.5 py-0.5 ${on ? "border-accent text-accent" : "border-border text-muted"}`}>{p}</button>;
           })}
         </div>
-        <details className="relative">
-          <summary className="cursor-pointer rounded border border-border px-3 py-1.5 text-muted">Clubs: <span className="text-text">{teams.length ? teams.join(", ") : "all"}</span></summary>
-          <div className="absolute z-20 mt-1 grid w-72 grid-cols-3 gap-x-3 gap-y-0.5 rounded-lg border border-border bg-panel p-3">
-            {allTeams.map((c) => <label key={c} className="flex items-center gap-1.5"><input type="checkbox" checked={teams.includes(c)} onChange={() => setTeams(teams.includes(c) ? teams.filter((x) => x !== c) : [...teams, c])} />{c}</label>)}
-          </div>
-        </details>
+        <ClubPicker clubs={allTeams} value={teams} onChange={setTeams} />
         <label className="flex flex-col text-muted">Min chance to play <span className="text-text">{minPlay}%</span>
           <input type="range" min={0} max={100} step={5} value={minPlay} onChange={(e) => setMinPlay(Number(e.target.value))} className="accent-[#ff4757]" />
         </label>
@@ -135,10 +130,37 @@ function LadderPanel({ e }: { e: Evidence }) {
   );
 }
 
+/** A club picker shared by the Injuries and Tracker filters. */
+function ClubPicker({ clubs, value, onChange }: { clubs: string[]; value: string[]; onChange: (v: string[]) => void }) {
+  return (
+    <details className="relative">
+      <summary className="cursor-pointer rounded border border-border px-3 py-1.5 text-muted">Clubs: <span className="text-text">{value.length ? value.join(", ") : "all"}</span></summary>
+      <div className="absolute z-20 mt-1 grid w-72 grid-cols-3 gap-x-3 gap-y-0.5 rounded-lg border border-border bg-panel p-3">
+        {clubs.map((c) => <label key={c} className="flex items-center gap-1.5"><input type="checkbox" checked={value.includes(c)} onChange={() => onChange(value.includes(c) ? value.filter((x) => x !== c) : [...value, c])} />{c}</label>)}
+        {value.length > 0 && <button onClick={() => onChange([])} className="col-span-3 mt-1 text-left text-accent">Clear — show all</button>}
+      </div>
+    </details>
+  );
+}
+
 function Tracker({ p }: { p: Page }) {
   const qc = useQueryClient();
+  // Players still in the league are the question; a confirmed departure is
+  // settled, and those were the whole default view.
+  const [showDeparted, setShowDeparted] = useState(false);
+  const [clubs, setClubs] = useState<string[]>([]);
+  const [positions, setPositions] = useState<string[]>([]);
+  const [minExit, setMinExit] = useState(0);
   const scan = useMutation({ mutationFn: () => post("/api/fpl/availability/scan"), onSuccess: () => qc.invalidateQueries({ queryKey: ["availability", "page"] }) });
   const b = p.board;
+  const all = b.table?.rows ?? [];
+  const departedRows = all.filter((r) => r.Status === "Departed");
+  const rows = all.filter((r) => (showDeparted || r.Status !== "Departed")
+    && (!clubs.length || clubs.includes(String(r.Club)))
+    && (!positions.length || positions.includes(String(r.Pos)))
+    && Number(r["Exit %"] ?? 0) >= minExit);
+  const clubOptions = [...new Set(all.map((r) => String(r.Club)))].sort();
+  const posOptions = [...new Set(all.map((r) => String(r.Pos)))];
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -153,8 +175,31 @@ function Tracker({ p }: { p: Page }) {
           : <Notice kind="success" text="No transfer activity found for any player right now." />
       ) : (
         <>
-          <StyledTable table={b.table} opts={{ positive: ["Exit %"], range: { "Exit %": [0, 100] }, maxHeight: 520 }} />
-          <Caption><b>Exit %</b> blends the news model with the market, aged down by how old the quote is. <b>Mkt %</b> is the raw bookmaker price. A completed move in the FPL data overrides both.</Caption>
+          <div className="flex flex-wrap items-end gap-6 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-muted">Positions</span>
+              {posOptions.map((ps) => {
+                const on = !positions.length || positions.includes(ps);
+                return <button key={ps} onClick={() => setPositions(on && positions.length ? positions.filter((x) => x !== ps) : on ? posOptions.filter((x) => x !== ps) : [...positions, ps])}
+                  className={`rounded-full border px-2.5 py-0.5 ${on ? "border-accent text-accent" : "border-border text-muted"}`}>{ps}</button>;
+              })}
+            </div>
+            <ClubPicker clubs={clubOptions} value={clubs} onChange={setClubs} />
+            <label className="flex flex-col text-muted">Min exit chance <span className="text-text">{minExit}%</span>
+              <input type="range" min={0} max={100} step={5} value={minExit} onChange={(e) => setMinExit(Number(e.target.value))} className="accent-[#ff4757]" />
+            </label>
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={showDeparted} onChange={(e) => setShowDeparted(e.target.checked)} /> Include confirmed departures ({departedRows.length})</label>
+          </div>
+          {rows.length === 0 ? (
+            <Notice kind="info" text={showDeparted || departedRows.length < all.length
+              ? "No player matches these filters."
+              : p.scan.missing
+                ? `No player still in the league is linked with a move in the cached news, and ${p.scan.missing} of ${p.scan.players} players have not been scanned yet — press **Scan transfer news**.`
+                : "No player still in the league is linked with a move right now."} />
+          ) : (
+            <StyledTable table={{ columns: b.table.columns, rows }} opts={{ positive: ["Exit %"], range: { "Exit %": [0, 100] }, maxHeight: 520 }} />
+          )}
+          <Caption>{rows.length} players{showDeparted ? "" : " still in the league"}; click a heading to sort. <b>Exit %</b> blends the news model with the market, aged down by how old the quote is. <b>Mkt %</b> is the raw bookmaker price. A completed move in the FPL data overrides both.</Caption>
           <SectionTitle>Evidence</SectionTitle>
           {b.evidence.length === 0 ? <Caption>Nothing unresolved to explain — every move on the board is already confirmed in the FPL data.</Caption> : (
             <div className="space-y-2">
