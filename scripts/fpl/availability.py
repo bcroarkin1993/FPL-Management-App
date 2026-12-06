@@ -170,11 +170,13 @@ def render_tracker_tab(pool, odds_index, pl_teams):
         else:
             st.success("No transfer activity found for any player right now.")
         return
-    render_styled_table(view["table"], positive_color_cols=["Exit %", "Importance"], max_height=520)
+    render_styled_table(view["table"], positive_color_cols=["Leaves PL %", "Importance"], max_height=520)
     st.caption(
-        "**Exit %** blends the news model with the market, the market aged down "
-        "by how old its quote is. **Mkt %** is the raw bookmaker price before "
-        "that discount. A completed move in the FPL data overrides both."
+        "**Leaves PL %** is the chance he leaves the Premier League this window: "
+        "the news model blended with the bookmakers, their price discounted by how "
+        "old the quote is. **Bookmaker %** is that price before the discount. "
+        "**Sources** counts outlets reporting a bid or more. A move FPL has "
+        "confirmed overrides both."
     )
     if not view["evidence"]:
         st.caption("Nothing unresolved to explain — every move on the board is "

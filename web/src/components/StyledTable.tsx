@@ -31,6 +31,8 @@ export interface TableOptions {
   limit?: number;
   /** Scroll vertically past this height, header pinned. */
   maxHeight?: number;
+  /** What a column means, shown on hovering its heading (dotted underline). */
+  help?: Record<string, string>;
 }
 
 /** "{:.1f}" / "{:.0f}%" / "{:+.2f}" -- the legacy col_formats, as functions. */
@@ -118,7 +120,9 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
                   onClick={h.column.getToggleSortingHandler()}
                   className={`select-none border-b border-border px-3 py-2 align-bottom font-semibold leading-tight text-accent-alt ${align(h.id)} ${h.column.getCanSort() ? "cursor-pointer" : ""}`}
                 >
-                  {flexRender(h.column.columnDef.header, h.getContext())}
+                  {opts.help?.[h.id]
+                    ? <span title={opts.help[h.id]} className="cursor-help underline decoration-dotted underline-offset-4">{flexRender(h.column.columnDef.header, h.getContext())}</span>
+                    : flexRender(h.column.columnDef.header, h.getContext())}
                   {{ asc: " ▲", desc: " ▼" }[h.column.getIsSorted() as string] ?? ""}
                 </th>
               ))}

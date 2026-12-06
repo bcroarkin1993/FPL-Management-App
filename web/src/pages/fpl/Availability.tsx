@@ -26,6 +26,17 @@ interface Ladder { icon: string; band: string; age_days: number; overround: numb
 
 const BUCKET_COLOUR: Record<string, string> = { Out: "#e74c3c", Doubtful: "#e67e22", Questionable: "#f1c40f", Likely: "#2ecc71", Available: "#27ae60" };
 const POSITIONS = ["G", "D", "M", "F"];
+const IMPORTANCE_HELP = "0–100: the average of his league-wide rank on season points, price and ownership, so a star who has stopped scoring while injured still ranks high.";
+const TRACKER_HELP: Record<string, string> = {
+  Importance: IMPORTANCE_HELP,
+  "Leaves PL %": "Chance he leaves the Premier League in the next window: the news model blended with bookmaker odds, the odds discounted by how old the quote is. 100 = FPL confirms he has gone. A move to another PL club is not a departure (shown —).",
+  Status: "At risk: linked with leaving the PL. Departed: FPL confirms he has left. PL link: rumoured move to another PL club. Moving: a PL move FPL confirms.",
+  Destination: "Club most often named in the headlines or the betting.",
+  "Best odds": "Shortest bookmaker price on him moving anywhere.",
+  "Bookmaker %": "The probability that price implies, before discounting for its age.",
+  "Odds age": "Days since the bookmaker last updated the quote. Old quotes count for little.",
+  Sources: "Distinct outlets reporting a bid, talks or more. 0 = rumour only.",
+};
 const SEVERITY: Record<string, number> = { Out: 0, Doubtful: 1, Questionable: 2, Likely: 3, Available: 4 };
 /** "2026-10-21T20:30:09Z" -> "21 Oct". */
 const shortDate = (v: unknown) => {
@@ -69,7 +80,7 @@ function Injuries({ t, pl }: { t: Table | null; pl: Table | null }) {
     .sort((a, b) => Number(b.Importance ?? -1) - Number(a.Importance ?? -1)
       || (SEVERITY[String(a.StatusBucket)] ?? 9) - (SEVERITY[String(b.StatusBucket)] ?? 9))
     .map((r) => ({ Player: r.Player, Club: r.Team, Pos: r.Position, Importance: r.Importance, Pts: r.Pts, "Own %": r["Own %"],
-      "Chance %": r.PlayPct, Status: r.StatusBucket,
+      "Chance to play %": r.PlayPct, Status: r.StatusBucket,
       "Out For": r["Out For"], Basis: r.Basis, ...(t.columns.includes("PL Injury") ? { "PL Injury": r["PL Injury"] } : {}),
       News: r.News, Updated: shortDate(r.News_Added) } as Row));
   const nDeparted = t.rows.filter((r) => (showAll || r._flagged) && departed(r)).length;
@@ -99,7 +110,10 @@ function Injuries({ t, pl }: { t: Table | null; pl: Table | null }) {
         <label className="flex items-center gap-1.5"><input type="checkbox" checked={showDeparted} onChange={(e) => setShowDeparted(e.target.checked)} /> Include players who left the league ({nDeparted})</label>
       </div>
       <StyledTable table={{ columns: rows.length ? Object.keys(rows[0]!) : ["Player"], rows }} opts={{
-        positive: ["Chance %", "Importance"], range: { "Chance %": [0, 100], Importance: [0, 100] }, maxHeight: 620, left: ["News", "Out For", "Basis"],
+        positive: ["Chance to play %", "Importance"], range: { "Chance to play %": [0, 100], Importance: [0, 100] }, maxHeight: 620,
+        help: { Importance: IMPORTANCE_HELP, "Chance to play %": "FPL's chance he plays his club's next match.",
+          "Out For": "Gameweeks he misses. A plain number comes from a return date in FPL's news; ~ is a guess from the status; 'due back' means his stated date has arrived.",
+          Basis: "stated: FPL's news gives a date. no stated date: the length is a guess.", Updated: "When FPL last changed his news." }, left: ["News", "Out For", "Basis"],
         cell: { Status: (v) => <span className="rounded px-1.5 text-xs font-semibold text-white" style={{ background: BUCKET_COLOUR[String(v)] ?? "#555" }}>{String(v)}</span> },
       }} />
       <Caption>{rows.length} players{showAll ? "" : " with something to report"}{showDeparted ? "" : ", excluding those who have left the league"}; most important first. <b>Importance</b> (0–100) averages each player's league-wide rank on season points, price and ownership, so a star who has stopped scoring while injured still ranks high. Click a heading to sort. <b>Out For</b> is a stated return where FPL's news gives one, and a hedged guess (~) where it does not; a departure reads "season".</Caption>
@@ -151,7 +165,7 @@ function Tracker({ p }: { p: Page }) {
   // settled, and those were the whole default view.
   const [showDeparted, setShowDeparted] = useState(false);
   // A link to another PL club is not a departure: the player stays in the
-  // game, so Exit % (leaving the league) is 0 by definition.
+  // game, so the chance of leaving the league is 0 by definition.
   const [showPlLinks, setShowPlLinks] = useState(false);
   const [clubs, setClubs] = useState<string[]>([]);
   const [positions, setPositions] = useState<string[]>([]);
@@ -165,8 +179,8 @@ function Tracker({ p }: { p: Page }) {
   const rows = all.filter((r) => (showDeparted || r.Status !== "Departed") && (showPlLinks || !inPl(r))
     && (!clubs.length || clubs.includes(String(r.Club)))
     && (!positions.length || positions.includes(String(r.Pos)))
-    && Number(r["Exit %"] ?? 0) >= minExit)
-    .map((r) => (inPl(r) ? { ...r, "Exit %": "—" } : r));
+    && Number(r["Leaves PL %"] ?? 0) >= minExit)
+    .map((r) => (inPl(r) ? { ...r, "Leaves PL %": "—" } : r));
   const clubOptions = [...new Set(all.map((r) => String(r.Club)))].sort();
   const posOptions = [...new Set(all.map((r) => String(r.Pos)))];
   return (
@@ -193,11 +207,11 @@ function Tracker({ p }: { p: Page }) {
               })}
             </div>
             <ClubPicker clubs={clubOptions} value={clubs} onChange={setClubs} />
-            <label className="flex flex-col text-muted">Min exit chance <span className="text-text">{minExit}%</span>
+            <label className="flex flex-col text-muted">Min chance to leave PL <span className="text-text">{minExit}%</span>
               <input type="range" min={0} max={100} step={5} value={minExit} onChange={(e) => setMinExit(Number(e.target.value))} className="accent-[#ff4757]" />
             </label>
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={showDeparted} onChange={(e) => setShowDeparted(e.target.checked)} /> Include confirmed departures ({departedRows.length})</label>
-            <label className="flex items-center gap-1.5" title="Rumoured or completed moves to another Premier League club. The player stays in the game, so there is no exit chance."><input type="checkbox" checked={showPlLinks} onChange={(e) => setShowPlLinks(e.target.checked)} /> Include moves between PL clubs ({plRows.length})</label>
+            <label className="flex items-center gap-1.5" title="Rumoured or completed moves to another Premier League club. The player stays in the game, so he has no chance of leaving it."><input type="checkbox" checked={showPlLinks} onChange={(e) => setShowPlLinks(e.target.checked)} /> Include moves between PL clubs ({plRows.length})</label>
           </div>
           {rows.length === 0 ? (
             <Notice kind="info" text={showDeparted || departedRows.length < all.length
@@ -206,9 +220,12 @@ function Tracker({ p }: { p: Page }) {
                 ? `No player still in the league is linked with a move in the cached news, and ${p.scan.missing} of ${p.scan.players} players have not been scanned yet — press **Scan transfer news**.`
                 : "No player still in the league is linked with a move right now."} />
           ) : (
-            <StyledTable table={{ columns: ["Player", "Club", "Pos", "Importance", "Pts", "Own %", ...b.table.columns.filter((c) => !["Player", "Club", "Pos", "Importance", "Pts", "Own %"].includes(c))], rows }} opts={{ positive: ["Exit %", "Importance"], range: { "Exit %": [0, 100], Importance: [0, 100] }, maxHeight: 520 }} />
+            <StyledTable table={{ columns: ["Player", "Club", "Pos", "Importance", "Pts", "Own %", ...b.table.columns.filter((c) => !["Player", "Club", "Pos", "Importance", "Pts", "Own %"].includes(c))], rows }} opts={{ positive: ["Leaves PL %", "Importance"], range: { "Leaves PL %": [0, 100], Importance: [0, 100] }, maxHeight: 520, help: TRACKER_HELP }} />
           )}
-          <Caption>{rows.length} players{showDeparted ? "" : " still in the league"}, most important first (season points, price and ownership; click <b>Exit %</b> to rank by risk instead). <b>Exit %</b> blends the news model with the market, aged down by how old the quote is. <b>Mkt %</b> is the raw bookmaker price. A completed move in the FPL data overrides both. A <b>PL link</b> is a rumoured move to another Premier League club; he stays in the game, so it has no exit chance.</Caption>
+          <Caption>{rows.length} players{showDeparted ? "" : " still in the league"}, most important first. Click <b>Leaves PL %</b> to rank by risk instead; hover a heading for what it means.</Caption>
+          <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 text-xs text-muted">
+            {Object.entries(TRACKER_HELP).map(([k, v]) => <div key={k} className="contents"><dt className="font-semibold text-text">{k}</dt><dd>{v}</dd></div>)}
+          </dl>
           <SectionTitle>Evidence</SectionTitle>
           {b.evidence.length === 0 ? <Caption>Nothing unresolved to explain — every move on the board is already confirmed in the FPL data.</Caption> : (
             <div className="space-y-2">
