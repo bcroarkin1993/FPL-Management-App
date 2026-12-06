@@ -14,6 +14,7 @@ import requests
 
 from scripts.common.bench_analysis import find_optimal_gw_lineup
 from scripts.common.display_names import display_of
+from scripts.common.text_helpers import to_display_name
 from scripts.common.fpl_classic_api import (
     _get_classic_gw_live_minutes,
     _get_classic_gw_live_points,
@@ -34,7 +35,12 @@ BLANKER_MIN_OWNERSHIP = 10.0
 
 
 def _bootstrap_name(el: dict) -> str:
-    return el.get("web_name", "?")
+    """The player's common name from the bootstrap's three name fields. The
+    page printed `web_name` -- "B.Fernandes", "Matheus N." -- while the Draft
+    half, through `display_of`, printed real names."""
+    if not el:
+        return "Unknown"
+    return to_display_name(el.get("first_name"), el.get("second_name"), el.get("web_name")) or el.get("web_name", "?")
 
 
 # ---------------------------------------------------------------- gameweeks
@@ -45,8 +51,12 @@ def default_review_gw(bootstrap) -> Optional[int]:
 
 
 def review_gameweeks(bootstrap) -> Tuple[List[int], Optional[int]]:
-    """Every gameweek, and the one to open on."""
-    return sorted(e["id"] for e in bootstrap.get("events", [])), default_review_gw(bootstrap)
+    """The gameweeks there is something to review -- finished, or under way --
+    and the one to open on. The selector used to offer all 38, so picking a
+    future one rendered a page of zeros and "no pick data"."""
+    gws = sorted(e["id"] for e in bootstrap.get("events", [])
+                 if e.get("finished") or e.get("is_current"))
+    return gws, default_review_gw(bootstrap)
 
 
 def is_finished(bootstrap, gw: int) -> bool:
@@ -104,7 +114,7 @@ def classic_gw_data(team_id, gw: int, bootstrap) -> Optional[Dict[str, Any]]:
         eid = pick["element"]
         elem = elements.get(eid, {})
         all_players.append({
-            "element_id": eid, "web_name": elem.get("web_name", "Unknown"),
+            "element_id": eid, "web_name": _bootstrap_name(elem),
             "team": teams.get(elem.get("team"), "?"),
             "position": POS_MAP.get(elem.get("element_type"), "MID"),
             "points": live_points.get(eid, 0), "squad_position": pick["position"],
@@ -230,8 +240,10 @@ def optimal_view(all_players, starters, active_chip, is_classic: bool = True) ->
         if is_classic and captain and optimal_captain["element_id"] != captain["element_id"]:
             captain_swap = {"in": optimal_captain["web_name"], "in_pts": optimal_captain["points"],
                             "out": captain["web_name"], "out_pts": captain["points"], "mult": mult}
+        # A swap of equal scores gains nothing; listing "Okafor (2) for Isak
+        # (2)" as a hindsight change only made the real ones harder to see.
         swaps = [{"in": i["web_name"], "in_pts": i["points"], "out": o["web_name"], "out_pts": o["points"]}
-                 for i, o in zip(ins, outs)]
+                 for i, o in zip(ins, outs) if i["points"] > o["points"]]
     return {"skip": None, "actual": actual, "optimal": optimal, "lost": lost,
             "captain_swap": captain_swap, "swaps": swaps}
 
