@@ -549,6 +549,18 @@ def gw_review_figures(g: Dict[str, Any]) -> None:
                    "show_gw_review_page", {})
 
 
+def team_analysis_figures(g: Dict[str, Any]) -> None:
+    """Both Team Analysis pages as they render: Draft for the first team in
+    the league's selector, Classic for the configured team at its latest
+    gameweek."""
+    capture_render(g, "team.draft", "scripts.draft.team_analysis",
+                   "show_team_stats_page", {}, also_st=("scripts.common.team_analysis_helpers",
+                                                        "scripts.common.bench_analysis"))
+    capture_render(g, "team.classic", "scripts.classic.team_analysis",
+                   "show_classic_team_analysis_page", {}, also_st=("scripts.common.team_analysis_helpers",
+                                                                   "scripts.common.bench_analysis"))
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -575,6 +587,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "availability": lambda: availability_figures(g),
         "prices": lambda: price_changes_figures(g),
         "gw_review": lambda: gw_review_figures(g),
+        "team": lambda: team_analysis_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
