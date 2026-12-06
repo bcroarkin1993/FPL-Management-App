@@ -502,7 +502,7 @@ class TestHorizonTab:
 
 class TestPriceChangesPage:
     def test_smoke(self, mock_all_utils):
-        with patch("scripts.fpl.price_changes.get_classic_bootstrap_static",
+        with patch("scripts.fpl.price_changes_service.get_classic_bootstrap_static",
                    return_value={"elements": [], "teams": []}):
             from scripts.fpl.price_changes import show_price_changes_page
             show_price_changes_page()
