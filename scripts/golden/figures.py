@@ -595,10 +595,16 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
             g, [int(x) for x in meta.get("classic_league_ids") or []],
             meta.get("classic_team_id"), gw),
     }
+    import sys
+    import time as _time
     for name, run in sections.items():
+        t0 = _time.perf_counter()
         try:
             run()
             g[f"_section.{name}"] = "ok"
         except Exception as exc:  # a broken section is a figure, not a crash
             g[f"_section.{name}"] = f"error: {type(exc).__name__}: {exc}"
+        # Timing goes to stderr, never into the figures: a replay that slows
+        # from 40s to 20 minutes is worth seeing, and is not a moved number.
+        print(f"golden section {name}: {_time.perf_counter() - t0:.1f}s", file=sys.stderr)
     return g

@@ -896,13 +896,13 @@ class TestPositionalColorRatios:
 class TestClassicTeamAnalysisPage:
     def test_smoke(self, mock_all_utils):
         with patch("scripts.classic.team_analysis.get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
-             patch("scripts.classic.team_analysis.get_classic_team_picks", return_value=None), \
-             patch("scripts.classic.team_analysis.get_classic_team_history", return_value=None), \
-             patch("scripts.classic.team_analysis.get_classic_team_position_data", return_value={}), \
-             patch("scripts.classic.team_analysis.get_entry_details", return_value={"name": "Test", "id": 1}), \
+             patch("scripts.classic.team_analysis_service.get_classic_team_picks", return_value=None), \
+             patch("scripts.classic.team_analysis_service.get_classic_team_history", return_value=None), \
+             patch("scripts.classic.team_analysis_service.get_classic_team_position_data", return_value={}), \
+             patch("scripts.classic.team_analysis_service.get_entry_details", return_value={"name": "Test", "id": 1}), \
              patch("scripts.classic.team_analysis.get_current_gameweek", return_value=25), \
-             patch("scripts.classic.team_analysis.get_rotowire_player_projections", return_value=pd.DataFrame()), \
-             patch("scripts.classic.team_analysis.position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
+             patch("scripts.classic.team_analysis_service.get_rotowire_player_projections", return_value=pd.DataFrame()), \
+             patch("scripts.classic.team_analysis_service.position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
              patch("scripts.classic.team_analysis.render_season_highlights"), \
              patch("scripts.classic.team_analysis.compute_classic_bench_data", return_value=None), \
              patch("scripts.classic.team_analysis.render_bench_analysis"):
@@ -923,13 +923,13 @@ class TestClassicTeamAnalysisPage:
             "chips": [],
         }
         with patch("scripts.classic.team_analysis.get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
-             patch("scripts.classic.team_analysis.get_classic_team_picks", return_value=None), \
-             patch("scripts.classic.team_analysis.get_classic_team_history", return_value=history), \
-             patch("scripts.classic.team_analysis.get_classic_team_position_data", return_value={}), \
-             patch("scripts.classic.team_analysis.get_entry_details", return_value={"name": "Test", "id": 1}), \
+             patch("scripts.classic.team_analysis_service.get_classic_team_picks", return_value=None), \
+             patch("scripts.classic.team_analysis_service.get_classic_team_history", return_value=history), \
+             patch("scripts.classic.team_analysis_service.get_classic_team_position_data", return_value={}), \
+             patch("scripts.classic.team_analysis_service.get_entry_details", return_value={"name": "Test", "id": 1}), \
              patch("scripts.classic.team_analysis.get_current_gameweek", return_value=1), \
-             patch("scripts.classic.team_analysis.get_rotowire_player_projections", return_value=pd.DataFrame()), \
-             patch("scripts.classic.team_analysis.position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
+             patch("scripts.classic.team_analysis_service.get_rotowire_player_projections", return_value=pd.DataFrame()), \
+             patch("scripts.classic.team_analysis_service.position_converter", side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
              patch("scripts.classic.team_analysis.render_season_highlights"), \
              patch("scripts.classic.team_analysis.compute_classic_bench_data", return_value=None), \
              patch("scripts.classic.team_analysis.render_bench_analysis"), \
@@ -1132,13 +1132,13 @@ class TestClassicTeamAnalysisSeasonHistory:
             "events": [],
         }
         with patch("scripts.classic.team_analysis.get_classic_bootstrap_static", return_value=bootstrap), \
-             patch("scripts.classic.team_analysis.get_classic_team_picks", return_value=picks_data), \
-             patch("scripts.classic.team_analysis.get_classic_team_history", return_value=history), \
-             patch("scripts.classic.team_analysis.get_classic_team_position_data", return_value={}), \
-             patch("scripts.classic.team_analysis.get_entry_details", return_value={"name": "Test", "id": 1}), \
+             patch("scripts.classic.team_analysis_service.get_classic_team_picks", return_value=picks_data), \
+             patch("scripts.classic.team_analysis_service.get_classic_team_history", return_value=history), \
+             patch("scripts.classic.team_analysis_service.get_classic_team_position_data", return_value={}), \
+             patch("scripts.classic.team_analysis_service.get_entry_details", return_value={"name": "Test", "id": 1}), \
              patch("scripts.classic.team_analysis.get_current_gameweek", return_value=25), \
-             patch("scripts.classic.team_analysis.get_rotowire_player_projections", return_value=pd.DataFrame()), \
-             patch("scripts.classic.team_analysis.position_converter",
+             patch("scripts.classic.team_analysis_service.get_rotowire_player_projections", return_value=pd.DataFrame()), \
+             patch("scripts.classic.team_analysis_service.position_converter",
                    side_effect=lambda x: {1: "G", 2: "D", 3: "M", 4: "F"}.get(x, "M")), \
              patch("scripts.classic.team_analysis.render_season_highlights"), \
              patch("scripts.classic.team_analysis.compute_classic_bench_data", return_value=None), \
