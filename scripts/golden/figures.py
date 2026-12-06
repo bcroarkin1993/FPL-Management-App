@@ -541,6 +541,14 @@ def price_changes_figures(g: Dict[str, Any]) -> None:
                    "show_price_changes_page", {})
 
 
+def gw_review_figures(g: Dict[str, Any]) -> None:
+    """Gameweek Review as it renders for the latest finished gameweek: top
+    performers, the Classic review (cards, squad, captain, optimal XI) and the
+    Draft review."""
+    capture_render(g, "gw_review.default", "scripts.fpl.gameweek_review",
+                   "show_gw_review_page", {})
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -566,6 +574,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "lineups": lambda: lineups_figures(g),
         "availability": lambda: availability_figures(g),
         "prices": lambda: price_changes_figures(g),
+        "gw_review": lambda: gw_review_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
