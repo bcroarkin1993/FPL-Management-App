@@ -373,107 +373,86 @@ def _stat_card(label, value, accent="#00ff87"):
     )
 
 
+BENCH_CHIP_SHORT = {"bboost": "BB", "3xc": "3xC", "freehit": "FH", "wildcard": "WC"}
+
+
+def bench_view(bench_data):
+    """The bench analysis as data: summary figures, the per-gameweek chart
+    series and the table, or None without data. Bench Boost and Free Hit
+    weeks are left out of the averages and the worst-week pick, since no
+    bench decision was made in them; the chart keeps Bench Boost (muted) but
+    not Free Hit."""
+    per_gw = (bench_data or {}).get("per_gw") or []
+    if not per_gw:
+        return None
+    eligible = [g for g in per_gw if g.get("active_chip") not in ("bboost", "freehit")]
+    worst = max(eligible, key=lambda g: g["points_lost"]) if eligible else None
+    chart = [{"gw": g["gw"], "points_lost": g["points_lost"], "bench_boost": g.get("active_chip") == "bboost"}
+             for g in per_gw if g.get("active_chip") != "freehit"]
+    rows = []
+    for g in per_gw:
+        chip = " (%s)" % BENCH_CHIP_SHORT.get(g["active_chip"], g["active_chip"]) if g.get("active_chip") else ""
+        rows.append({"GW": f"{g['gw']}{chip}", "Actual": g["actual"], "Bench Pts": g["bench_pts"],
+                     "Optimal": g["optimal"], "Pts Lost": g["points_lost"], "Top Bench Player": g["top_bench"]})
+    rows.reverse()
+    return {"total_bench_pts": bench_data["total_bench_pts"],
+            "avg_bench_pts": bench_data["total_bench_pts"] / len(eligible) if eligible else 0,
+            "total_points_lost": bench_data["total_points_lost"],
+            "worst": None if worst is None else {"gw": worst["gw"], "points_lost": worst["points_lost"]},
+            "chart": chart, "rows": rows}
+
+
 def render_bench_analysis(bench_data, is_classic=True):
     """
-    Render bench analysis section with summary cards, bar chart, and per-GW table.
+    Render bench analysis section with summary cards, bar chart, and per-GW table,
+    from ``bench_view`` -- the same figures the API serves.
 
     Parameters:
     - bench_data: dict from compute_classic_bench_data or compute_draft_bench_data
     - is_classic: True for Classic (shows captain info), False for Draft
     """
-    per_gw = bench_data["per_gw"]
-    if not per_gw:
+    view = bench_view(bench_data)
+    if view is None:
         st.info("No bench data available.")
         return
 
-    num_gws = len([g for g in per_gw if g.get("active_chip") not in ("bboost", "freehit")])
-
-    # --- Summary Cards ---
     col1, col2, col3, col4 = st.columns(4)
     with col1:
-        st.markdown(_stat_card("Total Bench Pts", str(bench_data["total_bench_pts"])), unsafe_allow_html=True)
+        st.markdown(_stat_card("Total Bench Pts", str(view["total_bench_pts"])), unsafe_allow_html=True)
     with col2:
-        avg = bench_data["total_bench_pts"] / num_gws if num_gws > 0 else 0
-        st.markdown(_stat_card("Avg Bench Pts/GW", f"{avg:.1f}"), unsafe_allow_html=True)
+        st.markdown(_stat_card("Avg Bench Pts/GW", f"{view['avg_bench_pts']:.1f}"), unsafe_allow_html=True)
     with col3:
-        st.markdown(_stat_card("Total Pts Lost", str(bench_data["total_points_lost"]), accent="#f87171"), unsafe_allow_html=True)
+        st.markdown(_stat_card("Total Pts Lost", str(view["total_points_lost"]), accent="#f87171"), unsafe_allow_html=True)
     with col4:
-        # Worst decision GW (excluding BB/FH)
-        eligible = [g for g in per_gw if g.get("active_chip") not in ("bboost", "freehit")]
-        if eligible:
-            worst = max(eligible, key=lambda g: g["points_lost"])
-            worst_str = f"GW{worst['gw']}: {worst['points_lost']} pts"
-        else:
-            worst_str = "N/A"
+        worst = view["worst"]
+        worst_str = f"GW{worst['gw']}: {worst['points_lost']} pts" if worst else "N/A"
         st.markdown(_stat_card("Worst Decision", worst_str, accent="#f87171"), unsafe_allow_html=True)
 
     st.markdown("")  # spacer
 
-    # --- Bar Chart: Points Lost per GW ---
-    chart_data = [g for g in per_gw if g.get("active_chip") not in ("freehit",)]  # show BB but not FH
-    if chart_data:
-        gws = [g["gw"] for g in chart_data]
-        pts_lost = [g["points_lost"] for g in chart_data]
-        chips = [g.get("active_chip") for g in chart_data]
-
-        # Color bars by magnitude (higher = redder), muted for BB
-        colors = []
+    if view["chart"]:
+        pts_lost = [c["points_lost"] for c in view["chart"]]
         max_lost = max(pts_lost) if pts_lost else 1
-        for val, chip in zip(pts_lost, chips):
-            if chip == "bboost":
+        colors = []
+        for c in view["chart"]:
+            if c["bench_boost"]:
                 colors.append("rgba(100,100,100,0.5)")
             elif max_lost > 0:
-                ratio = val / max_lost
-                r = int(60 + 160 * ratio)
-                g = int(200 - 140 * ratio)
-                colors.append(f"rgb({r},{g},60)")
+                ratio = c["points_lost"] / max_lost
+                colors.append(f"rgb({int(60 + 160 * ratio)},{int(200 - 140 * ratio)},60)")
             else:
                 colors.append("rgb(60,200,60)")
-
-        fig = go.Figure(data=[
-            go.Bar(
-                x=gws,
-                y=pts_lost,
-                marker_color=colors,
-                hovertemplate="GW %{x}: %{y} pts lost<extra></extra>",
-            )
-        ])
+        fig = go.Figure(data=[go.Bar(
+            x=[c["gw"] for c in view["chart"]], y=pts_lost, marker_color=colors,
+            hovertemplate="GW %{x}: %{y} pts lost<extra></extra>",
+        )])
         fig.add_hline(y=0, line_dash="dash", line_color="#666")
-        fig.update_layout(
-            **_DARK_CHART_LAYOUT,
-            title="Points Lost per Gameweek",
-            height=350,
-            showlegend=False,
-        )
+        fig.update_layout(**_DARK_CHART_LAYOUT, title="Points Lost per Gameweek", height=350, showlegend=False)
         fig.update_xaxes(title="Gameweek", dtick=1)
         fig.update_yaxes(title="Points Lost")
         st.plotly_chart(fig, use_container_width=True, theme=None)
 
-    # --- Per-GW Table ---
-    rows = []
-    for g in per_gw:
-        chip_label = ""
-        if g.get("active_chip"):
-            chip_names = {"bboost": "BB", "3xc": "3xC", "freehit": "FH", "wildcard": "WC"}
-            chip_label = f" ({chip_names.get(g['active_chip'], g['active_chip'])})"
-
-        rows.append({
-            "GW": f"{g['gw']}{chip_label}",
-            "Actual": g["actual"],
-            "Bench Pts": g["bench_pts"],
-            "Optimal": g["optimal"],
-            "Pts Lost": g["points_lost"],
-            "Top Bench Player": g["top_bench"],
-        })
-
-    # Sort most recent first
-    rows.reverse()
-    table_df = pd.DataFrame(rows)
-
-    render_styled_table(
-        table_df,
-        positive_color_cols=["Pts Lost"],
-    )
+    render_styled_table(pd.DataFrame(view["rows"]), positive_color_cols=["Pts Lost"])
 
 
 # =============================================================================

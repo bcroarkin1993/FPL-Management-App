@@ -256,14 +256,14 @@ class TestTeamAnalysisPage:
         # `get_league_player_ownership` was patched here too, but the page
         # never called it -- a dead import, now removed. Patching a name a
         # module does not use asserts nothing and breaks when the import goes.
-        with patch("scripts.draft.team_analysis.get_league_teams", return_value={"1": "Test Team"}), \
-             patch("scripts.draft.team_analysis.get_rotowire_player_projections", return_value=pd.DataFrame()), \
-             patch("scripts.draft.team_analysis.get_team_composition_for_gameweek", return_value={}), \
-             patch("scripts.draft.team_analysis.get_team_id_by_name", return_value=0), \
-             patch("scripts.draft.team_analysis.merge_fpl_players_and_projections", return_value=pd.DataFrame()), \
-             patch("scripts.draft.team_analysis.get_draft_all_h2h_records", return_value={}), \
-             patch("scripts.draft.team_analysis.get_draft_points_by_position", return_value={}), \
-             patch("scripts.draft.team_analysis.get_draft_team_players_with_points", return_value={}), \
+        with patch("scripts.draft.team_analysis_service.get_league_teams", return_value={"1": "Test Team"}), \
+             patch("scripts.draft.team_analysis_service.get_rotowire_player_projections", return_value=pd.DataFrame()), \
+             patch("scripts.draft.team_analysis_service.get_team_composition_for_gameweek", return_value={}), \
+             patch("scripts.draft.team_analysis_service.get_team_id_by_name", return_value=0), \
+             patch("scripts.draft.team_analysis_service.merge_fpl_players_and_projections", return_value=pd.DataFrame()), \
+             patch("scripts.draft.team_analysis_service.get_draft_all_h2h_records", return_value={}), \
+             patch("scripts.draft.team_analysis_service.get_draft_points_by_position", return_value={}), \
+             patch("scripts.draft.team_analysis_service.get_draft_team_players_with_points", return_value={}), \
              patch("scripts.draft.team_analysis.get_classic_bootstrap_static", return_value={"elements": [], "teams": []}), \
              patch("scripts.draft.team_analysis.render_season_highlights"), \
              patch("scripts.draft.team_analysis.compute_draft_bench_data", return_value=None), \

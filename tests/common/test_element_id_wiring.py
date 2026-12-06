@@ -36,7 +36,7 @@ MERGE = "merge_fpl_players_and_projections"
 #: name from the *projection* source, so nothing survives unless asked for.
 BLENDING_PAGES = [
     SCRIPTS / "draft" / "fixture_projections.py",
-    SCRIPTS / "draft" / "team_analysis.py",
+    SCRIPTS / "draft" / "team_analysis_service.py",
 ]
 
 

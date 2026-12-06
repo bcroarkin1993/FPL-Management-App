@@ -13,7 +13,7 @@ from typing import Dict, List, Any, Optional
 import config
 from scripts.common.cache import cached_api_call
 from scripts.common.error_helpers import get_logger
-from scripts.common.text_helpers import position_converter
+from scripts.common.text_helpers import position_converter, to_display_name
 
 _logger = get_logger("fpl_app.fpl_classic_api")
 
@@ -565,6 +565,10 @@ def get_classic_team_position_data(team_id: int, max_gw: int) -> dict:
             if eid not in player_accum:
                 player_accum[eid] = {
                     "player": elem.get("web_name", "Unknown"),
+                    "display": to_display_name(elem.get("first_name"), elem.get("second_name"),
+                                               elem.get("web_name")) or elem.get("web_name", "Unknown"),
+                    "code": elem.get("code"),
+                    "element_id": eid,
                     "position": pos_display,
                     "total_points": 0,
                     "team": teams_map.get(elem.get("team"), "???"),

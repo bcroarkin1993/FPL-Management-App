@@ -27,7 +27,7 @@ from scripts.common.utils import (
     blend_projections_onto,
     position_converter,
 )
-from scripts.common.team_analysis_helpers import render_season_highlights, build_classic_season_history_df
+from scripts.common.team_analysis_helpers import render_season_highlights, build_classic_season_history_df, player_breakdown
 from scripts.common.styled_tables import render_styled_table
 from scripts.common.bench_analysis import compute_classic_bench_data, render_bench_analysis
 
@@ -625,14 +625,7 @@ def show_classic_team_analysis_page():
             # Player detail table
             if player_list:
                 st.markdown("**Player Breakdown**")
-                players_df = pd.DataFrame(player_list)
-                players_df.columns = ["Player", "Position", "Total Points", "Team"]
-
-                pos_order = {"GK": 0, "DEF": 1, "MID": 2, "FWD": 3}
-                players_df["_pos_order"] = players_df["Position"].map(pos_order)
-                players_df = players_df.sort_values(
-                    ["_pos_order", "Total Points"], ascending=[True, False]
-                ).drop(columns=["_pos_order"])
+                players_df = player_breakdown(player_list)
 
                 render_styled_table(
                     players_df,

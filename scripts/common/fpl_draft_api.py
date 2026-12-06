@@ -16,6 +16,7 @@ from scripts.common.error_helpers import get_logger
 from scripts.common.text_helpers import (
     normalize_apostrophes,
     position_converter,
+    to_display_name,
 )
 
 _logger = get_logger("fpl_app.fpl_draft_api")
@@ -651,7 +652,13 @@ def _fetch_draft_position_data(league_id: int) -> dict:
                 if eid not in player_accum[team_name]:
                     player_accum[team_name][eid] = {
                         "element_id": eid,
+                        # `player` stays web_name: the Wrapped pages join on
+                        # it. `display` is what to render, `code` the key that
+                        # crosses to the Classic bootstrap.
                         "player": elem.get("web_name", "Unknown"),
+                        "display": to_display_name(elem.get("first_name"), elem.get("second_name"),
+                                                   elem.get("web_name")) or elem.get("web_name", "Unknown"),
+                        "code": elem.get("code"),
                         "position": pos_display,
                         "total_points": 0,
                         "gw_count": 0,

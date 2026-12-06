@@ -58,7 +58,7 @@ def _attached(tree):
 #: fixture instead of asserting a wrong one.
 MATCHUP_PAGES = [
     SCRIPTS / "draft" / "fixture_projections.py",
-    SCRIPTS / "draft" / "team_analysis.py",
+    SCRIPTS / "draft" / "team_analysis_service.py",
 ]
 
 

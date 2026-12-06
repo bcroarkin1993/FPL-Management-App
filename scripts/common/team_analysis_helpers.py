@@ -37,7 +37,7 @@ def get_best_clubs(player_data: List[Dict], top_n: int = 3) -> pd.DataFrame:
     for p in player_data:
         club = p.get('team', 'Unknown')
         pts = p.get('total_points', 0)
-        player_name = p.get('player', 'Unknown')
+        player_name = p.get('display') or p.get('player', 'Unknown')
 
         if club not in club_points:
             club_points[club] = 0
@@ -164,7 +164,8 @@ def get_team_mvp(player_data: List[Dict], bootstrap_data: Optional[Dict] = None)
     mvp = max(player_data, key=lambda x: x.get('total_points', 0))
 
     result = {
-        'player': mvp.get('player', 'Unknown'),
+        'player': mvp.get('display') or mvp.get('player', 'Unknown'),
+        'code': mvp.get('code'),
         'team': mvp.get('team', '???'),
         'position': mvp.get('position', '???'),
         'total_points': mvp.get('total_points', 0),
@@ -176,9 +177,12 @@ def get_team_mvp(player_data: List[Dict], bootstrap_data: Optional[Dict] = None)
     # Try to enrich with bootstrap data
     if bootstrap_data:
         elements = bootstrap_data.get('elements', [])
-        # Find matching player by web_name
+        # By player code, which both FPL APIs agree on; a Draft MVP looked up
+        # by web_name in the Classic bootstrap is a name join across id
+        # spaces, and two players can share a web_name.
+        code = mvp.get('code')
         for elem in elements:
-            if elem.get('web_name') == mvp.get('player'):
+            if (elem.get('code') == code) if code is not None else (elem.get('web_name') == mvp.get('player')):
                 result['goals'] = elem.get('goals_scored', 0)
                 result['assists'] = elem.get('assists', 0)
                 # Use 'starts' field from FPL API (games with 60+ minutes)
@@ -215,7 +219,8 @@ def get_classic_mvp_with_captain_stats(
 
     mvp_element_id = None
     for elem in bootstrap_data.get('elements', []):
-        if elem.get('web_name') == mvp['player']:
+        if (elem.get('code') == mvp.get('code')) if mvp.get('code') is not None \
+                else (elem.get('web_name') == mvp['player']):
             mvp_element_id = elem.get('id')
             break
 
@@ -249,6 +254,61 @@ def get_classic_mvp_with_captain_stats(
     mvp['captain_appearances'] = len(captain_gws)
 
     return mvp
+
+
+POS_ORDER = {'GK': 0, 'DEF': 1, 'MID': 2, 'FWD': 3}
+
+
+def player_breakdown(players: list, names: Optional[Dict[int, str]] = None) -> pd.DataFrame:
+    """Each player's season points, by position then points.
+
+    Selects its columns by name. It used to *assign* four names to whatever
+    the records carried, and once they gained ``element_id`` and ``gw_count``
+    that raised -- silently ending the page here, so the breakdown, Bench
+    Analysis and the composition viewer never rendered. ``names`` maps each
+    record's ``element_id`` (in the caller's id space) to a display name,
+    since the records carry FPL's ``web_name``.
+    """
+    df = pd.DataFrame(players)
+    names = names or {}
+    player = df.apply(lambda r: names.get(r.get("element_id")) or r.get("display") or r.get("player"), axis=1)
+    out = pd.DataFrame({"Player": player, "Position": df["position"],
+                        "Total Points": df["total_points"], "Team": df["team"]})
+    out["_o"] = out["Position"].map(POS_ORDER)
+    return out.sort_values(["_o", "Total Points"], ascending=[True, False]).drop(columns=["_o"])
+
+
+
+def season_highlights(
+    player_data: List[Dict],
+    bootstrap_data: Optional[Dict] = None,
+    team_id: Optional[int] = None,
+    is_classic: bool = False,
+    top_clubs: int = 3,
+) -> Optional[Dict[str, Any]]:
+    """Best XI, MVP and best clubs as data, or None before any gameweek.
+
+    The one place both pages and the API read these from; the render
+    functions below draw what this returns.
+    """
+    if not player_data:
+        return None
+    best_11 = get_season_best_11(player_data)
+    players = sorted(best_11['players'],
+                     key=lambda x: (POS_ORDER.get(x.get('position', 'FWD'), 4), -x.get('total_points', 0)))
+    if is_classic and team_id:
+        mvp = get_classic_mvp_with_captain_stats(team_id, player_data, bootstrap_data)
+    else:
+        mvp = get_team_mvp(player_data, bootstrap_data)
+    clubs = get_best_clubs(player_data, top_clubs)
+    return {
+        "best_11": {"formation": best_11['formation'], "total_points": best_11['total_points'],
+                    "players": [{"position": p.get('position', '?'), "player": p.get('display') or p.get('player', 'Unknown'),
+                                 "team": p.get('team', '???'), "total_points": p.get('total_points', 0)}
+                                for p in players]},
+        "mvp": mvp,
+        "clubs": [] if clubs.empty else clubs.to_dict("records"),
+    }
 
 
 def render_best_clubs_section(player_data: List[Dict], top_n: int = 3, min_height: int = 0):
@@ -311,7 +371,7 @@ def render_season_best_11(player_data: List[Dict]):
     for p in sorted_players:
         pos = p.get('position', '?')
         color = pos_colors.get(pos, '#666')
-        player_name = p.get('player', 'Unknown')
+        player_name = p.get('display') or p.get('player', 'Unknown')
         team = p.get('team', '???')
         pts = p.get('total_points', 0)
 
