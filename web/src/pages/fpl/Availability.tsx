@@ -65,9 +65,11 @@ function Injuries({ t, pl }: { t: Table | null; pl: Table | null }) {
   const rows = t.rows.filter((r) => (showAll || r._flagged) && (showDeparted || !departed(r))
     && (!teams.length || teams.includes(String(r.Team)))
     && (!positions.length || positions.includes(String(r.Position))) && Number(r.PlayPct ?? 0) >= minPlay)
-    .sort((a, b) => (SEVERITY[String(a.StatusBucket)] ?? 9) - (SEVERITY[String(b.StatusBucket)] ?? 9)
-      || Number(a.PlayPct ?? 0) - Number(b.PlayPct ?? 0))
-    .map((r) => ({ Player: r.Player, Club: r.Team, Pos: r.Position, "Chance %": r.PlayPct, Status: r.StatusBucket,
+    // Most important players first (the service's order); severity breaks ties.
+    .sort((a, b) => Number(b.Importance ?? -1) - Number(a.Importance ?? -1)
+      || (SEVERITY[String(a.StatusBucket)] ?? 9) - (SEVERITY[String(b.StatusBucket)] ?? 9))
+    .map((r) => ({ Player: r.Player, Club: r.Team, Pos: r.Position, Importance: r.Importance, Pts: r.Pts, "Own %": r["Own %"],
+      "Chance %": r.PlayPct, Status: r.StatusBucket,
       "Out For": r["Out For"], Basis: r.Basis, ...(t.columns.includes("PL Injury") ? { "PL Injury": r["PL Injury"] } : {}),
       News: r.News, Updated: shortDate(r.News_Added) } as Row));
   const nDeparted = t.rows.filter((r) => (showAll || r._flagged) && departed(r)).length;
@@ -97,10 +99,10 @@ function Injuries({ t, pl }: { t: Table | null; pl: Table | null }) {
         <label className="flex items-center gap-1.5"><input type="checkbox" checked={showDeparted} onChange={(e) => setShowDeparted(e.target.checked)} /> Include players who left the league ({nDeparted})</label>
       </div>
       <StyledTable table={{ columns: rows.length ? Object.keys(rows[0]!) : ["Player"], rows }} opts={{
-        positive: ["Chance %"], range: { "Chance %": [0, 100] }, maxHeight: 620, left: ["News", "Out For", "Basis"],
+        positive: ["Chance %", "Importance"], range: { "Chance %": [0, 100], Importance: [0, 100] }, maxHeight: 620, left: ["News", "Out For", "Basis"],
         cell: { Status: (v) => <span className="rounded px-1.5 text-xs font-semibold text-white" style={{ background: BUCKET_COLOUR[String(v)] ?? "#555" }}>{String(v)}</span> },
       }} />
-      <Caption>{rows.length} players{showAll ? "" : " with something to report"}{showDeparted ? "" : ", excluding those who have left the league"}; most serious first. <b>Out For</b> is a stated return where FPL's news gives one, and a hedged guess (~) where it does not; a departure reads "season".</Caption>
+      <Caption>{rows.length} players{showAll ? "" : " with something to report"}{showDeparted ? "" : ", excluding those who have left the league"}; most important first. <b>Importance</b> (0–100) averages each player's league-wide rank on season points, price and ownership, so a star who has stopped scoring while injured still ranks high. Click a heading to sort. <b>Out For</b> is a stated return where FPL's news gives one, and a hedged guess (~) where it does not; a departure reads "season".</Caption>
     </div>
   );
 }
@@ -197,9 +199,9 @@ function Tracker({ p }: { p: Page }) {
                 ? `No player still in the league is linked with a move in the cached news, and ${p.scan.missing} of ${p.scan.players} players have not been scanned yet — press **Scan transfer news**.`
                 : "No player still in the league is linked with a move right now."} />
           ) : (
-            <StyledTable table={{ columns: b.table.columns, rows }} opts={{ positive: ["Exit %"], range: { "Exit %": [0, 100] }, maxHeight: 520 }} />
+            <StyledTable table={{ columns: b.table.columns, rows }} opts={{ positive: ["Exit %", "Importance"], range: { "Exit %": [0, 100], Importance: [0, 100] }, maxHeight: 520 }} />
           )}
-          <Caption>{rows.length} players{showDeparted ? "" : " still in the league"}; click a heading to sort. <b>Exit %</b> blends the news model with the market, aged down by how old the quote is. <b>Mkt %</b> is the raw bookmaker price. A completed move in the FPL data overrides both.</Caption>
+          <Caption>{rows.length} players{showDeparted ? "" : " still in the league"}, most important first (season points, price and ownership; click <b>Exit %</b> to rank by risk instead). <b>Exit %</b> blends the news model with the market, aged down by how old the quote is. <b>Mkt %</b> is the raw bookmaker price. A completed move in the FPL data overrides both.</Caption>
           <SectionTitle>Evidence</SectionTitle>
           {b.evidence.length === 0 ? <Caption>Nothing unresolved to explain — every move on the board is already confirmed in the FPL data.</Caption> : (
             <div className="space-y-2">

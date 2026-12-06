@@ -58,7 +58,7 @@ def render_injuries_tab(key_prefix: str = "inj"):
 
     render_styled_table(
         svc.injuries_table(df, team_sel, pos_sel, min_play, flagged_only=not show_all),
-        positive_color_cols=["PlayPct"],
+        positive_color_cols=["PlayPct", "Importance"],
         max_height=500,
     )
 

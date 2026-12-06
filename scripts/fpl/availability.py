@@ -170,7 +170,7 @@ def render_tracker_tab(pool, odds_index, pl_teams):
         else:
             st.success("No transfer activity found for any player right now.")
         return
-    render_styled_table(view["table"], positive_color_cols=["Exit %"], max_height=520)
+    render_styled_table(view["table"], positive_color_cols=["Exit %", "Importance"], max_height=520)
     st.caption(
         "**Exit %** blends the news model with the market, the market aged down "
         "by how old its quote is. **Mkt %** is the raw bookmaker price before "

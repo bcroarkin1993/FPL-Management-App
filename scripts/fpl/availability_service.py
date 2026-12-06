@@ -414,6 +414,45 @@ def tracker_news(pool, odds_index, scan: bool = False, progress=None):
     return news_df, pairs, cached_n, missing_n
 
 
+IMPORTANCE_COLS = ["Importance", "Pts", "Own %"]
+
+
+def importance_scores(bootstrap: Optional[dict] = None) -> pd.DataFrame:
+    """How much a player matters, 0-100, keyed on ``Player_Code``.
+
+    The mean of three league-wide percentile ranks: season points, price and
+    Classic ownership. Points alone undersell exactly the players these
+    tables exist for -- a star out for six weeks has stopped scoring -- while
+    price is FPL's own standing judgement of him and ownership is how many
+    managers his news reaches. Ranked across the whole pool, not within
+    position, because the question is "would anyone notice", and a
+    first-choice keeper on £4.5m should not outrank Saka.
+    """
+    bootstrap = bootstrap if bootstrap is not None else (get_classic_bootstrap_static() or {})
+    els = bootstrap.get("elements", [])
+    if not els:
+        return pd.DataFrame(columns=["Player_Code"] + IMPORTANCE_COLS)
+    f = pd.DataFrame({
+        "Player_Code": [e.get("code") for e in els],
+        "Pts": [e.get("total_points") or 0 for e in els],
+        "_cost": [e.get("now_cost") or 0 for e in els],
+        "Own %": [pd.to_numeric(e.get("selected_by_percent"), errors="coerce") for e in els],
+    })
+    f["Own %"] = f["Own %"].fillna(0.0)
+    ranks = [f[c].rank(pct=True) for c in ("Pts", "_cost", "Own %")]
+    f["Importance"] = (100 * sum(ranks) / 3).round(0).astype("Int64")
+    return f[["Player_Code"] + IMPORTANCE_COLS]
+
+
+def _attach_importance(frame: pd.DataFrame, codes: pd.Series) -> pd.DataFrame:
+    """``frame`` with the importance columns, joined on the player code."""
+    imp = importance_scores().set_index("Player_Code")
+    out = frame.copy()
+    for col in IMPORTANCE_COLS:
+        out[col] = codes.map(imp[col]).values if not imp.empty else pd.NA
+    return out
+
+
 def board_view(pool, news_df, odds_index, pl_teams) -> Dict[str, Any]:
     """The tracker board: ``table`` (or None and a ``message``), the
     ``evidence`` players still in play, and each player's odds slug."""
@@ -428,7 +467,14 @@ def board_view(pool, news_df, odds_index, pl_teams) -> Dict[str, Any]:
     # element id -- never by splitting a legal name on whitespace.
     board = attach_display_names(board)
     board["Display"] = display_series(board)
-    board = board.sort_values("Transfer_Risk", ascending=False)
+    if "Player_Code" in board.columns:
+        board = _attach_importance(board, board["Player_Code"])
+    else:
+        for col in IMPORTANCE_COLS:
+            board[col] = pd.NA
+    # Most important first, so a rumour about Haaland is not buried under
+    # every club alphabetically ahead of City. Exit % is a click away.
+    board = board.sort_values(["Importance", "Transfer_Risk"], ascending=False, na_position="last")
     show = pd.DataFrame({
         "Player": board["Display"],
         "Club": board["Team"],
@@ -440,6 +486,9 @@ def board_view(pool, news_df, odds_index, pl_teams) -> Dict[str, Any]:
         "Mkt %": (board["Odds_Risk"] * 100).round(0).astype("Int64"),
         "Age": board["Odds_Age_Days"].apply(lambda d: "—" if pd.isna(d) else "%dd" % round(d)),
         "Outlets": board["Transfer_Outlets"],
+        "Importance": board["Importance"],
+        "Pts": board["Pts"],
+        "Own %": board["Own %"],
     })
     slug_by_player = {}
     if matched_odds is not None and not matched_odds.empty and "Odds_Slug" in matched_odds.columns:
@@ -576,7 +625,10 @@ def injuries_table(df: pd.DataFrame, teams=None, positions=None, min_play: int =
     show = show.copy()
     show["Out For"] = est
     show["Basis"] = src
-    cols = ["Display_Name", "Team", "Position", "PlayPct", "StatusBucket",
+    show = _attach_importance(show, show["Player_Code"]) if "Player_Code" in show.columns else show
+    show = show.sort_values("Importance", ascending=False, na_position="last") \
+        if "Importance" in show.columns else show
+    cols = ["Display_Name", "Team", "Position", "Importance", "Pts", "Own %", "PlayPct", "StatusBucket",
             "Out For", "Basis", "News", "News_Added"]
     if "PL_Injury" in show.columns:
         show = show.rename(columns={"PL_Injury": "PL Injury"})

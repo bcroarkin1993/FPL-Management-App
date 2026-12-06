@@ -55,3 +55,12 @@ def test_a_stated_return_that_has_arrived_reads_due_back():
          patch.object(svc, "absence_estimate", return_value=(0, svc.ABSENCE_FROM_NEWS)):
         row = svc.injuries_table(df).iloc[0]
     assert (row["Out For"], row["Basis"]) == ("due back", "stated")
+
+
+def test_importance_ranks_a_sidelined_star_above_a_fit_squad_player():
+    boot = {"elements": [
+        {"code": 1, "total_points": 30, "now_cost": 100, "selected_by_percent": "40.0"},  # injured star
+        {"code": 2, "total_points": 35, "now_cost": 45, "selected_by_percent": "0.5"},    # cheap regular
+        {"code": 3, "total_points": 5, "now_cost": 40, "selected_by_percent": "0.1"}]}
+    imp = svc.importance_scores(boot).set_index("Player_Code")["Importance"]
+    assert imp[1] > imp[2] > imp[3]
