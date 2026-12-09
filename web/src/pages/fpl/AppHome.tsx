@@ -89,7 +89,7 @@ function Fixtures() {
   const q = useQuery({ queryKey: ["app-home", "fixtures"], queryFn: () => get<{ gameweek: number; fixtures: Fixture[] }>("/api/app-home/fixtures"),
     refetchInterval: (query) => (query.state.data?.fixtures.some((f) => f.state === "live") ? 60_000 : false) });
   return (
-    <Section icon="📅" title="This week's fixtures">
+    <Section icon="📅" title="This Week's Fixtures">
       <QueryState q={q} loading="Loading fixtures…">{(d) => d.fixtures.length === 0 ? <Caption>No fixtures found for this gameweek.</Caption>
         : <div className="space-y-1.5">{d.fixtures.map((f, i) => <FixtureCard key={i} f={f} />)}</div>}</QueryState>
     </Section>
@@ -98,11 +98,11 @@ function Fixtures() {
 
 function StandingRow({ r }: { r: Row }) {
   return (
-    <div className={`flex items-center gap-2 rounded px-2 py-1 text-sm ${r.is_me ? "bg-accent/10 font-semibold text-accent" : ""}`}>
-      <span className="w-6 text-center">{r.rank != null && MEDAL[r.rank] ? MEDAL[r.rank] : <b>{r.rank ?? "–"}</b>}</span>
+    <div className={`flex items-center gap-3 rounded px-2.5 py-1.5 text-base ${r.is_me ? "bg-accent/10 font-semibold text-accent" : ""}`}>
+      <span className="w-7 text-center text-lg">{r.rank != null && MEDAL[r.rank] ? MEDAL[r.rank] : <b>{r.rank ?? "–"}</b>}</span>
       <span className="flex-1 truncate">{r.name}</span>
-      {r.record && <span className="text-xs text-muted">{r.record}</span>}
-      <span className="w-14 text-right tabular-nums">{r.points.toLocaleString()}</span>
+      {r.record && <span className="text-sm text-muted">{r.record}</span>}
+      <span className="w-16 text-right text-lg font-semibold tabular-nums">{r.points.toLocaleString()}</span>
     </div>
   );
 }
@@ -113,14 +113,14 @@ function LeagueCard({ c }: { c: Card }) {
   const meInTop = mine && mine.rank != null && mine.rank <= 3;
   const shown = mine && !meInTop ? rows.slice(0, 2) : rows.slice(0, 3);
   return (
-    <div className="rounded-lg border border-border bg-panel p-3">
-      <div className="mb-1.5 font-semibold">{KIND[c.kind].icon} {c.name}</div>
+    <div className="rounded-lg border border-border bg-panel p-4">
+      <div className="mb-2 text-lg font-bold">{KIND[c.kind].icon} {c.name}</div>
       {c.rows === null ? (
-        <div className="flex items-center justify-between text-sm text-muted"><span>👥 {c.members} teams</span><span>{c.subtitle}</span></div>
+        <div className="flex items-center justify-between text-base text-muted"><span>👥 {c.members} teams</span><span>{c.subtitle}</span></div>
       ) : (
         <>
           {shown.map((r, i) => <StandingRow key={i} r={r} />)}
-          {mine && !meInTop && (<><div className="text-center text-xs tracking-widest text-dim">• • •</div><StandingRow r={mine} /></>)}
+          {mine && !meInTop && (<><div className="py-0.5 text-center text-sm tracking-widest text-dim">• • •</div><StandingRow r={mine} /></>)}
         </>
       )}
     </div>
@@ -130,17 +130,17 @@ function LeagueCard({ c }: { c: Card }) {
 function Leagues() {
   const q = useQuery({ queryKey: ["app-home", "leagues"], queryFn: () => get<{ configured: boolean; failed: number; cards: Card[] }>("/api/app-home/leagues") });
   return (
-    <Section icon="🏆" title="My leagues">
+    <Section icon="🏆" title="My Leagues">
       <QueryState q={q} loading="Loading your leagues…">{(d) => {
         if (!d.cards.length) return d.configured
           ? <Caption>Your leagues are configured but couldn't be loaded right now. Try again shortly.</Caption>
           : <Caption>No leagues configured yet. <Link to="/fpl/setup" className="text-accent hover:underline">Set them up on League Setup</Link>.</Caption>;
         return (
-          <div className="space-y-3">
+          <div className="space-y-5">
             {(["draft", "classic", "h2h"] as const).map((k) => {
               const cards = d.cards.filter((c) => c.kind === k);
               if (!cards.length) return null;
-              return <div key={k} className="space-y-2"><div className="text-xs font-semibold uppercase tracking-wide text-muted">{KIND[k].icon} {KIND[k].label}</div>{cards.map((c, i) => <LeagueCard key={i} c={c} />)}</div>;
+              return <div key={k} className="space-y-2"><div className="text-sm font-semibold uppercase tracking-wide text-muted">{KIND[k].icon} {KIND[k].label}</div>{cards.map((c, i) => <LeagueCard key={i} c={c} />)}</div>;
             })}
             {d.failed > 0 && <Caption>{d.failed} league{d.failed > 1 ? "s" : ""} couldn't be loaded right now.</Caption>}
           </div>
@@ -157,7 +157,7 @@ function PosBadge({ p }: { p: string }) {
 function InForm() {
   const q = useQuery({ queryKey: ["app-home", "in-form"], queryFn: () => get<Player[]>("/api/app-home/in-form") });
   return (
-    <Section icon="🔥" title="In-form players">
+    <Section icon="🔥" title="In-Form Players">
       <QueryState q={q} loading="Loading players…">{(rows) => (
         <div className="space-y-1">
           {rows.map((p, i) => (
@@ -179,7 +179,7 @@ function InForm() {
 function Injuries() {
   const q = useQuery({ queryKey: ["app-home", "injuries"], queryFn: () => get<Player[]>("/api/app-home/injuries") });
   return (
-    <Section icon="🏥" title="Injury watchlist">
+    <Section icon="🏥" title="Injury Watchlist">
       <QueryState q={q} loading="Loading injuries…">{(rows) => rows.length === 0 ? <Caption>No flagged players. All clear ✅</Caption> : (
         <div className="space-y-1">
           {rows.map((p, i) => (
