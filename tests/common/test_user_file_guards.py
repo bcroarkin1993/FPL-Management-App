@@ -32,3 +32,11 @@ def test_the_real_webhook_is_not_loaded():
 def test_a_post_to_discord_is_refused_before_it_leaves():
     with pytest.raises(AssertionError, match="Discord"):
         requests.post("https://discord.com/api/webhooks/0/guard", json={"content": "x"}, timeout=1)
+
+
+def test_the_credential_and_logs_are_scratch_files():
+    from scripts.common import classic_squad, fpl_auth, lineup_confirm
+    root = Path(fpl_auth.__file__).resolve().parents[2]
+    assert fpl_auth.AUTH_FILE != root / ".fpl_auth.json"
+    assert classic_squad.PENDING_FILE.parent != root
+    assert lineup_confirm.CONFIRM_FILE.parent != root

@@ -556,6 +556,22 @@ def _ft_override_file_is_scratch(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _user_files_are_scratch(tmp_path, monkeypatch):
+    """The FPL credential, the pending-transfer log and the lineup
+    confirmations are redirected for every test, at the path, for the same
+    reason as league_settings.json: a page test presses Save, Disconnect and
+    Confirm, and a name patch on the function stops applying the moment the
+    write moves to another module. A test that wants one of these files
+    re-points it itself."""
+    from scripts.common import classic_squad, fpl_auth, lineup_confirm
+    folder = tmp_path.parent / (tmp_path.name + "_userfiles")
+    folder.mkdir(exist_ok=True)
+    monkeypatch.setattr(fpl_auth, "AUTH_FILE", folder / ".fpl_auth.json")
+    monkeypatch.setattr(classic_squad, "PENDING_FILE", folder / "pending_transfers.json")
+    monkeypatch.setattr(lineup_confirm, "CONFIRM_FILE", folder / "lineup_confirmations.json")
+
+
+@pytest.fixture(autouse=True)
 def _league_settings_are_scratch(tmp_path, monkeypatch):
     """Every test reads and writes a throwaway copy of league_settings.json.
 
