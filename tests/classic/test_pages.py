@@ -952,16 +952,16 @@ class TestClassicLeagueAnalysisPage:
         # unconditionally truthy, so an unpatched gate would reach the network
         # the moment anything upstream of it starts returning data.
         with patch("scripts.classic.league_analysis.get_league_standings", return_value=None), \
-             patch("scripts.classic.league_analysis.get_classic_team_history", return_value=None), \
+             patch("scripts.classic.league_analysis_service.get_classic_team_history", return_value=None), \
              patch("scripts.classic.league_analysis.get_current_gameweek", return_value=25), \
-             patch("scripts.classic.league_analysis.get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
+             patch("scripts.classic.league_analysis_service.get_classic_bootstrap_static", return_value={"elements": [], "teams": [], "events": []}), \
              patch("scripts.classic.league_analysis.get_classic_team_position_data", return_value={}), \
              patch("scripts.classic.league_analysis.show_api_error"), \
-             patch("scripts.classic.league_analysis.compute_classic_league_bench_data", return_value=[]), \
+             patch("scripts.classic.league_analysis_service.compute_classic_league_bench_data", return_value=[]), \
              patch("scripts.classic.league_analysis.render_league_bench_analysis"), \
-             patch("scripts.classic.league_analysis._fetch_rival_squads", return_value={}), \
-             patch("scripts.classic.league_analysis._fetch_own_squad", return_value={}), \
-             patch("scripts.classic.league_analysis.blended_pool", return_value=pd.DataFrame()):
+             patch("scripts.classic.league_analysis_service._fetch_rival_squads", return_value={}), \
+             patch("scripts.classic.league_analysis_service._fetch_own_squad", return_value={}), \
+             patch("scripts.classic.league_analysis_service.blended_pool", return_value=pd.DataFrame()):
             from scripts.classic.league_analysis import show_classic_league_analysis_page
             show_classic_league_analysis_page()
 
