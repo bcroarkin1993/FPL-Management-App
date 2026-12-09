@@ -8,13 +8,18 @@
 # Draft League History on the League Setup page for the same fix applied
 # to cross-season standings).
 
-from datetime import date
-
 import streamlit as st
 
 import config
-from scripts.common.league_config import load_settings, save_settings, DEFAULT_SETTINGS
-from scripts.common.fpl_draft_api import get_league_entries
+from scripts.draft import commish_service as svc
+# Re-exported for callers and tests that patch them on this module; the
+# logic is in the service, which the API reads too.
+from scripts.draft.commish_service import (  # noqa: F401
+    DEFAULT_SETTINGS,
+    get_league_entries,
+    load_settings,
+    save_settings,
+)
 
 _NEW_SEASON_OPTION = "+ Start a new season"
 _PLACE_LABELS = {"1": "🥇 1st", "2": "🥈 2nd", "3": "🥉 3rd"}
@@ -29,21 +34,8 @@ def _money_md(amount) -> str:
     return f"\\${amount:,.0f}"
 
 
-def _current_pl_season_guess() -> str:
-    """Best-effort current Premier League season as 'YYYY/YY' (Aug 1 rollover)."""
-    today = date.today()
-    start_year = today.year if today.month >= 8 else today.year - 1
-    return f"{start_year}/{str(start_year + 1)[-2:]}"
-
-
-def _is_paid(due: dict, buy_in: float) -> bool:
-    """Whether a member's dues are marked paid. Reads the "paid" checkbox flag;
-    falls back to the legacy amount_paid >= buy_in comparison for dues records
-    saved before the switch to a binary paid/unpaid checkbox (nobody actually
-    paid in partial installments, so this is a safe one-way migration)."""
-    if "paid" in due:
-        return bool(due["paid"])
-    return due.get("amount_paid", 0) >= buy_in
+_current_pl_season_guess = svc.current_season_guess
+_is_paid = svc.is_paid
 
 
 def show_commish_mode_page():
@@ -57,9 +49,7 @@ def show_commish_mode_page():
         st.warning("Set up your Draft league on the **🆔 League Setup** page first.")
         return
 
-    settings = load_settings()
-    draft = settings.get("draft", DEFAULT_SETTINGS["draft"])
-    commish_seasons = draft.get("commish_seasons", {})
+    commish_seasons = svc.seasons()
     existing_seasons = sorted(commish_seasons.keys())
 
     options = existing_seasons + [_NEW_SEASON_OPTION]
@@ -115,14 +105,11 @@ def _show_season_setup_form(season_label, existing):
 
     total_pct = pct1 + pct2 + pct3
     if total_pct != 100:
-        st.error(f"Splits must total 100% (currently {total_pct}%).")
+        st.error(svc.validate("x", buy_in, {"1": pct1, "2": pct2, "3": pct3}))
 
-    try:
-        entries_preview = get_league_entries(config.FPL_DRAFT_LEAGUE_ID)
-    except Exception:
-        entries_preview = None
-    if entries_preview:
-        n = len(entries_preview)
+    members = svc.league_members()
+    if members:
+        n = len(members)
         pool = buy_in * n
         st.caption(
             f"Pool preview at {n} members: {_money_md(pool)} total — "
@@ -134,23 +121,12 @@ def _show_season_setup_form(season_label, existing):
     disabled = total_pct != 100 or not season_clean
     button_label = "Save & Lock" if is_new else "Save Changes"
     if st.button(button_label, key="commish_save_setup_btn", type="primary", disabled=disabled):
-        full_settings = load_settings()
-        seasons = full_settings["draft"].setdefault("commish_seasons", {})
-        dues = (existing or {}).get("dues")
-        if dues is None:
-            with st.spinner("Loading league members..."):
-                try:
-                    entries = get_league_entries(config.FPL_DRAFT_LEAGUE_ID) or {}
-                except Exception:
-                    entries = {}
-            dues = {name: {"paid": False, "notes": ""} for name in entries.values()}
-        seasons[season_clean] = {
-            "buy_in": buy_in,
-            "payout_pct": {"1": pct1, "2": pct2, "3": pct3},
-            "locked": True,
-            "dues": dues,
-        }
-        save_settings(full_settings)
+        try:
+            with st.spinner("Saving..."):
+                svc.save_season(season_clean, buy_in, {"1": pct1, "2": pct2, "3": pct3})
+        except ValueError as e:
+            st.error(str(e))
+            return
         st.session_state.pop(f"commish_unlock_{season_label}", None)
         st.session_state["_commish_pending_season"] = season_clean
         st.success(f"Saved {season_clean}.")
@@ -158,14 +134,11 @@ def _show_season_setup_form(season_label, existing):
 
 
 def _show_season_dashboard(season_label: str, season_data: dict):
+    v = svc.summary(season_data)
     buy_in = season_data.get("buy_in", 0)
     payout_pct = season_data.get("payout_pct", {})
     dues = season_data.get("dues", {})
-    n_members = len(dues)
-    pool = buy_in * n_members
-    paid_count = sum(1 for d in dues.values() if _is_paid(d, buy_in))
-    collected = buy_in * paid_count
-    outstanding = [name for name, d in dues.items() if not _is_paid(d, buy_in)]
+    n_members, pool, collected, outstanding = v["members"], v["pool"], v["collected"], v["outstanding"]
 
     st.subheader(f"{season_label} — {_money_md(buy_in)} buy-in, {n_members} members")
 
@@ -213,9 +186,6 @@ def _show_season_dashboard(season_label: str, season_data: dict):
             updated[name] = {"paid": paid, "notes": notes}
 
         if st.form_submit_button("Save Dues", type="primary"):
-            full_settings = load_settings()
-            full_settings["draft"]["commish_seasons"][season_label]["dues"] = updated
-            save_settings(full_settings)
-            config.refresh_league_settings()
+            svc.save_dues(season_label, updated)
             st.success("Dues saved.")
             st.rerun()

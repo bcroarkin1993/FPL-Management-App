@@ -467,16 +467,17 @@ class TestCommishModePage:
             "draft": {"league_id": 11347, "team_id": 56086, "team_name": "Stoned Squirrels",
                       "locked": True, "commish_seasons": {}},
         }
-        with patch("scripts.draft.commish_mode.load_settings", return_value=settings), \
-             patch("scripts.draft.commish_mode.save_settings") as mock_save, \
-             patch("scripts.draft.commish_mode.get_league_entries", return_value={1: "Stoned Squirrels", 2: "Top Drawer Balls"}):
+        with patch("scripts.draft.commish_service.load_settings", return_value=settings), \
+             patch("scripts.draft.commish_service.save_settings") as mock_save, \
+             patch("scripts.draft.commish_service.get_league_entries", return_value={1: "Stoned Squirrels", 2: "Top Drawer Balls"}):
             from scripts.draft.commish_mode import show_commish_mode_page
             show_commish_mode_page()
-            # mock_streamlit's st.button is an unconditionally-truthy MagicMock, so the
-            # "Save & Lock" branch does fire during this smoke test — assert it hit the
-            # mock, not the real league_settings.json (save_settings must always be
-            # patched in this page's tests, never left real).
-            assert mock_save.called
+            # mock_streamlit's st.button is always truthy, so "Save & Lock" fires --
+            # with the mocked text_input's empty season label, which the service
+            # refuses. The old page saved a season named "" here. (The real
+            # league_settings.json is out of reach regardless: tests/conftest.py
+            # redirects its path for every test.)
+            assert not mock_save.called
 
     def test_smoke_season_locked(self, mock_all_utils):
         """A locked season already exists — should render the dues/payout dashboard."""
@@ -494,9 +495,9 @@ class TestCommishModePage:
                 },
             },
         }
-        with patch("scripts.draft.commish_mode.load_settings", return_value=settings), \
-             patch("scripts.draft.commish_mode.save_settings") as mock_save, \
-             patch("scripts.draft.commish_mode.get_league_entries", return_value={1: "Stoned Squirrels", 2: "Top Drawer Balls"}):
+        with patch("scripts.draft.commish_service.load_settings", return_value=settings), \
+             patch("scripts.draft.commish_service.save_settings") as mock_save, \
+             patch("scripts.draft.commish_service.get_league_entries", return_value={1: "Stoned Squirrels", 2: "Top Drawer Balls"}):
             from scripts.draft.commish_mode import show_commish_mode_page
             show_commish_mode_page()
             # Same reasoning as above — the dues st.form_submit_button mock is also

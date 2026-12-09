@@ -549,3 +549,27 @@ def _ft_override_file_is_scratch(tmp_path, monkeypatch):
     this number" would otherwise write the developer's own file."""
     from scripts.common import classic_squad
     monkeypatch.setattr(classic_squad, "FT_OVERRIDE_FILE", tmp_path / "ft_overrides.json")
+
+
+@pytest.fixture(autouse=True)
+def _league_settings_are_scratch(tmp_path, monkeypatch):
+    """Every test reads and writes a throwaway copy of league_settings.json.
+
+    Patching ``save_settings`` by name in each page test is not a guard: when
+    Commish Mode's logic moved into a service, the page tests' patches stopped
+    applying, a smoke test (whose buttons are all "pressed") saved through the
+    real function, and the developer's own dues lost their paid flags. The
+    path itself is redirected here, so no test can reach the real file
+    whichever module the write comes from.
+    """
+    import shutil
+    from scripts.common import league_config
+    # Beside tmp_path rather than in it, so tests that list what is in their
+    # own tmp_path (recursively, some of them) never see this file.
+    folder = tmp_path.parent / (tmp_path.name + "_settings")
+    folder.mkdir(exist_ok=True)
+    scratch = folder / "league_settings.json"
+    real = league_config._find_config_path()
+    if real.exists():
+        shutil.copy(real, scratch)
+    monkeypatch.setattr(league_config, "_find_config_path", lambda: scratch)
