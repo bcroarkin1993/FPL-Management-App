@@ -69,8 +69,7 @@ def draft_page() -> dict:
     sos = dsvc.calculate_strength_of_schedule(weekly, stats)
     streaks = dsvc.calculate_h2h_streaks(weekly)
     out.update({
-        "h2h": {"wdl": table(dsvc.build_h2h_matrix(matches, names)),
-                "points": table(dsvc.build_h2h_points_matrix(matches))},
+        "h2h": dsvc.h2h_grid(matches),
         "stats": table(stats[["Team", "Games", "Total_Pts", "Avg_Pts", "Std_Dev", "Min_Pts", "Max_Pts", "Consistency"]]
                        .rename(columns={"Games": "GP", "Total_Pts": "Total", "Avg_Pts": "Avg", "Std_Dev": "Std Dev",
                                         "Min_Pts": "Min", "Max_Pts": "Max"})) if not stats.empty else None,

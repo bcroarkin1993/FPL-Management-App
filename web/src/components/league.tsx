@@ -120,3 +120,62 @@ export function LeagueBench({ rows }: { rows: BenchRow[] }) {
     </div>
   );
 }
+
+/** A diverging fill: red below ``mid``, green above, transparent at it, by
+ *  how far toward the grid's own extreme a value sits. */
+export function divergingFill(v: number, mid: number, spread: number): string {
+  if (!Number.isFinite(v) || spread <= 0) return "transparent";
+  const t = Math.max(-1, Math.min(1, (v - mid) / spread));
+  const a = (0.12 + 0.6 * Math.abs(t)).toFixed(2);
+  return Math.abs(t) < 0.04 ? "rgba(156,163,175,0.12)" : t > 0 ? `rgba(34,197,94,${a})` : `rgba(239,68,68,${a})`;
+}
+
+export interface H2HCell { w: number; d: number; l: number; games: number; pf: number; pa: number }
+export interface H2HGrid { teams: string[]; cells: Record<string, Record<string, H2HCell>> }
+const H2H_VIEWS = ["Record (W-D-L)", "Average score", "Average margin"] as const;
+
+/** Head-to-head as a heat grid, from the row team's side, with an "All"
+ *  column for the row team's record or average against everybody. */
+export function H2HGridView({ g }: { g: H2HGrid }) {
+  const [view, setView] = useState<(typeof H2H_VIEWS)[number]>("Record (W-D-L)");
+  const sum = (a: H2HCell[]) => a.reduce((x, c) => ({ w: x.w + c.w, d: x.d + c.d, l: x.l + c.l, games: x.games + c.games, pf: x.pf + c.pf, pa: x.pa + c.pa }), { w: 0, d: 0, l: 0, games: 0, pf: 0, pa: 0 });
+  const value = (c: H2HCell) => view === "Record (W-D-L)" ? (c.w - c.l) / Math.max(1, c.games) : view === "Average score" ? c.pf / c.games : (c.pf - c.pa) / c.games;
+  const text = (c: H2HCell) => view === "Record (W-D-L)" ? `${c.w}-${c.d}-${c.l}` : view === "Average score" ? (c.pf / c.games).toFixed(1) : `${c.pf - c.pa >= 0 ? "+" : ""}${((c.pf - c.pa) / c.games).toFixed(1)}`;
+  const all = Object.fromEntries(g.teams.map((t) => [t, sum(Object.values(g.cells[t] ?? {}))]));
+  const cellVals = g.teams.flatMap((t) => Object.values(g.cells[t] ?? {}).filter((c) => c.games).map(value));
+  const mid = view === "Average score" ? (cellVals.reduce((a, b) => a + b, 0) / Math.max(1, cellVals.length)) : 0;
+  const spread = Math.max(1e-9, ...cellVals.map((v) => Math.abs(v - mid)));
+  const order = [...g.teams].sort((a, b) => value(all[b]!) - value(all[a]!));
+  return (
+    <div className="space-y-2">
+      <Segmented options={H2H_VIEWS} value={view} onChange={setView} />
+      <div className="overflow-auto rounded-lg border border-border">
+        <table className="w-full text-sm">
+          <thead><tr className="bg-panel-2 text-accent-alt">
+            <th className="px-3 py-2 text-left">vs →</th>
+            {order.map((t) => <th key={t} className="px-2 py-2 text-center text-xs font-semibold">{t}</th>)}
+            <th className="border-l-2 border-border px-3 py-2 text-center">All</th>
+          </tr></thead>
+          <tbody>
+            {order.map((row) => (
+              <tr key={row} className="border-t border-border/50">
+                <td className="whitespace-nowrap px-3 py-1.5 font-semibold">{row}</td>
+                {order.map((col) => {
+                  const c = g.cells[row]?.[col];
+                  if (row === col) return <td key={col} className="bg-[#111] px-2 py-1.5 text-center text-muted">·</td>;
+                  if (!c || !c.games) return <td key={col} className="px-2 py-1.5 text-center text-muted">—</td>;
+                  return <td key={col} title={`${row} v ${col}: ${c.w}W ${c.d}D ${c.l}L over ${c.games}, averaging ${(c.pf / c.games).toFixed(1)}–${(c.pa / c.games).toFixed(1)}`}
+                    className="px-2 py-1.5 text-center font-semibold tabular-nums" style={{ background: divergingFill(value(c), mid, spread) }}>{text(c)}</td>;
+                })}
+                <td className="border-l-2 border-border px-3 py-1.5 text-center font-bold tabular-nums" style={{ background: divergingFill(value(all[row]!), mid, spread) }}>{text(all[row]!)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Caption>{view === "Record (W-D-L)" ? "Each cell is the row team's record against the column team, green for winning it, red for losing it."
+        : view === "Average score" ? `The row team's average score against the column team, green above the league's average match score (${mid.toFixed(1)}), red below it. Averages, not totals: some pairs have met more often than others.`
+        : "How much the row team has won or lost by against the column team, on average per meeting."} Teams are ordered by their overall figure; hover a cell for the full record.</Caption>
+    </div>
+  );
+}

@@ -82,7 +82,10 @@ function Body({ p, q }: { p: Page; q: string }) {
       <Segmented options={TABS} value={tab} onChange={setTab} />
       {tab === "Chips" && (
         <div className="space-y-3">
-          <StyledTable table={p.chips} opts={{ sortable: true }} />
+          {/* Each played chip in its own colour, matching the timeline below. */}
+          <StyledTable table={p.chips} opts={{ sortable: true, positive: ["Total Used"],
+            cell: Object.fromEntries(Object.entries(CHIP_COLOUR).map(([chip, colour]) => [chip, (v: unknown) => v === "-" || v == null ? <span className="text-muted">—</span>
+              : <span className="inline-flex flex-wrap justify-center gap-1">{String(v).split(", ").map((gw) => <span key={gw} className="rounded px-1.5 py-0.5 text-xs font-semibold text-white" style={{ background: colour }}>{gw}</span>)}</span>])) }} />
           {p.chip_events.length === 0 ? <Caption>No chips played yet.</Caption> : (
             <Chart height={Math.max(360, teams.length * 30)} modebar={false} data={Object.keys(CHIP_COLOUR).map((c) => ({ type: "scatter", mode: "markers", name: c,
               x: p.chip_events.filter((e) => e.Chip === c).map((e) => e.Gameweek), y: p.chip_events.filter((e) => e.Chip === c).map((e) => e.Team), marker: { size: 14, color: CHIP_COLOUR[c] } }))}
@@ -110,7 +113,7 @@ function Body({ p, q }: { p: Page; q: string }) {
       )}
       {tab === "Team values" && (
         <div className="space-y-3">
-          <StyledTable table={p.values} opts={{ positive: ["Value Gain"], format: { "Squad Value": (v) => `£${v.toFixed(1)}m`, Bank: (v) => `£${v.toFixed(1)}m`, "Total Value": (v) => `£${v.toFixed(1)}m`, "Value Gain": (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}` } }} />
+          <StyledTable table={p.values} opts={{ positive: ["Squad Value", "Bank", "Total Value", "Value Gain"], format: { "Squad Value": (v) => `£${v.toFixed(1)}m`, Bank: (v) => `£${v.toFixed(1)}m`, "Total Value": (v) => `£${v.toFixed(1)}m`, "Value Gain": (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}` } }} />
           <Caption><b>Value Gain</b> is squad value plus bank, against where each team started the season.</Caption>
         </div>
       )}

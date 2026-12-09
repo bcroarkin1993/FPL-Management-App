@@ -327,6 +327,30 @@ def calculate_records(matches_df: pd.DataFrame, weekly_scores: pd.DataFrame) -> 
 
 
 
+def h2h_grid(matches_df: pd.DataFrame) -> Dict[str, Any]:
+    """Every pair's meetings from the row team's side: wins, draws, losses,
+    games, and points for and against. The matrix views (record, average
+    score, average margin) all derive from it; a *total* score is not one of
+    them, because two teams that have met twice are not comparable with two
+    that have met once."""
+    if matches_df.empty:
+        return {"teams": [], "cells": {}}
+    teams = sorted(set(matches_df["Team1"]) | set(matches_df["Team2"]))
+    cells: Dict[str, Dict[str, Dict[str, int]]] = {t: {} for t in teams}
+
+    def add(a, b, pa, pb):
+        c = cells[a].setdefault(b, {"w": 0, "d": 0, "l": 0, "games": 0, "pf": 0, "pa": 0})
+        c["games"] += 1
+        c["pf"] += int(pa)
+        c["pa"] += int(pb)
+        c["w" if pa > pb else "l" if pa < pb else "d"] += 1
+
+    for _, r in matches_df.iterrows():
+        add(r["Team1"], r["Team2"], r["Team1_Pts"], r["Team2_Pts"])
+        add(r["Team2"], r["Team1"], r["Team2_Pts"], r["Team1_Pts"])
+    return {"teams": teams, "cells": cells}
+
+
 # ---------------------------------------------------------------- series
 def weekly_rank_series(weekly_scores: pd.DataFrame) -> pd.DataFrame:
     """Each team's rank each gameweek (1 = top scorer that week) and its
