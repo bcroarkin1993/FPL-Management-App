@@ -592,6 +592,41 @@ SECTIONS = {
     "🏆  Classic": CLASSIC_PAGES,
 }
 
+#: Where each legacy page lives in the new app. Every page is ported, so
+#: this is the whole table; tests/test_new_app_routes.py checks it against
+#: web/src/lib/pages.ts so a rename cannot leave a dead link.
+NEW_APP_URL = os.getenv("FPL_NEW_APP_URL", "http://localhost:5180")
+NEW_APP_ROUTES = {
+    "⚽  FPL App Home": {
+        "🏠  Home": "/fpl", "📋  Gameweek Review": "/fpl/review", "📅  Gameweek Fixtures": "/fpl/fixtures",
+        "📋  Projected Lineups": "/fpl/lineups", "📊  Projections Hub": "/projections",
+        "📈  Player Statistics": "/fpl/player-stats", "💰  Price Changes": "/fpl/prices",
+        "🚦  Availability": "/fpl/availability", "⚙️  Alert Settings": "/fpl/alerts", "🆔  League Setup": "/fpl/setup",
+    },
+    "📋  Draft": {
+        "🏠  Home": "/draft", "📅  Fixture Projections": "/draft/fixtures", "🔄  Waiver Wire": "/draft/waivers",
+        "🔀  Trade Analyzer": "/draft/trades", "👥  Team Analysis": "/draft/team", "🏆  League Analysis": "/draft/league",
+        "📝  Draft Helper": "/draft/helper", "🎬  Season Wrapped": "/draft/wrapped", "💰  Commish Mode": "/draft/commish",
+    },
+    "🏆  Classic": {
+        "🏠  Home": "/classic", "📅  Fixture Projections": "/classic/fixtures",
+        "🔄  Transfer Suggestions": "/classic/transfers", "⚡  Free Hit Optimizer": "/classic/free-hit",
+        "🃏  Wildcard Optimizer": "/classic/wildcard", "🎯  Chip Strategy": "/classic/chips",
+        "🆕  Initial Squad Optimizer": "/classic/initial-squad", "👥  Team Analysis": "/classic/team",
+        "🏆  League Analysis": "/classic/league",
+    },
+}
+
+
+def _render_new_app_notice(section: str, page: str) -> None:
+    """Tell the reader this is the legacy app, and link this page's twin."""
+    path = NEW_APP_ROUTES.get(section, {}).get(page, "/")
+    st.sidebar.info(
+        f"This is the **legacy** app, kept for a few gameweeks while the new one "
+        f"settles in. [Open this page in the new app ↗]({NEW_APP_URL}{path})"
+    )
+
+
 # ------------------------------------------------------------
 # Startup Preload - warm caches for faster page navigation
 # ------------------------------------------------------------
@@ -713,6 +748,8 @@ def main():
         label_visibility="collapsed",
         key="nav_page",
     )
+    st.sidebar.divider()
+    _render_new_app_notice(section, page)
 
     # Route to the selected page. The boundary keeps one page's failure from
     # replacing the whole app with a raw traceback, and makes sure the error is

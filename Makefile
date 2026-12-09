@@ -13,13 +13,15 @@ setup:
 	test -f .env || cp .env.example .env
 	git config core.hooksPath .githooks
 
-# Launch the Streamlit app
-run:
-	$(STREAMLIT) run main.py
+# The app: API on :8100 + React on :5180 (see ./app)
+run: dev
 
-# The React app: API on :8000 + web on :5173 (see ./app)
 dev:
 	./app dev
+
+# The legacy Streamlit app on :8501, kept for a few gameweeks after cutover
+legacy:
+	./app legacy
 
 api:
 	./app api
