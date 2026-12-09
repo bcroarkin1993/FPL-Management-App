@@ -607,6 +607,22 @@ def app_home_figures(g: Dict[str, Any]) -> None:
     capture_render(g, "app_home.default", "main", "render_app_home", {})
 
 
+def wrapped_figures(g: Dict[str, Any]) -> None:
+    """Both Wrapped pages as they render: every archived League Wrapped
+    season (the archive is the live page's own serialised output), and the
+    current season, which is gated until GW38 is over. The sandbox's archive
+    folders are copies, so a completed season's auto-archive writes nowhere
+    real."""
+    from scripts.common.wrapped_archive import list_archived_seasons
+    capture_render(g, "wrapped.league.current", "scripts.draft.league_wrapped",
+                   "show_league_wrapped_page", {})
+    for season in list_archived_seasons():
+        capture_render(g, f"wrapped.league.{season}", "scripts.draft.league_wrapped",
+                       "show_league_wrapped_page", {"league_wrapped_season_select": season})
+    capture_render(g, "wrapped.team.current", "scripts.draft.season_wrapped",
+                   "show_season_wrapped_page", {})
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -639,6 +655,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "alerts": lambda: alert_settings_figures(g),
         "setup": lambda: league_setup_figures(g),
         "app_home": lambda: app_home_figures(g),
+        "wrapped": lambda: wrapped_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),

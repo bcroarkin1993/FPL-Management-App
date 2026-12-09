@@ -40,3 +40,10 @@ def test_the_credential_and_logs_are_scratch_files():
     assert fpl_auth.AUTH_FILE != root / ".fpl_auth.json"
     assert classic_squad.PENDING_FILE.parent != root
     assert lineup_confirm.CONFIRM_FILE.parent != root
+
+
+def test_the_wrapped_archives_are_scratch_folders():
+    from scripts.common import wrapped_archive
+    root = Path(wrapped_archive.__file__).resolve().parents[2]
+    assert wrapped_archive._archive_dir() != root / "archive" / "league_wrapped"
+    assert wrapped_archive._team_archive_root() != root / "archive" / "team_wrapped"

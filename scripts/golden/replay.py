@@ -323,7 +323,7 @@ def snapshot_archives(dest: Path) -> None:
 def sandbox(archive_snapshot: Path, scratch: Path) -> Iterator[None]:
     """Point the cache, the archives and the settings files at scratch copies."""
     from scripts.common import (alert_config, cache, classic_squad, ffp_archive, fpl_auth,
-                                league_config, lineup_confirm, projection_archive)
+                                league_config, lineup_confirm, projection_archive, wrapped_archive)
 
     scratch.mkdir(parents=True, exist_ok=True)
     archives = scratch / "archive"
@@ -342,6 +342,8 @@ def sandbox(archive_snapshot: Path, scratch: Path) -> Iterator[None]:
         (lineup_confirm, "CONFIRM_FILE", lineup_confirm.CONFIRM_FILE),
         (league_config, "_find_config_path", league_config._find_config_path),
         (alert_config, "_find_config_path", alert_config._find_config_path),
+        (wrapped_archive, "_archive_dir", wrapped_archive._archive_dir),
+        (wrapped_archive, "_team_archive_root", wrapped_archive._team_archive_root),
     ]
     db = scratch / "cache.db"
     for suffix in ("", "-wal", "-shm"):
@@ -370,6 +372,16 @@ def sandbox(archive_snapshot: Path, scratch: Path) -> Iterator[None]:
         if real.exists():
             shutil.copy(real, copy)
         module._find_config_path = (lambda c: (lambda: c))(copy)
+    # The Wrapped archives likewise: read as they are, written only to copies.
+    for attr, name in (("_archive_dir", "league_wrapped"), ("_team_archive_root", "team_wrapped")):
+        real, copy = getattr(wrapped_archive, attr)(), scratch / "wrapped" / name
+        if copy.exists():
+            shutil.rmtree(copy)
+        if real.exists():
+            shutil.copytree(real, copy, ignore=shutil.ignore_patterns("*.pdf"))
+        else:
+            copy.mkdir(parents=True)
+        setattr(wrapped_archive, attr, (lambda c: (lambda: c))(copy))
     try:
         yield
     finally:
