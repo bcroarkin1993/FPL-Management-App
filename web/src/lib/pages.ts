@@ -34,7 +34,7 @@ export const SECTIONS: Section[] = [
       { icon: "📈", label: "Player Statistics", path: "/fpl/player-stats" },
       { icon: "💰", label: "Price Changes", path: "/fpl/prices" },
       { icon: "🚦", label: "Availability", path: "/fpl/availability" },
-      legacy("⚙️", "Alert Settings"),
+      { icon: "⚙️", label: "Alert Settings", path: "/fpl/alerts" },
       legacy("🆔", "League Setup"),
     ],
   },
