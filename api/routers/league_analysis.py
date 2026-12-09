@@ -73,12 +73,12 @@ def draft_page() -> dict:
         "stats": table(stats[["Team", "Games", "Total_Pts", "Avg_Pts", "Std_Dev", "Min_Pts", "Max_Pts", "Consistency"]]
                        .rename(columns={"Games": "GP", "Total_Pts": "Total", "Avg_Pts": "Avg", "Std_Dev": "Std Dev",
                                         "Min_Pts": "Min", "Max_Pts": "Max"})) if not stats.empty else None,
-        "scatter": stats[["Team", "Total_Pts", "Pts_Against"]].to_dict("records") if not stats.empty else [],
+        "scatter": stats[["Team", "Total_Pts", "Pts_Against", "Avg_Pts", "Avg_Against"]].to_dict("records") if not stats.empty else [],
         # Each score with its gameweek and opponent, for the box plot's tooltips.
         "scores": {t: [{"pts": int(r.Points), "gw": int(r.Gameweek), "opp": r.Opponent} for r in g.itertuples()]
                    for t, g in weekly.groupby("Team")},
         "rank": _series(ranks, "Rank_Smooth", "GW_Rank"),
-        "cumulative": _series(dsvc.cumulative_series(weekly), "Cumulative_Pts"),
+        "cumulative": _series(dsvc.cumulative_series(weekly), "Cumulative_Pts", "Points"),
         "sos": table(sos.rename(columns={"SOS_Rank": "SOS Rank", "Opp_Avg_Season": "Opp Season Avg",
                                          "Opp_Avg_vs_Team": "Opp Avg vs Team", "Difficulty_Delta": "Delta"})
                      [["SOS Rank", "Team", "Opp Season Avg", "Opp Avg vs Team", "Delta"]]) if not sos.empty else None,
@@ -151,7 +151,7 @@ def classic_page(league: int, limit: Optional[int] = None) -> dict:
         "rank": _series(rank, "Overall_Rank"),
         "standings": table(latest[["Team", "Total_Points", "Points_Behind"]].rename(
             columns={"Total_Points": "Total Points", "Points_Behind": "Behind Leader"})) if not latest.empty else None,
-        "behind": _series(behind, "Points_Behind"),
+        "behind": _series(behind, "Points_Behind", "Total_Points"),
         "values": table(csvc.analyze_team_values(h, n)),
         "performance": table(csvc.analyze_gameweek_performance(h, n).rename(columns={
             "Games": "GP", "Total_Points": "Total", "Avg_Points": "Avg/GW", "Best_GW": "Best", "Worst_GW": "Worst",

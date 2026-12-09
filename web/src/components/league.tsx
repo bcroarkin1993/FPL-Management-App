@@ -66,10 +66,13 @@ export function PointsByPosition({ p }: { p: Positions | null }) {
       </div>
       <Caption>Green is above the league average for that position, red below it.</Caption>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <Chart height={420} modebar={false} data={POSITIONS.map((c) => ({ type: "bar", name: c, x: p.raw.rows.rows.map((r) => r.Team), y: p.raw.rows.rows.map((r) => Number(r[c])), marker: { color: POS_COLOUR[c] } }) as Data)}
-          layout={{ barmode: "stack", title: { text: "Points by position, by team" }, legend: { orientation: "h", y: 1.08, x: 1, xanchor: "right" }, xaxis: { tickangle: -35, automargin: true }, yaxis: { title: { text: "Points" } }, margin: { t: 60, l: 60, r: 10, b: 40 } }} />
-        <Chart height={420} modebar={false} data={[{ type: "pie", labels: POSITIONS, values: totals, marker: { colors: POSITIONS.map((c) => POS_COLOUR[c]) }, textinfo: "label+percent", hole: 0.45, sort: false }]}
-          layout={{ title: { text: "League-wide share" }, showlegend: false, margin: { t: 60, l: 10, r: 10, b: 10 } }} />
+        <Chart height={420} modebar={false} data={POSITIONS.map((c) => ({ type: "bar", name: c, x: p.raw.rows.rows.map((r) => r.Team), y: p.raw.rows.rows.map((r) => Number(r[c])), marker: { color: POS_COLOUR[c] },
+          customdata: p.raw.rows.rows.map((r) => [Number(r.Total) ? (100 * Number(r[c])) / Number(r.Total) : 0]),
+          hovertemplate: `<b>%{x}</b><br>${c}: %{y:,} pts (%{customdata[0]:.0f}% of total)<extra></extra>` }) as Data)}
+          layout={{ barmode: "stack", hovermode: "closest", title: { text: "Points by Position by Team" }, legend: { orientation: "h", y: 1.08, x: 1, xanchor: "right" }, xaxis: { tickangle: -35, automargin: true }, yaxis: { title: { text: "Points" } }, margin: { t: 60, l: 60, r: 10, b: 40 } }} />
+        <Chart height={420} modebar={false} data={[{ type: "pie", labels: POSITIONS, values: totals, marker: { colors: POSITIONS.map((c) => POS_COLOUR[c]) }, textinfo: "label+percent", hole: 0.45, sort: false,
+          hovertemplate: "<b>%{label}</b><br>%{value:,} pts (%{percent})<extra></extra>" }]}
+          layout={{ title: { text: "League-wide Share by Position" }, showlegend: false, margin: { t: 60, l: 10, r: 10, b: 10 } }} />
       </div>
     </div>
   );
@@ -80,7 +83,7 @@ export interface Score { pts: number; gw: number; opp?: string }
 /** Each team's gameweek scores as a box, best median first. Tooltips are per
  *  score -- points, gameweek and, where known, the opponent -- because the
  *  team is already on the axis and the box's own summary tooltip repeated it. */
-export function ScoreBoxes({ scores, title = "Scoring distribution by team" }: { scores: Record<string, Score[]>; title?: string }) {
+export function ScoreBoxes({ scores, title = "Scoring Distribution by Team" }: { scores: Record<string, Score[]>; title?: string }) {
   const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2; };
   const pts = (t: string) => scores[t]!.map((s) => s.pts);
   const teams = Object.keys(scores).sort((a, b) => median(pts(b)) - median(pts(a)));
@@ -94,10 +97,14 @@ export function ScoreBoxes({ scores, title = "Scoring distribution by team" }: {
 export interface Series { team: string; x: number[]; y: number[]; extra?: number[] }
 
 /** One line per team, with the series' last value labelled at its end. */
-export function TeamLines({ series, title, yTitle, reversed, label = true, hover }: { series: Series[]; title: string; yTitle: string; reversed?: boolean; label?: boolean; hover?: string }) {
+/** ``hover`` builds each team's tooltip: the team in bold, then what the
+ *  point means (Plotly fills ``%{x}``, ``%{y}`` and ``%{customdata}`` from the
+ *  series' ``extra``). Nearest point only -- a unified hover over a dozen
+ *  lines is a wall of names. */
+export function TeamLines({ series, title, yTitle, reversed, label = true, hover }: { series: Series[]; title: string; yTitle: string; reversed?: boolean; label?: boolean; hover?: (team: string) => string }) {
   const maxX = Math.max(0, ...series.flatMap((s) => s.x));
   return <Chart height={480} modebar={false} data={series.map((s) => ({ type: "scatter", mode: "lines+markers", name: s.team, x: s.x, y: s.y, customdata: s.extra, line: { width: 2.5 }, marker: { size: 5 },
-    hovertemplate: hover ?? `<b>${s.team}</b><br>GW %{x}: %{y}<extra></extra>` }) as Data)}
+    hovertemplate: hover ? hover(s.team) : `<b>${s.team}</b><br>GW%{x}: %{y:,}<extra></extra>` }) as Data)}
     layout={{ title: { text: title }, hovermode: "closest", legend: { orientation: "h", y: -0.18, x: 0.5, xanchor: "center" },
       xaxis: { title: { text: "Gameweek" }, dtick: 1, range: label ? [0.5, maxX + 2.5] : undefined }, yaxis: { title: { text: yTitle }, autorange: reversed ? "reversed" : true, automargin: true },
       annotations: label ? series.map((s) => ({ x: s.x[s.x.length - 1], y: s.y[s.y.length - 1], text: ` ${s.team}`, showarrow: false, xanchor: "left", font: { size: 10, color: "#e0e0e0" } })) : [],
@@ -122,7 +129,8 @@ export function LeagueBench({ rows }: { rows: BenchRow[] }) {
           rows: rows.map((r, i) => ({ Rank: i + 1, ...r })) as never }}
           opts={{ positive: ["Bench Mgmt Score", "Selection %", "Bench Strength"], negative: ["Total Pts Lost"], format: { "Avg Bench/GW": (v) => v.toFixed(1), "Avg Lost/GW": (v) => v.toFixed(1), "Selection %": (v) => `${v.toFixed(1)}%`, "Bench Mgmt Score": (v) => v.toFixed(1), "Bench Strength": (v) => v.toFixed(1) } }} />
         <Chart height={Math.max(320, rows.length * 34)} modebar={false} data={[{ type: "bar", orientation: "h", y: sorted.map((r) => r.Team), x: sorted.map((r) => r["Bench Mgmt Score"]), marker: { color: "#00ff87" },
-          hovertemplate: "%{y}: %{x:.1f}<extra></extra>" }]} layout={{ title: { text: "Bench management score" }, margin: { t: 50, l: 10, r: 10, b: 40 }, yaxis: { automargin: true } }} />
+          customdata: sorted.map((r) => [r["Selection %"], r["Bench Strength"], r["Total Pts Lost"]]),
+          hovertemplate: "<b>%{y}</b><br>Score %{x:.1f} · selection %{customdata[0]:.0f}%<br>Bench strength %{customdata[1]:.1f} · %{customdata[2]} pts left on the bench<extra></extra>" }]} layout={{ title: { text: "Bench Management Score" }, margin: { t: 50, l: 10, r: 10, b: 40 }, yaxis: { automargin: true } }} />
       </div>
       <Caption>How well each manager picks his XI: points left on the bench each week against the best legal XI, and how strong the bench was to begin with.</Caption>
     </div>

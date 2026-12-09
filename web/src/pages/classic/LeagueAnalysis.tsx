@@ -64,8 +64,10 @@ function RivalTracker({ q }: { q: string }) {
             <div className="grid gap-4 xl:grid-cols-2">
               <StyledTable table={{ columns: ["#", "Manager", "Projected", "vs You"], rows: r.totals.map((t, i) => ({ "#": i + 1, Manager: t.Manager, Projected: t.Proj_Total, "vs You": t.Gap_To_You })) as never }}
                 opts={{ positive: ["Projected"], format: { Projected: (v) => v.toFixed(1), "vs You": (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}` }, cell: { Manager: (v, row) => <span className={r.totals!.find((t) => t.Manager === v)?.Mine ? "font-bold text-accent" : ""}>{String(v)}{void row}</span> } }} />
-              <Chart height={360} modebar={false} data={[{ type: "bar", x: r.totals.map((t) => t.Manager), y: r.totals.map((t) => t.Proj_Total), marker: { color: r.totals.map((t) => (t.Mine ? "#00ff87" : "#60a5fa")) }, hovertemplate: "%{x}: %{y:.1f}<extra></extra>" }]}
-                layout={{ title: { text: "Projected gameweek total" }, xaxis: { tickangle: -35, automargin: true }, margin: { t: 50, l: 50, r: 10, b: 40 } }} />
+              <Chart height={360} modebar={false} data={[{ type: "bar", x: r.totals.map((t) => t.Manager), y: r.totals.map((t) => t.Proj_Total), marker: { color: r.totals.map((t) => (t.Mine ? "#00ff87" : "#60a5fa")) },
+                customdata: r.totals.map((t) => [t.Mine ? "your team" : t.Gap_To_You == null ? "" : `${Math.abs(t.Gap_To_You).toFixed(1)} ${t.Gap_To_You >= 0 ? "more" : "fewer"} than you`]),
+                hovertemplate: "<b>%{x}</b><br>%{y:.1f} projected<br>%{customdata[0]}<extra></extra>" }]}
+                layout={{ title: { text: "Projected Gameweek Total" }, xaxis: { tickangle: -35, automargin: true }, margin: { t: 50, l: 50, r: 10, b: 40 } }} />
             </div>
           )}
         </div>
@@ -88,8 +90,9 @@ function Body({ p, q }: { p: Page; q: string }) {
               : <span className="inline-flex flex-wrap justify-center gap-1">{String(v).split(", ").map((gw) => <span key={gw} className="rounded px-1.5 py-0.5 text-xs font-semibold text-white" style={{ background: colour }}>{gw}</span>)}</span>])) }} />
           {p.chip_events.length === 0 ? <Caption>No chips played yet.</Caption> : (
             <Chart height={Math.max(360, teams.length * 30)} modebar={false} data={Object.keys(CHIP_COLOUR).map((c) => ({ type: "scatter", mode: "markers", name: c,
-              x: p.chip_events.filter((e) => e.Chip === c).map((e) => e.Gameweek), y: p.chip_events.filter((e) => e.Chip === c).map((e) => e.Team), marker: { size: 14, color: CHIP_COLOUR[c] } }))}
-              layout={{ title: { text: "When each chip was played" }, xaxis: { title: { text: "Gameweek" }, dtick: 1 }, yaxis: { automargin: true }, legend: { orientation: "h", y: 1.08 }, margin: { t: 60, l: 10, r: 10, b: 40 } }} />
+              x: p.chip_events.filter((e) => e.Chip === c).map((e) => e.Gameweek), y: p.chip_events.filter((e) => e.Chip === c).map((e) => e.Team), marker: { size: 14, color: CHIP_COLOUR[c] },
+              hovertemplate: `<b>%{y}</b><br>${c} in GW%{x}<extra></extra>` }))}
+              layout={{ title: { text: "Chip Usage Timeline" }, hovermode: "closest", xaxis: { title: { text: "Gameweek" }, dtick: 1 }, yaxis: { automargin: true }, legend: { orientation: "h", y: 1.08 }, margin: { t: 60, l: 10, r: 10, b: 40 } }} />
           )}
         </div>
       )}
@@ -102,13 +105,15 @@ function Body({ p, q }: { p: Page; q: string }) {
               </div></div>
             ))}
           </div>
-          <TeamLines series={p.rank} title="Overall rank" yTitle="Overall rank (lower is better)" reversed label={false} />
+          <TeamLines series={p.rank} title="Overall Rank" yTitle="Overall rank (lower is better)" reversed label={false}
+            hover={(t) => `<b>${t}</b><br>GW%{x}: rank %{y:,}<extra></extra>`} />
         </div>
       )}
       {tab === "Gap to leader" && (
         <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           {p.standings && <StyledTable table={p.standings} opts={{ negative: ["Behind Leader"] }} />}
-          <TeamLines series={p.behind} title="Points behind the leader" yTitle="Points behind" reversed label={false} />
+          <TeamLines series={p.behind} title="Points Behind the Leader" yTitle="Points behind" reversed label={false}
+            hover={(t) => `<b>${t}</b><br>GW%{x}: %{y} pts behind (%{customdata:,} total)<extra></extra>`} />
         </div>
       )}
       {tab === "Team values" && (

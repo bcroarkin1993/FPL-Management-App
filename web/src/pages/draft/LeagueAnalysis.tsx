@@ -16,7 +16,7 @@ import { H2HGridView, LeagueBench, Lazy, PointsByPosition, ScoreBoxes, TeamLines
 interface Rec { highest_score: { team: string; points: number; gameweek: number; opponent: string }; lowest_score: { team: string; points: number; gameweek: number; opponent: string };
   biggest_win: { winner: string; loser: string; score: string; margin: number; gameweek: number }; closest_match: { team1: string; team2: string; score: string; margin: number; gameweek: number } }
 interface Page { name: string; through: number; played: boolean;
-  h2h?: H2HGrid; stats?: Table | null; scatter?: { Team: string; Total_Pts: number; Pts_Against: number }[];
+  h2h?: H2HGrid; stats?: Table | null; scatter?: { Team: string; Total_Pts: number; Pts_Against: number; Avg_Pts: number; Avg_Against: number }[];
   scores?: Record<string, Score[]>; rank?: Series[]; cumulative?: Series[]; sos?: Table | null; records?: Rec | Record<string, never>; streaks?: Table | null }
 
 const TABS = ["Head-to-head", "Scoring", "Trends", "Schedule", "Records", "By position", "Bench", "💪 Power rankings"] as const;
@@ -69,8 +69,10 @@ function Body({ p }: { p: Page }) {
           <Caption><b>Consistency</b> is the average score divided by its spread (plus one): higher means good scores, week after week.</Caption>
           <div className="grid gap-4 xl:grid-cols-2">
             <ScoreBoxes scores={p.scores ?? {}} />
-            <Chart height={420} modebar={false} data={[{ type: "scatter", mode: "text+markers", x: p.scatter!.map((s) => s.Total_Pts), y: p.scatter!.map((s) => s.Pts_Against), text: p.scatter!.map((s) => s.Team), textposition: "top center", textfont: { size: 10 }, marker: { size: 11, color: "#00ff87" } }]}
-              layout={{ title: { text: "Points for vs against" }, xaxis: { title: { text: "Points for" } }, yaxis: { title: { text: "Points against" } }, margin: { t: 60, l: 60, r: 20, b: 50 },
+            <Chart height={420} modebar={false} data={[{ type: "scatter", mode: "text+markers", x: p.scatter!.map((s) => s.Total_Pts), y: p.scatter!.map((s) => s.Pts_Against), text: p.scatter!.map((s) => s.Team), textposition: "top center", textfont: { size: 10 }, marker: { size: 11, color: "#00ff87" },
+              customdata: p.scatter!.map((s) => [s.Avg_Pts, s.Avg_Against]),
+              hovertemplate: "<b>%{text}</b><br>Scored %{x:,} (%{customdata[0]:.1f}/GW)<br>Conceded %{y:,} (%{customdata[1]:.1f}/GW)<extra></extra>" }]}
+              layout={{ title: { text: "Points For vs. Against" }, hovermode: "closest", xaxis: { title: { text: "Points for" } }, yaxis: { title: { text: "Points against" } }, margin: { t: 60, l: 60, r: 20, b: 50 },
                 shapes: [{ type: "line", xref: "x", yref: "paper", x0: avg(p.scatter!.map((s) => s.Total_Pts)), x1: avg(p.scatter!.map((s) => s.Total_Pts)), y0: 0, y1: 1, line: { dash: "dash", color: "#666" } },
                   { type: "line", xref: "paper", yref: "y", y0: avg(p.scatter!.map((s) => s.Pts_Against)), y1: avg(p.scatter!.map((s) => s.Pts_Against)), x0: 0, x1: 1, line: { dash: "dash", color: "#666" } }] }} />
           </div>
@@ -81,8 +83,10 @@ function Body({ p }: { p: Page }) {
         <div className="space-y-2">
           <Segmented options={["Weekly rank", "Cumulative points"] as const} value={trend} onChange={setTrend} />
           {trend === "Weekly rank"
-            ? <TeamLines series={p.rank ?? []} title="Weekly rank (3-gameweek rolling average)" yTitle="Rank (1 = top scorer)" reversed label={false} hover="<b>%{fullData.name}</b><br>GW %{x}: rank %{customdata} (avg %{y:.1f})<extra></extra>" />
-            : <TeamLines series={p.cumulative ?? []} title="Cumulative points" yTitle="Points" />}
+            ? <TeamLines series={p.rank ?? []} title="Weekly Rank (3-GW Rolling Average)" yTitle="Rank (1 = top scorer)" reversed label={false}
+                hover={(t) => `<b>${t}</b><br>GW%{x}: #%{customdata} that week<br>3-GW average %{y:.1f}<extra></extra>`} />
+            : <TeamLines series={p.cumulative ?? []} title="Cumulative Points" yTitle="Points" label={false}
+                hover={(t) => `<b>${t}</b><br>GW%{x}: %{y:,} total (+%{customdata} that week)<extra></extra>`} />}
           <Caption>{trend === "Weekly rank" ? "Where each team ranked among the league's scores that week, smoothed over three gameweeks so the trend reads through the noise." : "Total points scored so far, whatever the results."}</Caption>
         </div>
       )}
