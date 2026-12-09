@@ -37,22 +37,29 @@ export function SeasonHighlights({ h }: { h: Highlights | null; classic?: boolea
   const b = h.best_11;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <div className="flex flex-col rounded-lg border border-border bg-panel p-3">
-        <div className="mb-2 flex items-center justify-between">
-          <div className="text-sm font-semibold">⭐ Season Best XI <span className="ml-1 text-muted">{b.formation}</span></div>
-          <div className="text-sm text-muted">Total <b className="text-[#ffd700]">{b.total_points}</b></div>
+      <div className="flex flex-col rounded-lg border border-border bg-panel p-4">
+        <div className="mb-3 flex items-center justify-between border-b border-border pb-2">
+          <div className="flex items-center gap-2 text-lg font-bold">⭐ Season Best XI
+            <span className="rounded-full border border-accent/50 px-2 py-0.5 text-xs font-semibold text-accent">{b.formation}</span>
+          </div>
+          <div className="text-right"><div className="text-[11px] uppercase tracking-wide text-muted">Total</div>
+            <div className="text-xl font-extrabold leading-none text-[#ffd700]">{b.total_points}</div></div>
         </div>
         {/* The rows share the box's height: the card is stretched to match the
             MVP and clubs column beside it, and fixed-height rows left a band of
-            empty space under the XI. */}
-        {b.players.length === 0 ? <Caption>Not enough player data to form a Best XI.</Caption> : <div className="flex flex-1 flex-col">{b.players.map((p, i) => (
-          <div key={i} className="flex flex-1 items-center gap-2 border-b border-border/50 py-1 text-sm last:border-0">
-            <span className="w-10 rounded px-1 text-center text-[10px] font-bold text-white" style={{ background: POS_COLOUR[p.position] }}>{p.position}</span>
-            <span className="flex-1 truncate">{p.player}</span>
-            <span className="w-10 text-xs text-muted">{p.team}</span>
-            <b className="w-8 text-right text-accent">{p.total_points}</b>
-          </div>
-        ))}</div>}
+            empty space under the XI. A gap between position groups shows the
+            formation's shape. */}
+        {b.players.length === 0 ? <Caption>Not enough player data to form a Best XI.</Caption> : <div className="flex flex-1 flex-col">{b.players.map((p, i) => {
+          const newGroup = i > 0 && b.players[i - 1]!.position !== p.position;
+          return (
+            <div key={i} className={`flex flex-1 items-center gap-3 border-b border-border/40 py-1 text-base last:border-0 ${newGroup ? "mt-1.5 border-t border-t-border" : ""}`}>
+              <span className="w-12 rounded px-1 py-0.5 text-center text-xs font-bold text-white" style={{ background: POS_COLOUR[p.position] }}>{p.position}</span>
+              <span className="flex-1 truncate font-medium">{p.player}</span>
+              <span className="w-12 text-sm text-muted">{p.team}</span>
+              <b className="w-10 text-right text-lg text-accent">{p.total_points}</b>
+            </div>
+          );
+        })}</div>}
       </div>
       <div className="space-y-4">
         <div className="rounded-lg border-2 border-[#ffd700]/70 bg-panel p-4 text-center">
@@ -61,11 +68,20 @@ export function SeasonHighlights({ h }: { h: Highlights | null; classic?: boolea
             <>
               <div className="text-xl font-bold text-[#ffd700]">{h.mvp.player}</div>
               <div className="mb-2 text-xs text-muted">{h.mvp.team} · {h.mvp.position}</div>
-              <div className="grid gap-y-2 text-center" style={{ gridTemplateColumns: `repeat(${Math.min(4, h.mvp_stats.length)}, minmax(0, 1fr))` }}>
-                {h.mvp_stats.map((x) => (
-                  <div key={x.label}><div className="text-xl font-bold" style={{ color: x.colour }}>{x.value}</div>
-                    <div className="text-[11px] text-muted">{x.label}</div>{x.sub && <div className="text-[10px] text-muted/70">{x.sub}</div>}</div>
-                ))}
+              {/* Points on its own, large; the rest three to a row beside it. */}
+              <div className="flex items-center gap-4">
+                {h.mvp_stats[0] && (
+                  <div className="min-w-24 border-r border-border pr-4">
+                    <div className="text-5xl font-extrabold leading-none" style={{ color: h.mvp_stats[0].colour }}>{h.mvp_stats[0].value}</div>
+                    <div className="mt-1 text-xs text-muted">{h.mvp_stats[0].label}</div>
+                  </div>
+                )}
+                <div className="grid flex-1 grid-cols-3 gap-y-2 text-center">
+                  {h.mvp_stats.slice(1).map((x) => (
+                    <div key={x.label}><div className="text-xl font-bold" style={{ color: x.colour }}>{x.value}</div>
+                      <div className="text-[11px] text-muted">{x.label}{x.sub && <span className="text-muted/70"> · {x.sub}</span>}</div></div>
+                  ))}
+                </div>
               </div>
               <div className="mt-2 text-[11px] italic text-muted">Points are scored while on your team; the rest are his season totals. A DC return is a match where his defensive contribution reached the threshold for 2 points (10 for a defender, 12 for a midfielder).</div>
             </>
