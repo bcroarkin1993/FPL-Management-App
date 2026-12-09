@@ -19,7 +19,6 @@ export interface Section {
   pages: PageDef[];
 }
 
-const legacy = (icon: string, label: string): PageDef => ({ icon, label, path: null });
 
 export const SECTIONS: Section[] = [
   {
@@ -49,7 +48,7 @@ export const SECTIONS: Section[] = [
       { icon: "👥", label: "Team Analysis", path: "/draft/team" },
       { icon: "🏆", label: "League Analysis", path: "/draft/league" },
       { icon: "📝", label: "Draft Helper", path: "/draft/helper" },
-      legacy("🎬", "Season Wrapped"),
+      { icon: "🎬", label: "Season Wrapped", path: "/draft/wrapped" },
       { icon: "💰", label: "Commish Mode", path: "/draft/commish" },
     ],
   },

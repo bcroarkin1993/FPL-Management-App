@@ -7,7 +7,7 @@ import { LEGACY_URL, SECTIONS } from "../lib/pages";
 export default function Layout() {
   return (
     <div className="flex min-h-full">
-      <aside className="w-60 shrink-0 border-r border-border bg-[#262730]/40 px-3 py-5 text-sm">
+      <aside className="w-60 shrink-0 print:hidden border-r border-border bg-[#262730]/40 px-3 py-5 text-sm">
         <div className="mb-5 px-2 text-base font-bold text-accent">FPL Management</div>
         {SECTIONS.map((s) => (
           <div key={s.key} className="mb-4">

@@ -26,6 +26,7 @@ import CommishMode from "./pages/draft/CommishMode";
 import AlertSettings from "./pages/fpl/AlertSettings";
 import LeagueSetup from "./pages/fpl/LeagueSetup";
 import AppHome from "./pages/fpl/AppHome";
+import Wrapped from "./pages/draft/Wrapped";
 import ProjectionsHub from "./pages/projections/Hub";
 
 export default function App() {
@@ -59,6 +60,7 @@ export default function App() {
         <Route path="/fpl/alerts" element={<AlertSettings />} />
         <Route path="/fpl/setup" element={<LeagueSetup />} />
         <Route path="/fpl" element={<AppHome />} />
+        <Route path="/draft/wrapped" element={<Wrapped />} />
         <Route path="/projections" element={<ProjectionsHub />} />
         <Route path="*" element={<Navigate to="/fpl" replace />} />
       </Route>

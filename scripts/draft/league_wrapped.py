@@ -1198,7 +1198,7 @@ def show_league_wrapped_page():
                 st.download_button(
                     label="⬇️ Download League Wrapped PDF",
                     data=pdf_bytes,
-                    file_name="league_wrapped_2025_26.pdf",
+                    file_name=f"league_wrapped_{season_label.replace('/', '_')}.pdf",
                     mime="application/pdf",
                 )
             except Exception as exc:

@@ -126,7 +126,7 @@ export function PointsByPosition({ p }: { p: Positions | null }) {
   );
 }
 
-interface Bench { total_bench_pts: number; avg_bench_pts: number; total_points_lost: number; worst: { gw: number; points_lost: number } | null;
+export interface Bench { total_bench_pts: number; avg_bench_pts: number; total_points_lost: number; worst: { gw: number; points_lost: number } | null;
   chart: { gw: number; points_lost: number; bench_boost: boolean }[]; rows: Record<string, unknown>[] }
 
 /** Fetched separately: it replays every gameweek, so the rest of the page
@@ -135,7 +135,11 @@ export function BenchAnalysis({ url, queryKey }: { url: string; queryKey: unknow
   const q = useQuery({ queryKey, queryFn: () => get<{ bench: Bench | null }>(url) });
   if (q.isPending) return <Skeleton label="Replaying every gameweek's bench…" />;
   if (q.isError) return <Notice kind="warning" text={(q.error as Error).message} />;
-  const b = q.data.bench;
+  return <BenchView b={q.data.bench} />;
+}
+
+/** The bench analysis itself, from bench_analysis.bench_view's shape. */
+export function BenchView({ b }: { b: Bench | null }) {
   if (!b) return <Caption>Not enough data for bench analysis.</Caption>;
   const max = Math.max(1, ...b.chart.map((c) => c.points_lost));
   return (

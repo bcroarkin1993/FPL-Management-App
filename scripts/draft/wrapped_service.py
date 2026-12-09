@@ -808,7 +808,9 @@ def _compute_draft_analysis(
             "round": r,
             "pick": c["pick"],
             "overall_pick": c["overall_pick"],
-            "player": info.get("Player", f"ID {c['player_id']}"),
+            # The display name, as the league draft board already uses:
+            # Player is FPL's full legal name ("Igor Thiago Nascimento Rodrigues").
+            "player": _fpl_display_name(info) or info.get("Player", f"ID {c['player_id']}"),
             "pts": pts,
             "avg_round_pts": round(avg, 1),
             "delta": round(delta, 1),
