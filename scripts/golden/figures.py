@@ -579,6 +579,21 @@ def commish_figures(g: Dict[str, Any]) -> None:
                    "show_commish_mode_page", {})
 
 
+def alert_settings_figures(g: Dict[str, Any]) -> None:
+    """Alert Settings as it renders. Every button at its default, so nothing
+    is saved, checked or sent to Discord."""
+    capture_render(g, "alerts.default", "scripts.fpl.settings", "show_settings_page", {})
+    from scripts.common.alert_config import load_settings
+
+    def flat(prefix: str, value: Any) -> None:
+        if isinstance(value, dict):
+            for k in sorted(value):
+                flat(f"{prefix}.{k}", value[k])
+        else:
+            g[prefix] = scalar(value)
+    flat("alerts.settings", load_settings())
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -608,6 +623,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "team": lambda: team_analysis_figures(g),
         "league": lambda: league_analysis_figures(g),
         "commish": lambda: commish_figures(g),
+        "alerts": lambda: alert_settings_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
