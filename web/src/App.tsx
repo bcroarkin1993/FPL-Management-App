@@ -18,6 +18,8 @@ import Lineups from "./pages/fpl/Lineups";
 import Availability from "./pages/fpl/Availability";
 import PriceChanges from "./pages/fpl/PriceChanges";
 import GameweekReview from "./pages/fpl/GameweekReview";
+import DraftTeamAnalysis from "./pages/draft/TeamAnalysis";
+import ClassicTeamAnalysis from "./pages/classic/TeamAnalysis";
 import ProjectionsHub from "./pages/projections/Hub";
 
 export default function App() {
@@ -43,6 +45,8 @@ export default function App() {
         <Route path="/fpl/availability" element={<Availability />} />
         <Route path="/fpl/prices" element={<PriceChanges />} />
         <Route path="/fpl/review" element={<GameweekReview />} />
+        <Route path="/draft/team" element={<DraftTeamAnalysis />} />
+        <Route path="/classic/team" element={<ClassicTeamAnalysis />} />
         <Route path="/projections" element={<ProjectionsHub />} />
         <Route path="*" element={<Navigate to="/classic" replace />} />
       </Route>
