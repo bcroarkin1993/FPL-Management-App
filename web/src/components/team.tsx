@@ -26,12 +26,13 @@ export function Stat({ label, value, colour = "#00ff87", sub }: { label: string;
 export interface Highlights {
   best_11: { formation: string; total_points: number; players: { position: string; player: string; team: string; total_points: number }[] };
   mvp: { player: string; team: string; position: string; total_points: number; goals: number; assists: number; starts: number; times_captained?: number } | null;
+  mvp_stats: { label: string; value: number; colour: string; sub: string | null }[];
   clubs: { Rank: number; Club: string; Players: string; Points: number }[];
 }
 
 const MEDAL: Record<number, [string, string]> = { 1: ["🥇", "#ffd700"], 2: ["🥈", "#c0c0c0"], 3: ["🥉", "#cd7f32"] };
 
-export function SeasonHighlights({ h, classic }: { h: Highlights | null; classic: boolean }) {
+export function SeasonHighlights({ h }: { h: Highlights | null; classic?: boolean }) {
   if (!h) return <Caption>Season highlights appear once you have gameweek data.</Caption>;
   const b = h.best_11;
   return (
@@ -57,13 +58,13 @@ export function SeasonHighlights({ h, classic }: { h: Highlights | null; classic
             <>
               <div className="text-xl font-bold text-[#ffd700]">{h.mvp.player}</div>
               <div className="mb-2 text-xs text-muted">{h.mvp.team} · {h.mvp.position}</div>
-              <div className="flex justify-around text-center">
-                {([["Points", h.mvp.total_points, "#4ecca3"], ["Starts*", h.mvp.starts, "#9b59b6"], ["Goals", h.mvp.goals, "#e74c3c"], ["Assists", h.mvp.assists, "#3498db"],
-                  ...(classic && h.mvp.times_captained != null ? [["Captained", h.mvp.times_captained, "#f39c12"]] : [])] as [string, number, string][]).map(([l, v, c]) => (
-                  <div key={l}><div className="text-xl font-bold" style={{ color: c }}>{v}</div><div className="text-[11px] text-muted">{l}</div></div>
+              <div className="flex flex-wrap justify-around gap-y-2 text-center">
+                {h.mvp_stats.map((x) => (
+                  <div key={x.label} className="min-w-14"><div className="text-xl font-bold" style={{ color: x.colour }}>{x.value}</div>
+                    <div className="text-[11px] text-muted">{x.label}</div>{x.sub && <div className="text-[10px] text-muted/70">{x.sub}</div>}</div>
                 ))}
               </div>
-              <div className="mt-2 text-[11px] italic text-muted">Points scored while on your team. *Starts and goals are his season totals (a start is 60+ minutes).</div>
+              <div className="mt-2 text-[11px] italic text-muted">Points are scored while on your team; the rest are his season totals. A DC return is a match where his defensive contribution reached the threshold for 2 points (10 for a defender, 12 for a midfielder).</div>
             </>
           )}
         </div>

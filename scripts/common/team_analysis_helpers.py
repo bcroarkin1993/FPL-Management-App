@@ -14,6 +14,40 @@ from typing import Dict, List, Optional, Any
 
 from scripts.common.utils import get_classic_bootstrap_static
 from scripts.common.text_helpers import ordinal
+from scripts.common.memo import memo
+
+#: Defensive contribution a player needs in one match to earn its 2 points:
+#: clearances, blocks, interceptions and tackles for a defender; those plus
+#: recoveries for a midfielder or forward. Goalkeepers cannot earn it.
+DC_THRESHOLD = {'DEF': 10, 'MID': 12, 'FWD': 12}
+DC_POINTS = 2
+
+
+@memo(ttl=3600)
+def _match_history(element_id: int) -> list:
+    """One Classic element's per-match rows from element-summary, or []."""
+    import requests
+    try:
+        resp = requests.get("https://fantasy.premierleague.com/api/element-summary/%s/" % element_id,
+                            timeout=30)
+        resp.raise_for_status()
+        return resp.json().get("history", []) or []
+    except Exception:
+        return []
+
+
+def dc_returns(element_id: int, position: str) -> Optional[int]:
+    """Matches in which the player reached his position's defensive-
+    contribution threshold, so scored its 2 points; None for a goalkeeper or
+    when the history cannot be read. The season's DC *count* alone cannot say
+    this: 154 could be ten 15s or fifteen 10s."""
+    threshold = DC_THRESHOLD.get(position)
+    if threshold is None:
+        return None
+    rows = _match_history(element_id)
+    if not rows:
+        return None
+    return sum(1 for r in rows if (r.get("defensive_contribution") or 0) >= threshold)
 
 
 def get_best_clubs(player_data: List[Dict], top_n: int = 3) -> pd.DataFrame:
@@ -172,6 +206,10 @@ def get_team_mvp(player_data: List[Dict], bootstrap_data: Optional[Dict] = None)
         'goals': 0,
         'assists': 0,
         'starts': 0,
+        'clean_sheets': 0,
+        'saves': 0,
+        'defensive_contribution': 0,
+        'dc_returns': None,
     }
 
     # Try to enrich with bootstrap data
@@ -187,6 +225,13 @@ def get_team_mvp(player_data: List[Dict], bootstrap_data: Optional[Dict] = None)
                 result['assists'] = elem.get('assists', 0)
                 # Use 'starts' field from FPL API (games with 60+ minutes)
                 result['starts'] = elem.get('starts', 0)
+                # What a defender or keeper is actually paid for: a card of
+                # goals and assists alone read 0 and 2 for a defender whose
+                # points came from 5 clean sheets and 9 DC returns.
+                result['clean_sheets'] = elem.get('clean_sheets', 0)
+                result['saves'] = elem.get('saves', 0)
+                result['defensive_contribution'] = elem.get('defensive_contribution', 0)
+                result['dc_returns'] = dc_returns(elem.get('id'), result['position'])
                 break
 
     return result
@@ -279,6 +324,29 @@ def player_breakdown(players: list, names: Optional[Dict[int, str]] = None) -> p
 
 
 
+def mvp_stats(mvp: Optional[Dict], is_classic: bool = False) -> List[Dict[str, Any]]:
+    """The MVP card's figures, chosen by position: what a goalkeeper or
+    defender is paid for is clean sheets, saves and defensive contribution,
+    not goals. ``label``, ``value``, ``colour`` and an optional ``sub``."""
+    if not mvp:
+        return []
+    pos = mvp.get('position')
+    stat = lambda label, value, colour, sub=None: {"label": label, "value": value, "colour": colour, "sub": sub}
+    out = [stat("Points", mvp.get('total_points', 0), "#4ecca3"), stat("Starts*", mvp.get('starts', 0), "#9b59b6")]
+    if pos in ("GK", "DEF"):
+        out.append(stat("Clean sheets", mvp.get('clean_sheets', 0), "#2ecc71"))
+    if pos == "GK":
+        out.append(stat("Saves", mvp.get('saves', 0), "#f39c12"))
+    dc = mvp.get('dc_returns')
+    if pos in ("DEF", "MID") and dc is not None:
+        out.append(stat("DC returns", dc, "#1abc9c", "+%d pts" % (dc * DC_POINTS)))
+    if pos != "GK":
+        out += [stat("Goals", mvp.get('goals', 0), "#e74c3c"), stat("Assists", mvp.get('assists', 0), "#3498db")]
+    if is_classic and 'times_captained' in mvp:
+        out.append(stat("Captained", mvp['times_captained'], "#f39c12"))
+    return out
+
+
 def season_highlights(
     player_data: List[Dict],
     bootstrap_data: Optional[Dict] = None,
@@ -307,6 +375,7 @@ def season_highlights(
                                  "team": p.get('team', '???'), "total_points": p.get('total_points', 0)}
                                 for p in players]},
         "mvp": mvp,
+        "mvp_stats": mvp_stats(mvp, is_classic),
         "clubs": [] if clubs.empty else clubs.to_dict("records"),
     }
 
@@ -413,14 +482,9 @@ def render_team_mvp(
         st.info("No MVP data available yet.")
         return
 
-    # Build stats grid - order: Starts, Goals, Assists, Points (+ Captained for Classic)
-    stats_html = f'''<div style="text-align:center;padding:8px 10px;"><div style="color:#9b59b6;font-size:1.5em;font-weight:bold;">{mvp['starts']}</div><div style="color:#888;font-size:0.8em;">Starts*</div></div>'''
-    stats_html += f'''<div style="text-align:center;padding:8px 10px;"><div style="color:#e74c3c;font-size:1.5em;font-weight:bold;">{mvp['goals']}</div><div style="color:#888;font-size:0.8em;">Goals</div></div>'''
-    stats_html += f'''<div style="text-align:center;padding:8px 10px;"><div style="color:#3498db;font-size:1.5em;font-weight:bold;">{mvp['assists']}</div><div style="color:#888;font-size:0.8em;">Assists</div></div>'''
-    stats_html += f'''<div style="text-align:center;padding:8px 10px;"><div style="color:#4ecca3;font-size:1.5em;font-weight:bold;">{mvp['total_points']}</div><div style="color:#888;font-size:0.8em;">Points</div></div>'''
-
-    if is_classic and 'times_captained' in mvp:
-        stats_html += f'''<div style="text-align:center;padding:8px 10px;"><div style="color:#f39c12;font-size:1.5em;font-weight:bold;">{mvp['times_captained']}</div><div style="color:#888;font-size:0.8em;">Captained</div></div>'''
+    stats_html = "".join(
+        f'''<div style="text-align:center;padding:8px 10px;"><div style="color:{x['colour']};font-size:1.5em;font-weight:bold;">{x['value']}</div><div style="color:#888;font-size:0.8em;">{x['label']}</div>{f'<div style="color:#666;font-size:0.7em;">{x["sub"]}</div>' if x["sub"] else ""}</div>'''
+        for x in mvp_stats(mvp, is_classic))
 
     # MVP Card as single HTML string with optional min-height
     min_height_style = f"min-height:{min_height}px;" if min_height > 0 else ""
@@ -429,7 +493,7 @@ def render_team_mvp(
 <div style="color:#ffd700;font-size:1.4em;font-weight:bold;">{mvp['player']}</div>
 <div style="color:#aaa;font-size:0.95em;margin-bottom:15px;">{mvp['team']} • {mvp['position']}</div>
 <div style="display:flex;justify-content:space-around;flex-wrap:wrap;">{stats_html}</div>
-<div style="color:#666;font-size:0.75em;margin-top:12px;font-style:italic;">*Starts = games with 60+ minutes played</div>
+<div style="color:#666;font-size:0.75em;margin-top:12px;font-style:italic;">*Starts and the other figures are his season totals; Points are scored while on your team. A DC return is a match reaching the defensive-contribution threshold (2 pts).</div>
 </div>'''
 
     st.markdown(html, unsafe_allow_html=True)
