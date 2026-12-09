@@ -18,7 +18,7 @@ def _mock_sidebar_radio(label, options, **kwargs):
 def _home_page_patches():
     """Context managers to mock functions used by the dashboard home page."""
     return [
-        patch("main.requests.get", return_value=MagicMock(
+        patch("scripts.fpl.app_home_service.requests.get", return_value=MagicMock(
             status_code=200,
             json=MagicMock(return_value=[
                 {"team_h": 1, "team_a": 2, "started": False, "finished": False,
@@ -26,7 +26,7 @@ def _home_page_patches():
             ]),
             raise_for_status=MagicMock(),
         )),
-        patch("main.get_draft_league_details", return_value={
+        patch("scripts.fpl.app_home_service.get_draft_league_details", return_value={
             "league": {"name": "Draft League"},
             "league_entries": [
                 {"id": 1, "entry_id": 67890, "entry_name": "My Draft Team"},
@@ -39,7 +39,7 @@ def _home_page_patches():
                  "matches_drawn": 2, "matches_lost": 1, "total": 60},
             ],
         }),
-        patch("main.get_classic_or_h2h_league_standings", return_value={
+        patch("scripts.fpl.app_home_service.get_classic_or_h2h_league_standings", return_value={
             "league": {"name": "Test Classic League"},
             "standings": {
                 "results": [
@@ -111,9 +111,9 @@ class TestMain:
     def test_render_app_home_graceful_failures(self, mock_all_utils):
         """render_app_home() should handle API failures gracefully."""
         patches = [
-            patch("main.requests.get", side_effect=Exception("Network error")),
-            patch("main.get_draft_league_details", return_value=None),
-            patch("main.get_classic_or_h2h_league_standings", return_value=None),
+            patch("scripts.fpl.app_home_service.requests.get", side_effect=Exception("Network error")),
+            patch("scripts.fpl.app_home_service.get_draft_league_details", return_value=None),
+            patch("scripts.fpl.app_home_service.get_classic_or_h2h_league_standings", return_value=None),
         ]
         for p in patches:
             p.start()

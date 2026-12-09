@@ -13,6 +13,7 @@ from unittest.mock import patch
 import pytest
 
 import main
+from scripts.fpl import app_home_service
 
 
 def _draft_details(ranks, draft_status="post"):
@@ -56,7 +57,7 @@ class TestHasRankedRows:
 class TestDraftSnapshot:
     def test_preseason_unranked_standings_render_the_info_card(self):
         """The reported bug: the Draft league vanished from My Leagues."""
-        with patch.object(main, "get_draft_league_details", return_value=_draft_details([None] * 10)):
+        with patch.object(app_home_service, "get_draft_league_details", return_value=_draft_details([None] * 10)):
             html = main._build_draft_snapshot(11347)
         assert html is not None, "an unranked league must still appear under My Leagues"
         assert "FPL Friends" in html
@@ -64,7 +65,7 @@ class TestDraftSnapshot:
         assert "Season not started yet" in html
 
     def test_ranked_standings_render_the_standings_card(self):
-        with patch.object(main, "get_draft_league_details", return_value=_draft_details([1, 2, 3, 4])):
+        with patch.object(app_home_service, "get_draft_league_details", return_value=_draft_details([1, 2, 3, 4])):
             html = main._build_draft_snapshot(11347)
         assert html is not None
         assert "standings-row" in html
@@ -72,14 +73,14 @@ class TestDraftSnapshot:
 
     def test_a_single_unranked_row_does_not_take_out_the_card(self):
         """Defense in depth: one null rank among real ones must not raise."""
-        with patch.object(main, "get_draft_league_details", return_value=_draft_details([1, 2, None, 4])):
+        with patch.object(app_home_service, "get_draft_league_details", return_value=_draft_details([1, 2, None, 4])):
             html = main._build_draft_snapshot(11347)
         assert html is not None
         assert "standings-row" in html
 
     def test_no_entries_and_no_standings_returns_none(self):
         details = {"league": {"name": "Empty"}, "league_entries": [], "standings": []}
-        with patch.object(main, "get_draft_league_details", return_value=details):
+        with patch.object(app_home_service, "get_draft_league_details", return_value=details):
             assert main._build_draft_snapshot(11347) is None
 
 
@@ -107,8 +108,9 @@ class TestRenderLeagueSnapshotsIsResilient:
     def test_a_broken_draft_league_still_shows_the_other_leagues(self, mock_streamlit):
         """The bare `except` around snapshot building must not be the only thing
         standing between one bad league and an empty My Leagues section."""
-        with patch.object(main, "_build_draft_snapshot", side_effect=RuntimeError("boom")), \
-             patch.object(main, "_build_classic_snapshot", return_value=("c", "<div>classic</div>")), \
+        card = {"kind": "classic", "name": "classic", "members": 0, "subtitle": "x", "rows": None}
+        with patch.object(app_home_service, "draft_card", side_effect=RuntimeError("boom")), \
+             patch.object(app_home_service, "classic_card", return_value=card), \
              patch.object(main.config, "FPL_DRAFT_LEAGUE_ID", 11347), \
              patch.object(main.config, "FPL_CLASSIC_LEAGUE_IDS", [{"id": 1, "name": "L"}]):
             main._render_league_snapshots()

@@ -3,21 +3,18 @@ import logging
 import os
 from datetime import datetime
 
-import requests
 import streamlit as st
 
 import config
 from scripts.common.error_helpers import page_error_boundary
 from scripts.common.text_helpers import TZ_ET
+from scripts.fpl import app_home_service as app_home
 from scripts.common.utils import (
     get_classic_bootstrap_static,
-    get_classic_or_h2h_league_standings,
-    get_draft_league_details,
     get_fpl_player_mapping,
     get_league_entries,
     get_league_player_ownership,
     get_rotowire_player_projections,
-    is_gameweek_live,
 )
 
 _logger = logging.getLogger(__name__)
@@ -252,12 +249,7 @@ def render_app_home():
 
 def _render_hero_banner(gw):
     """Render a styled hero banner with GW number and live/upcoming badge."""
-    try:
-        live = is_gameweek_live(gw)
-    except Exception:
-        _logger.warning("Could not determine gameweek live status")
-        live = False
-
+    live = app_home.hero(gw)["live"]
     if live:
         status_badge = '<span class="hero-badge badge-live">🟢 LIVE</span>'
     else:
@@ -275,6 +267,11 @@ def _render_hero_banner(gw):
     )
 
 
+def _scorers_text(scorers):
+    names = [s["name"] if s["goals"] == 1 else f"{s['name']} ({s['goals']})" for s in scorers]
+    return ", ".join(names) if names else "&nbsp;"
+
+
 def _render_fixtures(gw):
     """Show this GW's Premier League fixtures with status and result indicators."""
     st.markdown(
@@ -282,22 +279,7 @@ def _render_fixtures(gw):
         unsafe_allow_html=True,
     )
     try:
-        bootstrap = get_classic_bootstrap_static()
-        if not bootstrap:
-            st.caption("Could not load fixture data.")
-            return
-
-        team_map = {t["id"]: t["short_name"] for t in bootstrap["teams"]}
-        team_code_map = {t["id"]: t["code"] for t in bootstrap["teams"]}
-        player_map = {p["id"]: p["web_name"] for p in bootstrap.get("elements", [])}
-
-        resp = requests.get(
-            f"https://fantasy.premierleague.com/api/fixtures/?event={gw}",
-            timeout=15,
-        )
-        resp.raise_for_status()
-        fixtures = resp.json()
-
+        fixtures = app_home.fixtures(gw)
         if not fixtures:
             st.caption("No fixtures found for this gameweek.")
             return
@@ -306,16 +288,12 @@ def _render_fixtures(gw):
 
         cards_html = ""
         for fix in fixtures:
-            home = team_map.get(fix.get("team_h"), "?")
-            away = team_map.get(fix.get("team_a"), "?")
-            h_code = team_code_map.get(fix.get("team_h"), 0)
-            a_code = team_code_map.get(fix.get("team_a"), 0)
-            h_badge = badge_url.format(code=h_code)
-            a_badge = badge_url.format(code=a_code)
-            h_score = fix.get("team_h_score")
-            a_score = fix.get("team_a_score")
+            home, away = fix["home"], fix["away"]
+            h_badge = badge_url.format(code=fix["home_code"])
+            a_badge = badge_url.format(code=fix["away_code"])
+            h_score, a_score = fix["home_score"], fix["away_score"]
 
-            kickoff_str = fix.get("kickoff_time")
+            kickoff_str = fix["kickoff"]
             if kickoff_str:
                 dt_utc = datetime.fromisoformat(kickoff_str.replace("Z", "+00:00"))
                 dt_et = dt_utc.astimezone(TZ_ET)
@@ -323,21 +301,10 @@ def _render_fixtures(gw):
             else:
                 kickoff_display = ""
 
-            # Extract goal scorers from stats
-            h_scorers, a_scorers = [], []
-            for stat in fix.get("stats", []):
-                if stat.get("identifier") == "goals_scored":
-                    for g in stat.get("h", []):
-                        name = player_map.get(g["element"], "?")
-                        h_scorers.append(name if g["value"] == 1 else f"{name} ({g['value']})")
-                    for g in stat.get("a", []):
-                        name = player_map.get(g["element"], "?")
-                        a_scorers.append(name if g["value"] == 1 else f"{name} ({g['value']})")
+            h_scorers_text = _scorers_text(fix["home_scorers"])
+            a_scorers_text = _scorers_text(fix["away_scorers"])
 
-            h_scorers_text = ", ".join(h_scorers) if h_scorers else "&nbsp;"
-            a_scorers_text = ", ".join(a_scorers) if a_scorers else "&nbsp;"
-
-            if fix.get("finished"):
+            if fix["state"] == "ft":
                 score_text = f"{h_score} - {a_score}"
                 score_cls = "score-ft"
                 card_cls = "fixture-ft"
@@ -348,7 +315,7 @@ def _render_fixtures(gw):
                     home_cls, away_cls = "fixture-loss", "fixture-win"
                 else:
                     home_cls, away_cls = "fixture-draw", "fixture-draw"
-            elif fix.get("started"):
+            elif fix["state"] == "live":
                 score_text = f"{h_score or 0} - {a_score or 0}"
                 score_cls = "score-live"
                 card_cls = "fixture-live"
@@ -389,6 +356,19 @@ def _render_fixtures(gw):
         st.caption("Could not load fixtures.")
 
 
+_CARD_ICONS = {"draft": "📋", "classic": "🏆", "h2h": "⚔️"}
+
+
+def _card_html(card):
+    """One league card's markup from app_home_service's card."""
+    icon = _CARD_ICONS[card["kind"]]
+    if card["rows"] is None:
+        return _build_league_info_card(icon, card["name"], card["members"], card["subtitle"])
+    pts = (lambda v: str(v)) if card["kind"] == "draft" else (lambda v: f"{v:,}")
+    rows = [(r["rank"], r["name"], pts(r["points"]), r["record"], r["is_me"]) for r in card["rows"]]
+    return _build_league_card_html(card["name"], rows, icon)
+
+
 def _render_league_snapshots():
     """Show a directory of all configured leagues, grouped by type (Draft,
     Classic, Head-to-Head). Each league shows full standings when available,
@@ -399,39 +379,13 @@ def _render_league_snapshots():
         unsafe_allow_html=True,
     )
 
-    any_configured = False
-    draft_html = None
-    classic_cards = []  # [(scoring_type, html), ...]
+    result = app_home.league_cards()
+    groups = {"draft": "", "classic": "", "h2h": ""}
+    for card in result["cards"]:
+        groups[card["kind"]] += _card_html(card)
 
-    # Draft league
-    draft_league_id = getattr(config, "FPL_DRAFT_LEAGUE_ID", None)
-    if draft_league_id:
-        any_configured = True
-        try:
-            draft_html = _build_draft_snapshot(draft_league_id)
-        except Exception:
-            _logger.warning("Could not load draft league snapshot", exc_info=True)
-
-    # Classic / H2H leagues
-    classic_leagues = getattr(config, "FPL_CLASSIC_LEAGUE_IDS", [])
-    if isinstance(classic_leagues, list) and classic_leagues:
-        any_configured = True
-        for league_info in classic_leagues:
-            try:
-                league_id = league_info.get("id") if isinstance(league_info, dict) else int(league_info)
-                league_name = league_info.get("name") if isinstance(league_info, dict) else None
-                if league_id:
-                    result = _build_classic_snapshot(league_id, league_name)
-                    if result:
-                        classic_cards.append(result)
-            except Exception:
-                _logger.warning("Could not load classic league snapshot", exc_info=True)
-
-    classic_only_html = "".join(html for scoring, html in classic_cards if scoring != "h")
-    h2h_only_html = "".join(html for scoring, html in classic_cards if scoring == "h")
-
-    if not draft_html and not classic_only_html and not h2h_only_html:
-        if any_configured:
+    if not any(groups.values()):
+        if result["configured"]:
             # A league IS configured — it just couldn't be resolved at all right
             # now (e.g. a transient API issue), not that setup is missing.
             st.caption("Your league(s) are configured, but couldn't be loaded right now. Try refreshing.")
@@ -443,44 +397,26 @@ def _render_league_snapshots():
                 st.rerun()
         return
 
-    if draft_html:
+    if groups["draft"]:
         st.markdown('<div class="league-category-header">📋 Draft</div>', unsafe_allow_html=True)
-        st.markdown(draft_html, unsafe_allow_html=True)
-    if classic_only_html:
+        st.markdown(groups["draft"], unsafe_allow_html=True)
+    if groups["classic"]:
         st.markdown('<div class="league-category-header">🏆 Classic</div>', unsafe_allow_html=True)
-        st.markdown(classic_only_html, unsafe_allow_html=True)
-    if h2h_only_html:
+        st.markdown(groups["classic"], unsafe_allow_html=True)
+    if groups["h2h"]:
         st.markdown('<div class="league-category-header">⚔️ Head-to-Head</div>', unsafe_allow_html=True)
-        st.markdown(h2h_only_html, unsafe_allow_html=True)
+        st.markdown(groups["h2h"], unsafe_allow_html=True)
 
 
 def _build_league_card_html(league_name, all_rows, icon):
-    """Build HTML for a league snapshot card.
-
-    Shows top 3 if user is in top 3 (highlighted), otherwise top 2 + separator
-    + user's actual position (highlighted).
+    """Build HTML for a league snapshot card (the rows to show are chosen by
+    app_home_service.display_rows).
 
     all_rows: list of (rank, team_name, pts_display, record_or_none, is_me)
     """
     rank_icons = {1: "🥇", 2: "🥈", 3: "🥉"}
-
-    my_row = None
-    for row in all_rows:
-        if row[4]:
-            my_row = row
-            break
-
-    my_rank = my_row[0] if my_row else None
-
-    if my_rank and my_rank <= 3:
-        display_rows = all_rows[:3]
-        show_separator = False
-    elif my_row:
-        display_rows = all_rows[:2]
-        show_separator = True
-    else:
-        display_rows = all_rows[:3]
-        show_separator = False
+    keyed = [{"rank": r[0], "is_me": r[4], "row": r} for r in all_rows]
+    shown = app_home.display_rows(keyed)
 
     def _row_html(rank, team_name, pts_display, record, is_me):
         # A single unranked row must not raise and cost the reader every league
@@ -499,10 +435,10 @@ def _build_league_card_html(league_name, all_rows, icon):
             f'</div>'
         )
 
-    rows_html = "".join(_row_html(*row) for row in display_rows)
-    if show_separator and my_row:
+    rows_html = "".join(_row_html(*k["row"]) for k in shown["rows"])
+    if shown["mine"]:
         rows_html += '<div class="league-separator">• • •</div>'
-        rows_html += _row_html(*my_row)
+        rows_html += _row_html(*shown["mine"]["row"])
 
     return (
         f'<div class="league-card">'
@@ -512,64 +448,8 @@ def _build_league_card_html(league_name, all_rows, icon):
     )
 
 
-def _format_draft_countdown(draft_dt_str, tz_name):
-    """Format a Draft league's draft_dt (ISO UTC string, from the live Draft
-    API — set by whoever is commissioner on draft.premierleague.com, visible
-    to every league member regardless of role) as a local date/time plus a
-    countdown, e.g. 'Tue Aug 18, 7:30 PM EDT — in 4d 3h'. Returns None if
-    draft_dt_str can't be parsed."""
-    from datetime import datetime, timezone
-    try:
-        from zoneinfo import ZoneInfo
-    except ImportError:
-        ZoneInfo = None
-
-    if not draft_dt_str:
-        return None
-    try:
-        draft_dt_utc = datetime.fromisoformat(draft_dt_str.replace("Z", "+00:00"))
-    except (ValueError, TypeError):
-        return None
-
-    tz = None
-    if ZoneInfo is not None:
-        try:
-            tz = ZoneInfo(tz_name or "America/New_York")
-        except Exception:
-            tz = None
-    local_dt = draft_dt_utc.astimezone(tz) if tz else draft_dt_utc
-
-    # %-d/%-I (no leading zero) aren't portable to Windows' strftime, so format
-    # normally and strip a leading zero from the day/hour by hand instead.
-    date_str = local_dt.strftime("%a %b %d, %I:%M %p %Z")
-    date_str = date_str.replace(" 0", " ")
-
-    delta = draft_dt_utc - datetime.now(timezone.utc)
-    seconds = delta.total_seconds()
-    if seconds <= 0:
-        return f"Draft: {date_str}"
-
-    days = int(seconds // 86400)
-    hours = int((seconds % 86400) // 3600)
-    minutes = int((seconds % 3600) // 60)
-    if days > 0:
-        countdown = f"in {days}d {hours}h"
-    elif hours > 0:
-        countdown = f"in {hours}h {minutes}m"
-    else:
-        countdown = f"in {minutes}m"
-    return f"Draft: {date_str} — {countdown}"
-
-
-def _has_ranked_rows(rows):
-    """True if any standings row carries a usable rank.
-
-    The FPL APIs distinguish "no standings" from "standings that exist but
-    haven't been ranked yet" only by the value of `rank`, which is null for
-    every row until the first gameweek is scored. Callers that skip only on an
-    empty list will hand None ranks to the renderer.
-    """
-    return any(r.get("rank") is not None for r in (rows or []))
+_format_draft_countdown = app_home.draft_countdown
+_has_ranked_rows = app_home.has_ranked_rows
 
 
 def _build_league_info_card(icon, league_name, member_count, subtitle):
@@ -588,88 +468,20 @@ def _build_league_info_card(icon, league_name, member_count, subtitle):
 
 
 def _build_draft_snapshot(league_id):
-    """Build HTML for a draft league snapshot card. Falls back to a basic
-    info card (name + member count) when standings aren't populated yet."""
-    details = get_draft_league_details(league_id)
-    if not details:
-        return None
-
-    league = details.get("league", {})
-    league_name = league.get("name", "Draft League")
-    entries_list = details.get("league_entries", [])
-    entries_map = {e["id"]: e for e in entries_list}
-    standings = details.get("standings", [])
-    # Preseason the Draft API returns a *full* standings array in which every
-    # rank (and rank_sort, and last_rank) is null. `not standings` therefore
-    # isn't enough -- an unranked table carries no ordering and must take the
-    # same "season not started" path, or the card builder trips over None.
-    if not _has_ranked_rows(standings):
-        if not entries_list:
-            return None
-        subtitle = "Season not started yet"
-        if league.get("draft_status") == "pre":
-            countdown = _format_draft_countdown(league.get("draft_dt"), league.get("draft_tz_show"))
-            if countdown:
-                subtitle = countdown
-        return _build_league_info_card("📋", league_name, len(entries_list), subtitle)
-
-    my_team_id = getattr(config, "FPL_DRAFT_TEAM_ID", None)
-    my_league_entry_id = None
-    if my_team_id:
-        for entry in details.get("league_entries", []):
-            if entry.get("entry_id") == my_team_id:
-                my_league_entry_id = entry.get("id")
-                break
-
-    all_rows = []
-    for s in standings:
-        entry_id = s.get("league_entry")
-        entry = entries_map.get(entry_id, {})
-        team_name = entry.get("entry_name", f"Team {entry_id}")
-        w, d, l_ = s.get("matches_won", 0), s.get("matches_drawn", 0), s.get("matches_lost", 0)
-        pts = s.get("total", 0)
-        rank = s.get("rank", 0)
-        is_me = (entry_id == my_league_entry_id)
-        all_rows.append((rank, team_name, str(pts), f"{w}W {d}D {l_}L", is_me))
-
-    return _build_league_card_html(league_name, all_rows, "📋")
+    """HTML for the Draft league's card, or None."""
+    card = app_home.draft_card(league_id)
+    return _card_html(card) if card else None
 
 
 def _build_classic_snapshot(league_id, league_name_override=None):
-    """Build (scoring_type, html) for a classic or H2H league snapshot card,
-    where scoring_type is 'c' (Classic) or 'h' (H2H) — used to group cards by
-    category in _render_league_snapshots(). Tries classic standings first,
-    falls back to H2H standings. Falls back to a basic info card (name +
-    member count, from new_entries — populated before standings.results is)
-    when standings aren't computed yet (e.g. preseason).
-    """
-    data = get_classic_or_h2h_league_standings(league_id)
-    if not data:
+    """(scoring_type, html) for a Classic ('c') or H2H ('h') league, or None."""
+    card = app_home.classic_card(league_id, league_name_override)
+    if not card:
         return None
+    return ("h" if card["kind"] == "h2h" else "c"), _card_html(card)
 
-    league_name = league_name_override or data.get("league", {}).get("name", "League")
-    league_scoring = data.get("league", {}).get("scoring", "c")
-    icon = "⚔️" if league_scoring == "h" else "🏆"
 
-    results = data.get("standings", {}).get("results", [])
-    if results and not _has_ranked_rows(results):
-        results = []  # present but unranked (preseason) -- treat as no standings
-    if not results:
-        member_count = len(data.get("new_entries", {}).get("results", []))
-        if not member_count:
-            return None
-        return league_scoring, _build_league_info_card(icon, league_name, member_count, "Season not started yet")
-
-    my_team_id = getattr(config, "FPL_CLASSIC_TEAM_ID", None)
-    all_rows = []
-    for r in results:
-        rank = r.get("rank", 0)
-        team_name = r.get("entry_name", "?")
-        pts = r.get("total", 0)
-        is_me = (r.get("entry") == my_team_id)
-        all_rows.append((rank, team_name, f"{pts:,}", None, is_me))
-
-    return league_scoring, _build_league_card_html(league_name, all_rows, icon)
+_POS_CLASS = {"GK": "pos-gk", "DEF": "pos-def", "MID": "pos-mid", "FWD": "pos-fwd"}
 
 
 def _render_top_performers():
@@ -679,41 +491,20 @@ def _render_top_performers():
         unsafe_allow_html=True,
     )
     try:
-        bootstrap = get_classic_bootstrap_static()
-        if not bootstrap or not bootstrap.get("elements"):
-            st.caption("Could not load player data.")
-            return
-
-        elements = bootstrap["elements"]
-        team_map = {t["id"]: t["short_name"] for t in bootstrap.get("teams", [])}
-        pos_map = {1: ("GK", "pos-gk"), 2: ("DEF", "pos-def"),
-                   3: ("MID", "pos-mid"), 4: ("FWD", "pos-fwd")}
-
-        sorted_players = sorted(
-            elements, key=lambda p: float(p.get("form", 0) or 0), reverse=True,
-        )[:10]
-
         rows_html = ""
-        for i, p in enumerate(sorted_players, 1):
-            pos_label, pos_class = pos_map.get(p.get("element_type"), ("?", ""))
-            team = team_map.get(p.get("team"), "?")
-            form = float(p.get("form", 0) or 0)
-            pts = p.get("total_points", 0)
-            name = p.get("web_name", "?")
-
+        for i, p in enumerate(app_home.in_form(), 1):
+            form = p["form"]
             form_class = "form-hot" if form >= 7.0 else "form-warm" if form >= 5.0 else "form-ok"
-
             rows_html += (
                 f'<div class="performer-row">'
                 f'<span class="performer-rank">{i}</span>'
-                f'<span class="pos-badge {pos_class}">{pos_label}</span>'
-                f'<span class="performer-name">{name}</span>'
-                f'<span class="team-badge">{team}</span>'
+                f'<span class="pos-badge {_POS_CLASS.get(p["position"], "")}">{p["position"]}</span>'
+                f'<span class="performer-name">{p["name"]}</span>'
+                f'<span class="team-badge">{p["team"]}</span>'
                 f'<span class="form-badge {form_class}">{form:.1f}</span>'
-                f'<span class="pts-label">{pts} pts</span>'
+                f'<span class="pts-label">{p["points"]} pts</span>'
                 f'</div>'
             )
-
         st.markdown(rows_html, unsafe_allow_html=True)
     except Exception:
         _logger.warning("Could not load top performers", exc_info=True)
@@ -727,53 +518,29 @@ def _render_injury_watchlist():
         unsafe_allow_html=True,
     )
     try:
-        bootstrap = get_classic_bootstrap_static()
-        if not bootstrap or not bootstrap.get("elements"):
-            st.caption("Could not load player data.")
-            return
-
-        elements = bootstrap["elements"]
-        team_map = {t["id"]: t["short_name"] for t in bootstrap.get("teams", [])}
-        pos_map = {1: ("GK", "pos-gk"), 2: ("DEF", "pos-def"),
-                   3: ("MID", "pos-mid"), 4: ("FWD", "pos-fwd")}
-
-        flagged = [p for p in elements if p.get("status") in ("i", "d", "s", "u", "n")
-                    and p.get("news")]
-        status_order = {"i": 0, "s": 0, "n": 0, "u": 0, "d": 1}
-        flagged.sort(key=lambda p: (status_order.get(p.get("status"), 2),
-                                      -p.get("total_points", 0)))
-        flagged = flagged[:10]
-
+        flagged = app_home.injuries()
         if not flagged:
             st.caption("No flagged players — all clear! ✅")
             return
 
         rows_html = ""
         for p in flagged:
-            name = p.get("web_name", "?")
-            team = team_map.get(p.get("team"), "?")
-            pos_label, pos_class = pos_map.get(p.get("element_type"), ("?", ""))
-            status = p.get("status", "?")
-            news = (p.get("news") or "")[:60]
-
-            if status in ("i", "s", "n", "u"):
+            if p["status"] == "out":
                 status_text, badge_cls, row_cls = "OUT", "status-out", "injury-out"
             else:
                 status_text, badge_cls, row_cls = "DOUBT", "status-doubtful", "injury-doubtful"
-
             rows_html += (
                 f'<div class="injury-row {row_cls}">'
-                f'<span class="pos-badge {pos_class}" style="margin-right:10px">{pos_label}</span>'
+                f'<span class="pos-badge {_POS_CLASS.get(p["position"], "")}" style="margin-right:10px">{p["position"]}</span>'
                 f'<div class="injury-info">'
                 f'<div class="injury-meta">'
-                f'<span class="injury-name">{name}</span>'
-                f'<span class="team-badge">{team}</span>'
+                f'<span class="injury-name">{p["name"]}</span>'
+                f'<span class="team-badge">{p["team"]}</span>'
                 f'<span class="status-badge {badge_cls}">{status_text}</span>'
                 f'</div>'
-                f'<div class="injury-news">{news}</div>'
+                f'<div class="injury-news">{p["news"]}</div>'
                 f'</div></div>'
             )
-
         st.markdown(rows_html, unsafe_allow_html=True)
     except Exception:
         _logger.warning("Could not load injury watchlist", exc_info=True)
