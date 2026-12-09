@@ -594,6 +594,13 @@ def alert_settings_figures(g: Dict[str, Any]) -> None:
     flat("alerts.settings", load_settings())
 
 
+def league_setup_figures(g: Dict[str, Any]) -> None:
+    """League Setup as it renders (both locked views, both histories, the
+    account section). Buttons at their defaults; the sandbox's settings are a
+    copy, because the locked views archive a league that no longer resolves."""
+    capture_render(g, "setup.default", "scripts.fpl.league_setup", "show_league_setup_page", {})
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -624,6 +631,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "league": lambda: league_analysis_figures(g),
         "commish": lambda: commish_figures(g),
         "alerts": lambda: alert_settings_figures(g),
+        "setup": lambda: league_setup_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),

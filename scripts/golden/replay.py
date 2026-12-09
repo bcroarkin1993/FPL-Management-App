@@ -322,8 +322,8 @@ def snapshot_archives(dest: Path) -> None:
 @contextlib.contextmanager
 def sandbox(archive_snapshot: Path, scratch: Path) -> Iterator[None]:
     """Point the cache, the archives and the settings files at scratch copies."""
-    from scripts.common import (cache, classic_squad, ffp_archive, fpl_auth,
-                                lineup_confirm, projection_archive)
+    from scripts.common import (alert_config, cache, classic_squad, ffp_archive, fpl_auth,
+                                league_config, lineup_confirm, projection_archive)
 
     scratch.mkdir(parents=True, exist_ok=True)
     archives = scratch / "archive"
@@ -340,6 +340,8 @@ def sandbox(archive_snapshot: Path, scratch: Path) -> Iterator[None]:
         (classic_squad, "FT_OVERRIDE_FILE", classic_squad.FT_OVERRIDE_FILE),
         (fpl_auth, "AUTH_FILE", fpl_auth.AUTH_FILE),
         (lineup_confirm, "CONFIRM_FILE", lineup_confirm.CONFIRM_FILE),
+        (league_config, "_find_config_path", league_config._find_config_path),
+        (alert_config, "_find_config_path", alert_config._find_config_path),
     ]
     db = scratch / "cache.db"
     for suffix in ("", "-wal", "-shm"):
@@ -358,6 +360,16 @@ def sandbox(archive_snapshot: Path, scratch: Path) -> Iterator[None]:
     for f in (classic_squad.PENDING_FILE, classic_squad.FT_OVERRIDE_FILE, fpl_auth.AUTH_FILE,
               lineup_confirm.CONFIRM_FILE):
         f.unlink(missing_ok=True)
+    # The two settings files are read as they are (the pages render from them)
+    # but written only to copies: League Setup archives a league that no
+    # longer resolves while it renders, and a replay must never write the
+    # developer's own file.
+    for module, name in ((league_config, "league_settings.json"), (alert_config, "alert_settings.json")):
+        real, copy = module._find_config_path(), scratch / name
+        copy.unlink(missing_ok=True)
+        if real.exists():
+            shutil.copy(real, copy)
+        module._find_config_path = (lambda c: (lambda: c))(copy)
     try:
         yield
     finally:
