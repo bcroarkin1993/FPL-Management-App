@@ -20,6 +20,8 @@ import PriceChanges from "./pages/fpl/PriceChanges";
 import GameweekReview from "./pages/fpl/GameweekReview";
 import DraftTeamAnalysis from "./pages/draft/TeamAnalysis";
 import ClassicTeamAnalysis from "./pages/classic/TeamAnalysis";
+import DraftLeagueAnalysis from "./pages/draft/LeagueAnalysis";
+import ClassicLeagueAnalysis from "./pages/classic/LeagueAnalysis";
 import ProjectionsHub from "./pages/projections/Hub";
 
 export default function App() {
@@ -47,6 +49,8 @@ export default function App() {
         <Route path="/fpl/review" element={<GameweekReview />} />
         <Route path="/draft/team" element={<DraftTeamAnalysis />} />
         <Route path="/classic/team" element={<ClassicTeamAnalysis />} />
+        <Route path="/draft/league" element={<DraftLeagueAnalysis />} />
+        <Route path="/classic/league" element={<ClassicLeagueAnalysis />} />
         <Route path="/projections" element={<ProjectionsHub />} />
         <Route path="*" element={<Navigate to="/classic" replace />} />
       </Route>

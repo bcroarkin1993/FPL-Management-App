@@ -47,7 +47,7 @@ export const SECTIONS: Section[] = [
       { icon: "🔄", label: "Waiver Wire", path: "/draft/waivers" },
       { icon: "🔀", label: "Trade Analyzer", path: "/draft/trades" },
       { icon: "👥", label: "Team Analysis", path: "/draft/team" },
-      legacy("🏆", "League Analysis"),
+      { icon: "🏆", label: "League Analysis", path: "/draft/league" },
       { icon: "📝", label: "Draft Helper", path: "/draft/helper" },
       legacy("🎬", "Season Wrapped"),
       legacy("💰", "Commish Mode"),
@@ -65,7 +65,7 @@ export const SECTIONS: Section[] = [
       { icon: "🎯", label: "Chip Strategy", path: "/classic/chips" },
       { icon: "🆕", label: "Initial Squad Optimizer", path: "/classic/initial-squad" },
       { icon: "👥", label: "Team Analysis", path: "/classic/team" },
-      legacy("🏆", "League Analysis"),
+      { icon: "🏆", label: "League Analysis", path: "/classic/league" },
     ],
   },
 ];
