@@ -505,9 +505,10 @@ def show_classic_league_analysis_page():
         st.info("No standings data available yet.")
         return
 
-    # Build team info
+    # Team names come from the service, which keeps them distinct: two
+    # managers both named "Change Name" otherwise merged into one row.
     team_ids = [r.get("entry") for r in results if r.get("entry")]
-    team_names = {r.get("entry"): r.get("entry_name", f"Team {r.get('entry')}") for r in results}
+    team_names = svc.unique_team_names(results)
 
     # Slider to limit teams for performance
     num_teams = len(team_ids)
@@ -515,8 +516,8 @@ def show_classic_league_analysis_page():
         teams_to_analyze = st.slider(
             "Number of teams to analyze",
             min_value=5,
-            max_value=min(num_teams, 30),
-            value=min(num_teams, 15),
+            max_value=min(num_teams, svc.MAX_TEAM_LIMIT),
+            value=min(num_teams, svc.DEFAULT_TEAM_LIMIT),
             help="Analyzing more teams takes longer but provides broader insights"
         )
         team_ids = team_ids[:teams_to_analyze]
