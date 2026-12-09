@@ -81,3 +81,94 @@ export function routeFor(sectionLabel: string, pageLabel: string): string | null
   }
   return null;
 }
+
+// ------------------------------------------------------------------ sidebar
+/** The sidebar, grouped by job rather than mirroring the legacy sections.
+ *  Every path in SECTIONS appears here exactly once (tests/test_sidebar_nav.py).
+ *  One format's pages show at a time, chosen by the switcher at the top. */
+export type Format = "draft" | "classic";
+export interface NavItem { icon: string; label: string; path: string }
+export interface NavGroup { label: string; items: NavItem[] }
+
+export const DASHBOARD: NavItem = { icon: "⚽", label: "Dashboard", path: "/fpl" };
+
+const FORMAT_GROUPS: Record<Format, { week: NavItem[]; league: NavItem[]; season: NavItem[] }> = {
+  draft: {
+    week: [
+      { icon: "🏠", label: "Home", path: "/draft" },
+      { icon: "📅", label: "Fixture Projections", path: "/draft/fixtures" },
+      { icon: "🔄", label: "Waiver Wire", path: "/draft/waivers" },
+      { icon: "🔀", label: "Trade Analyzer", path: "/draft/trades" },
+    ],
+    league: [
+      { icon: "👥", label: "Team Analysis", path: "/draft/team" },
+      { icon: "🏆", label: "League Analysis", path: "/draft/league" },
+      { icon: "💰", label: "Commish Mode", path: "/draft/commish" },
+    ],
+    season: [
+      { icon: "📝", label: "Draft Helper", path: "/draft/helper" },
+      { icon: "🎬", label: "Season Wrapped", path: "/draft/wrapped" },
+    ],
+  },
+  classic: {
+    week: [
+      { icon: "🏠", label: "Home", path: "/classic" },
+      { icon: "📅", label: "Fixture Projections", path: "/classic/fixtures" },
+      { icon: "🔄", label: "Transfer Suggestions", path: "/classic/transfers" },
+      { icon: "🎯", label: "Chip Strategy", path: "/classic/chips" },
+      { icon: "⚡", label: "Free Hit Optimizer", path: "/classic/free-hit" },
+      { icon: "🃏", label: "Wildcard Optimizer", path: "/classic/wildcard" },
+    ],
+    league: [
+      { icon: "👥", label: "Team Analysis", path: "/classic/team" },
+      { icon: "🏆", label: "League Analysis", path: "/classic/league" },
+    ],
+    season: [
+      { icon: "🆕", label: "Initial Squad Optimizer", path: "/classic/initial-squad" },
+    ],
+  },
+};
+
+const PLAYERS: NavItem[] = [
+  { icon: "📊", label: "Projections Hub", path: "/projections" },
+  { icon: "🚦", label: "Availability", path: "/fpl/availability" },
+  { icon: "📈", label: "Player Statistics", path: "/fpl/player-stats" },
+  { icon: "🧩", label: "Projected Lineups", path: "/fpl/lineups" },
+  { icon: "💷", label: "Price Changes", path: "/fpl/prices" },
+];
+const GAMEWEEK: NavItem[] = [
+  { icon: "🔍", label: "Gameweek Review", path: "/fpl/review" },
+  { icon: "🗓️", label: "Gameweek Fixtures", path: "/fpl/fixtures" },
+];
+export const SETTINGS_NAV: NavItem[] = [
+  { icon: "🆔", label: "League Setup", path: "/fpl/setup" },
+  { icon: "⚙️", label: "Alert Settings", path: "/fpl/alerts" },
+];
+
+export function navFor(format: Format): NavGroup[] {
+  const g = FORMAT_GROUPS[format];
+  return [
+    { label: "This week", items: g.week },
+    { label: "My league", items: g.league },
+    { label: "Players", items: PLAYERS },
+    { label: "Gameweek", items: GAMEWEEK },
+    { label: "Season", items: g.season },
+  ];
+}
+
+/** The format a path belongs to, or null for a shared page. */
+export function formatOf(path: string): Format | null {
+  if (path === "/draft" || path.startsWith("/draft/")) return "draft";
+  if (path === "/classic" || path.startsWith("/classic/")) return "classic";
+  return null;
+}
+
+/** Where switching format should land: the same page in the other format
+ *  where there is one (Team Analysis -> Team Analysis), else its Home. */
+export function counterpart(path: string, to: Format): string {
+  const from = formatOf(path);
+  if (!from || from === to) return path;
+  const all = (f: Format) => Object.values(FORMAT_GROUPS[f]).flat();
+  const here = all(from).find((i) => i.path === path);
+  return all(to).find((i) => i.label === here?.label)?.path ?? (to === "draft" ? "/draft" : "/classic");
+}
