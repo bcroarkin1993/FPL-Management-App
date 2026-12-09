@@ -12,15 +12,15 @@ def _labels(pos, **kw):
 
 
 def test_a_defender_shows_clean_sheets_and_dc_returns():
-    assert _labels("DEF") == ["Points", "Starts*", "Clean sheets", "DC returns", "Goals", "Assists"]
+    assert _labels("DEF") == ["Points", "Starts*", "Clean sheets", "DC returns", "Goals", "Assists", "Bonus"]
 
 
 def test_a_keeper_shows_saves_not_goals():
-    assert _labels("GK") == ["Points", "Starts*", "Clean sheets", "Saves"]
+    assert _labels("GK") == ["Points", "Starts*", "Clean sheets", "Saves", "Bonus"]
 
 
 def test_a_forward_shows_no_defensive_figures():
-    assert _labels("FWD") == ["Points", "Starts*", "Goals", "Assists"]
+    assert _labels("FWD") == ["Points", "Starts*", "Goals", "Assists", "Bonus"]
 
 
 def test_dc_returns_count_matches_at_the_position_threshold():

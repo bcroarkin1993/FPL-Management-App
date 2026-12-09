@@ -37,19 +37,22 @@ export function SeasonHighlights({ h }: { h: Highlights | null; classic?: boolea
   const b = h.best_11;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <div className="rounded-lg border border-border bg-panel p-3">
+      <div className="flex flex-col rounded-lg border border-border bg-panel p-3">
         <div className="mb-2 flex items-center justify-between">
           <div className="text-sm font-semibold">⭐ Season Best XI <span className="ml-1 text-muted">{b.formation}</span></div>
           <div className="text-sm text-muted">Total <b className="text-[#ffd700]">{b.total_points}</b></div>
         </div>
-        {b.players.length === 0 ? <Caption>Not enough player data to form a Best XI.</Caption> : b.players.map((p, i) => (
-          <div key={i} className="flex items-center gap-2 border-b border-border/50 py-1 text-sm last:border-0">
+        {/* The rows share the box's height: the card is stretched to match the
+            MVP and clubs column beside it, and fixed-height rows left a band of
+            empty space under the XI. */}
+        {b.players.length === 0 ? <Caption>Not enough player data to form a Best XI.</Caption> : <div className="flex flex-1 flex-col">{b.players.map((p, i) => (
+          <div key={i} className="flex flex-1 items-center gap-2 border-b border-border/50 py-1 text-sm last:border-0">
             <span className="w-10 rounded px-1 text-center text-[10px] font-bold text-white" style={{ background: POS_COLOUR[p.position] }}>{p.position}</span>
             <span className="flex-1 truncate">{p.player}</span>
             <span className="w-10 text-xs text-muted">{p.team}</span>
             <b className="w-8 text-right text-accent">{p.total_points}</b>
           </div>
-        ))}
+        ))}</div>}
       </div>
       <div className="space-y-4">
         <div className="rounded-lg border-2 border-[#ffd700]/70 bg-panel p-4 text-center">
@@ -58,9 +61,9 @@ export function SeasonHighlights({ h }: { h: Highlights | null; classic?: boolea
             <>
               <div className="text-xl font-bold text-[#ffd700]">{h.mvp.player}</div>
               <div className="mb-2 text-xs text-muted">{h.mvp.team} · {h.mvp.position}</div>
-              <div className="flex flex-wrap justify-around gap-y-2 text-center">
+              <div className="grid gap-y-2 text-center" style={{ gridTemplateColumns: `repeat(${Math.min(4, h.mvp_stats.length)}, minmax(0, 1fr))` }}>
                 {h.mvp_stats.map((x) => (
-                  <div key={x.label} className="min-w-14"><div className="text-xl font-bold" style={{ color: x.colour }}>{x.value}</div>
+                  <div key={x.label}><div className="text-xl font-bold" style={{ color: x.colour }}>{x.value}</div>
                     <div className="text-[11px] text-muted">{x.label}</div>{x.sub && <div className="text-[10px] text-muted/70">{x.sub}</div>}</div>
                 ))}
               </div>

@@ -210,6 +210,7 @@ def get_team_mvp(player_data: List[Dict], bootstrap_data: Optional[Dict] = None)
         'saves': 0,
         'defensive_contribution': 0,
         'dc_returns': None,
+        'bonus': 0,
     }
 
     # Try to enrich with bootstrap data
@@ -231,6 +232,7 @@ def get_team_mvp(player_data: List[Dict], bootstrap_data: Optional[Dict] = None)
                 result['clean_sheets'] = elem.get('clean_sheets', 0)
                 result['saves'] = elem.get('saves', 0)
                 result['defensive_contribution'] = elem.get('defensive_contribution', 0)
+                result['bonus'] = elem.get('bonus', 0)
                 result['dc_returns'] = dc_returns(elem.get('id'), result['position'])
                 break
 
@@ -342,6 +344,7 @@ def mvp_stats(mvp: Optional[Dict], is_classic: bool = False) -> List[Dict[str, A
         out.append(stat("DC returns", dc, "#1abc9c", "+%d pts" % (dc * DC_POINTS)))
     if pos != "GK":
         out += [stat("Goals", mvp.get('goals', 0), "#e74c3c"), stat("Assists", mvp.get('assists', 0), "#3498db")]
+    out.append(stat("Bonus", mvp.get('bonus', 0), "#ffd700"))
     if is_classic and 'times_captained' in mvp:
         out.append(stat("Captained", mvp['times_captained'], "#f39c12"))
     return out
