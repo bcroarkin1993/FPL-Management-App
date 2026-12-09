@@ -25,13 +25,14 @@ import ClassicLeagueAnalysis from "./pages/classic/LeagueAnalysis";
 import CommishMode from "./pages/draft/CommishMode";
 import AlertSettings from "./pages/fpl/AlertSettings";
 import LeagueSetup from "./pages/fpl/LeagueSetup";
+import AppHome from "./pages/fpl/AppHome";
 import ProjectionsHub from "./pages/projections/Hub";
 
 export default function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route index element={<Navigate to="/classic" replace />} />
+        <Route index element={<Navigate to="/fpl" replace />} />
         <Route path="/classic" element={<ClassicHome />} />
         <Route path="/draft" element={<DraftHome />} />
         <Route path="/draft/waivers" element={<WaiverWire />} />
@@ -57,8 +58,9 @@ export default function App() {
         <Route path="/draft/commish" element={<CommishMode />} />
         <Route path="/fpl/alerts" element={<AlertSettings />} />
         <Route path="/fpl/setup" element={<LeagueSetup />} />
+        <Route path="/fpl" element={<AppHome />} />
         <Route path="/projections" element={<ProjectionsHub />} />
-        <Route path="*" element={<Navigate to="/classic" replace />} />
+        <Route path="*" element={<Navigate to="/fpl" replace />} />
       </Route>
     </Routes>
   );

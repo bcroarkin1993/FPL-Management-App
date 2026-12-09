@@ -26,7 +26,7 @@ export const SECTIONS: Section[] = [
     key: "fpl",
     label: "⚽ FPL App Home",
     pages: [
-      legacy("🏠", "Home"),
+      { icon: "🏠", label: "Home", path: "/fpl" },
       { icon: "📋", label: "Gameweek Review", path: "/fpl/review" },
       { icon: "📅", label: "Gameweek Fixtures", path: "/fpl/fixtures" },
       { icon: "📋", label: "Projected Lineups", path: "/fpl/lineups" },
