@@ -2,10 +2,9 @@
 #
 # Streamlit Settings page for configuring all alert types.
 
-import os
-import requests
 import streamlit as st
-from scripts.common.alert_config import load_settings, save_settings, DEFAULT_SETTINGS
+from scripts.common.alert_config import load_settings
+from scripts.fpl import alert_settings_service as service
 
 
 def show_settings_page():
@@ -52,7 +51,7 @@ def show_settings_page():
         "your league requires trades to be approved."
     )
 
-    all_window_options = [48, 24, 12, 6, 3, 1]
+    all_window_options = service.WINDOW_OPTIONS
 
     dl = settings.get("deadline_alerts", {})
     draft_cfg = dl.get("draft", {})
@@ -159,40 +158,33 @@ def show_settings_page():
     with col1:
         if st.button("Check Rotowire", key="check_rotowire"):
             with st.spinner("Checking Rotowire..."):
-                try:
-                    from scripts.common.data_source_checks import is_rotowire_available_for_gw
-                    from scripts.common.utils import get_current_gameweek
-                    gw = get_current_gameweek()
-                    available = is_rotowire_available_for_gw(gw)
-                    if available:
-                        st.success(f"Rotowire GW {gw} rankings are available!")
-                    else:
-                        st.warning(f"Rotowire GW {gw} rankings not yet published.")
-                except Exception as e:
-                    st.error(f"Check failed: {e}")
+                r = service.check_source("rotowire")
+                gw = r["gameweek"]
+                if r["error"]:
+                    st.error(f"Check failed: {r['error']}")
+                elif r["available"]:
+                    st.success(f"Rotowire GW {gw} rankings are available!")
+                else:
+                    st.warning(f"Rotowire GW {gw} rankings not yet published.")
 
     with col2:
         if st.button("Check FFP", key="check_ffp"):
             with st.spinner("Checking FFP..."):
-                try:
-                    from scripts.common.data_source_checks import is_ffp_available_for_gw
-                    from scripts.common.utils import get_current_gameweek
-                    gw = get_current_gameweek()
-                    available = is_ffp_available_for_gw(gw)
-                    if available:
-                        st.success(f"FFP GW {gw} projections are available!")
-                    else:
-                        st.warning(f"FFP GW {gw} projections not yet updated.")
-                except Exception as e:
-                    st.error(f"Check failed: {e}")
+                r = service.check_source("ffp")
+                gw = r["gameweek"]
+                if r["error"]:
+                    st.error(f"Check failed: {r['error']}")
+                elif r["available"]:
+                    st.success(f"FFP GW {gw} projections are available!")
+                else:
+                    st.warning(f"FFP GW {gw} projections not yet updated.")
 
     # Show last alert state
-    state = settings.get("alert_state", {})
-    last_rw = state.get("last_rotowire_alert_gw", 0)
-    last_ffp = state.get("last_ffp_alert_gw", 0)
+    state = service.view()["alert_state"]
+    last_rw, last_ffp = state["rotowire"], state["ffp"]
     if last_rw or last_ffp:
         st.caption(
-            f"Last alerts sent: Rotowire GW {last_rw}, FFP GW {last_ffp}"
+            f"Last alerts sent ({state['season']}): Rotowire GW {last_rw}, FFP GW {last_ffp}"
         )
 
     # =================================================================
@@ -203,28 +195,9 @@ def show_settings_page():
         "Send a test message to Discord for each alert type to verify your webhook and mention settings are working."
     )
 
-    # Build mention string from current form values (unsaved is fine for testing)
-    test_mention = ""
-    if mention_user.strip():
-        test_mention += f"<@{mention_user.strip()}> "
-    if mention_role.strip():
-        test_mention += f"<@&{mention_role.strip()}> "
-
-    def _get_webhook() -> str:
-        import config  # triggers dotenv load
-        return os.getenv("DISCORD_WEBHOOK_URL", "")
-
-    def _send_test(msg: str) -> bool:
-        webhook = _get_webhook()
-        if not webhook:
-            st.error(
-                "No `DISCORD_WEBHOOK_URL` found. "
-                "Set it in your `.env` file or as a GitHub Actions secret."
-            )
-            return False
+    def _send_test(kind: str, windows=None) -> bool:
         try:
-            resp = requests.post(webhook, json={"content": msg}, timeout=10)
-            resp.raise_for_status()
+            service.send_test(kind, mention_user, mention_role, windows)
             return True
         except Exception as e:
             st.error(f"Failed to send: {e}")
@@ -233,32 +206,20 @@ def show_settings_page():
     col1, col2 = st.columns(2)
     with col1:
         if st.button("Test Draft Deadline", key="test_draft"):
-            windows_str = ", ".join(f"{w}h" for w in sorted(draft_windows, reverse=True)) if draft_windows else "none"
-            msg = (
-                f"{test_mention}\U0001f514 **[TEST]** FPL **Draft** deadline alert is working! "
-                f"(reminders: {windows_str} before deadline)"
-            )
-            if _send_test(msg):
+            if _send_test("draft", draft_windows):
                 st.success("Draft deadline test alert sent!")
 
         if st.button("Test Rotowire Alert", key="test_rotowire"):
-            msg = f"{test_mention}\U0001f4ca **[TEST]** Rotowire data source alert is working!"
-            if _send_test(msg):
+            if _send_test("rotowire"):
                 st.success("Rotowire test alert sent!")
 
     with col2:
         if st.button("Test Classic Deadline", key="test_classic"):
-            windows_str = ", ".join(f"{w}h" for w in sorted(classic_windows, reverse=True)) if classic_windows else "none"
-            msg = (
-                f"{test_mention}\u23f0 **[TEST]** FPL **Classic** deadline alert is working! "
-                f"(reminders: {windows_str} before deadline)"
-            )
-            if _send_test(msg):
+            if _send_test("classic", classic_windows):
                 st.success("Classic deadline test alert sent!")
 
         if st.button("Test FFP Alert", key="test_ffp"):
-            msg = f"{test_mention}\U0001f4ca **[TEST]** Fantasy Football Pundit data source alert is working!"
-            if _send_test(msg):
+            if _send_test("ffp"):
                 st.success("FFP test alert sent!")
 
     # =================================================================
@@ -269,31 +230,27 @@ def show_settings_page():
 
     with col1:
         if st.button("Save Settings", type="primary"):
-            new_settings = {
-                "version": 1,
-                "discord": {
-                    "mention_user_id": mention_user.strip(),
-                    "mention_role_id": mention_role.strip(),
-                },
-                "deadline_alerts": {
-                    "draft": {"enabled": draft_enabled, "alert_windows": sorted(draft_windows, reverse=True)},
-                    "classic": {"enabled": classic_enabled, "alert_windows": sorted(classic_windows, reverse=True)},
-                    "trade": {"enabled": trade_enabled, "alert_windows": sorted(trade_windows, reverse=True)},
-                },
-                "data_source_alerts": {
-                    "rotowire": {"enabled": rotowire_enabled},
-                    "ffp": {"enabled": ffp_enabled},
-                },
-                "alert_state": settings.get("alert_state", DEFAULT_SETTINGS["alert_state"]),
-            }
-            if save_settings(new_settings):
+            try:
+                service.save({
+                    "discord": {"mention_user_id": mention_user, "mention_role_id": mention_role},
+                    "deadline_alerts": {
+                        "draft": {"enabled": draft_enabled, "alert_windows": draft_windows},
+                        "classic": {"enabled": classic_enabled, "alert_windows": classic_windows},
+                        "trade": {"enabled": trade_enabled, "alert_windows": trade_windows},
+                    },
+                    "data_source_alerts": {
+                        "rotowire": {"enabled": rotowire_enabled},
+                        "ffp": {"enabled": ffp_enabled},
+                    },
+                })
                 st.success("Settings saved!")
-            else:
-                st.error("Failed to save settings.")
+            except (ValueError, OSError) as e:
+                st.error(f"Failed to save settings: {e}")
 
     with col2:
         if st.button("Reset to Defaults"):
-            if save_settings(dict(DEFAULT_SETTINGS)):
+            try:
+                service.reset()
                 st.success("Settings reset to defaults! Refresh the page to see changes.")
-            else:
-                st.error("Failed to reset settings.")
+            except OSError as e:
+                st.error(f"Failed to reset settings: {e}")

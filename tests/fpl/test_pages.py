@@ -754,20 +754,14 @@ class TestUpsertClassicHistoryEntryPctFinish:
 
 class TestSettingsPage:
     def test_smoke(self, mock_all_utils):
-        with patch("scripts.fpl.settings.load_settings", return_value={
-                "version": 1,
-                "discord": {"mention_user_id": "", "mention_role_id": ""},
-                "deadline_alerts": {
-                    "draft": {"enabled": False, "alert_windows": [24, 6, 1]},
-                    "classic": {"enabled": False, "alert_windows": [24, 6, 1]},
-                },
-                "data_source_alerts": {"rotowire": {"enabled": False}, "ffp": {"enabled": False}},
-                "alert_state": {"last_rotowire_alert_gw": 0, "last_ffp_alert_gw": 0},
-            }), \
-             patch("scripts.fpl.settings.save_settings", return_value=True), \
-             patch("scripts.fpl.settings.requests.get", return_value=MagicMock(content=b"<html></html>", status_code=200)):
+        """Every button is pressed: the checks are stubbed, the saves land in
+        the conftest scratch copy, and the Test buttons find no webhook."""
+        with patch("scripts.fpl.alert_settings_service.check_source",
+                   return_value={"source": "x", "gameweek": 25, "available": True, "error": None}), \
+             patch("scripts.fpl.alert_settings_service.requests.post") as post:
             from scripts.fpl.settings import show_settings_page
             show_settings_page()
+        assert not post.called
 
 
 class TestHorizonBlendedColumn:

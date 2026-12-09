@@ -6,7 +6,9 @@
 
 import json
 import os
+from datetime import date
 from pathlib import Path
+from typing import Optional
 
 DEFAULT_SETTINGS = {
     "version": 1,
@@ -27,11 +29,35 @@ DEFAULT_SETTINGS = {
         "rotowire": {"enabled": False},
         "ffp": {"enabled": False},
     },
+    # Once-per-gameweek guard for the data-source alerts. A gameweek number
+    # alone repeats every season, so the season it belongs to is stored too:
+    # without it, last season's GW38 silenced every alert of the next one.
     "alert_state": {
+        "season": "",
         "last_rotowire_alert_gw": 0,
         "last_ffp_alert_gw": 0,
     },
 }
+
+ALERT_SOURCES = ("rotowire", "ffp")
+
+
+def current_season(today: Optional[date] = None) -> str:
+    """The Premier League season as 'YYYY/YY', rolling over on 1 August."""
+    today = today or date.today()
+    start = today.year if today.month >= 8 else today.year - 1
+    return f"{start}/{str(start + 1)[-2:]}"
+
+
+def last_alert_gw(state: dict, source: str, season: Optional[str] = None) -> int:
+    """The gameweek ``source`` was last alerted for *this season*, or 0.
+
+    State from another season, or written before the season was recorded,
+    says nothing about this one."""
+    season = season or current_season()
+    if (state or {}).get("season") != season:
+        return 0
+    return int(state.get(f"last_{source}_alert_gw", 0) or 0)
 
 
 def _find_config_path() -> Path:
@@ -82,9 +108,16 @@ def save_settings(settings: dict) -> bool:
         return False
 
 
-def update_alert_state(source: str, gw: int) -> None:
-    """Read-modify-write just the alert_state section."""
+def update_alert_state(source: str, gw: int, season: Optional[str] = None) -> None:
+    """Read-modify-write just the alert_state section.
+
+    A new season starts every source from zero, so one source's alert cannot
+    carry the other's stale gameweek into the new season."""
+    season = season or current_season()
     settings = load_settings()
-    key = f"last_{source}_alert_gw"
-    settings.setdefault("alert_state", {})[key] = gw
+    state = settings.get("alert_state") or {}
+    if state.get("season") != season:
+        state = {"season": season, **{f"last_{s}_alert_gw": 0 for s in ALERT_SOURCES}}
+    state[f"last_{source}_alert_gw"] = gw
+    settings["alert_state"] = state
     save_settings(settings)

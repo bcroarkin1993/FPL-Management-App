@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import requests
 
-from scripts.common.alert_config import load_settings, update_alert_state
+from scripts.common.alert_config import last_alert_gw, load_settings, update_alert_state
 
 TZ = ZoneInfo("America/New_York")
 
@@ -411,7 +411,7 @@ def _check_data_source_alerts(webhook: str, mention: str, gw: int, settings: dic
 
     # Rotowire check
     if ds_settings.get("rotowire", {}).get("enabled", False):
-        last_gw = state.get("last_rotowire_alert_gw", 0)
+        last_gw = last_alert_gw(state, "rotowire")
         if last_gw < gw:
             print(f"[waiver_alerts:Rotowire] Checking for GW {gw} data (last alert: GW {last_gw})")
             if is_rotowire_available_for_gw(gw):
@@ -427,7 +427,7 @@ def _check_data_source_alerts(webhook: str, mention: str, gw: int, settings: dic
 
     # FFP check
     if ds_settings.get("ffp", {}).get("enabled", False):
-        last_gw = state.get("last_ffp_alert_gw", 0)
+        last_gw = last_alert_gw(state, "ffp")
         if last_gw < gw:
             print(f"[waiver_alerts:FFP] Checking for GW {gw} data (last alert: GW {last_gw})")
             if is_ffp_available_for_gw(gw):

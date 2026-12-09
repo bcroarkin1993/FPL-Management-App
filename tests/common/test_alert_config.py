@@ -405,3 +405,25 @@ class TestNotifierLeagueIdResolution:
                    side_effect=OSError("boom")), \
              patch.dict(os.environ, {"FPL_DRAFT_LEAGUE_ID": "9999"}):
             assert wa._resolve_draft_league_id() == "9999"
+
+
+class TestSeasonedAlertState:
+    def test_season_rolls_over_on_1_august(self):
+        from datetime import date
+        from scripts.common.alert_config import current_season
+        assert current_season(date(2026, 7, 31)) == "2025/26"
+        assert current_season(date(2026, 8, 1)) == "2026/27"
+
+    def test_a_new_season_resets_both_sources(self, tmp_path):
+        import json
+        from scripts.common.alert_config import last_alert_gw, load_settings, update_alert_state
+        path = tmp_path / "alert_settings.json"
+        path.write_text(json.dumps({"alert_state": {"last_rotowire_alert_gw": 32,
+                                                    "last_ffp_alert_gw": 38}}))
+        with patch("scripts.common.alert_config._find_config_path", return_value=path):
+            update_alert_state("rotowire", 15, season="2026/27")
+            state = load_settings()["alert_state"]
+        assert state == {"season": "2026/27", "last_rotowire_alert_gw": 15, "last_ffp_alert_gw": 0}
+        assert last_alert_gw(state, "ffp", "2026/27") == 0
+        assert last_alert_gw(state, "rotowire", "2026/27") == 15
+        assert last_alert_gw(state, "rotowire", "2027/28") == 0
