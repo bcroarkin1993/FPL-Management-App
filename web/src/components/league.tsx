@@ -75,12 +75,20 @@ export function PointsByPosition({ p }: { p: Positions | null }) {
   );
 }
 
-/** Each team's gameweek scores as a box, best median first. */
-export function ScoreBoxes({ scores, title = "Scoring distribution by team" }: { scores: Record<string, number[]>; title?: string }) {
+export interface Score { pts: number; gw: number; opp?: string }
+
+/** Each team's gameweek scores as a box, best median first. Tooltips are per
+ *  score -- points, gameweek and, where known, the opponent -- because the
+ *  team is already on the axis and the box's own summary tooltip repeated it. */
+export function ScoreBoxes({ scores, title = "Scoring distribution by team" }: { scores: Record<string, Score[]>; title?: string }) {
   const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2; };
-  const teams = Object.keys(scores).sort((a, b) => median(scores[b]!) - median(scores[a]!));
-  return <Chart height={420} modebar={false} data={teams.map((t) => ({ type: "box", name: t, y: scores[t], boxpoints: "all", jitter: 0.4, pointpos: 0, marker: { size: 4 } }) as Data)}
-    layout={{ title: { text: title }, showlegend: false, xaxis: { tickangle: -35, automargin: true }, yaxis: { title: { text: "Gameweek points" } }, margin: { t: 60, l: 60, r: 10, b: 40 } }} />;
+  const pts = (t: string) => scores[t]!.map((s) => s.pts);
+  const teams = Object.keys(scores).sort((a, b) => median(pts(b)) - median(pts(a)));
+  const hasOpp = teams.some((t) => scores[t]!.some((s) => s.opp));
+  return <Chart height={420} modebar={false} data={teams.map((t) => ({ type: "box", name: t, y: pts(t), boxpoints: "all", jitter: 0.4, pointpos: 0, marker: { size: 5 },
+    hoveron: "points", customdata: scores[t]!.map((s) => [s.gw, s.opp ?? ""]),
+    hovertemplate: hasOpp ? "<b>%{y} pts</b><br>GW%{customdata[0]} vs %{customdata[1]}<extra></extra>" : "<b>%{y} pts</b><br>GW%{customdata[0]}<extra></extra>" }) as Data)}
+    layout={{ title: { text: title }, showlegend: false, hovermode: "closest", xaxis: { tickangle: -35, automargin: true }, yaxis: { title: { text: "Gameweek points" } }, margin: { t: 60, l: 60, r: 10, b: 40 } }} />;
 }
 
 export interface Series { team: string; x: number[]; y: number[]; extra?: number[] }

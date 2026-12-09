@@ -11,13 +11,13 @@ import StyledTable from "../../components/StyledTable";
 import Chart from "../../components/Chart";
 import { Caption, Notice, QueryState, Segmented } from "../../components/ui";
 import { Stat } from "../../components/team";
-import { LeagueBench, Lazy, PointsByPosition, ScoreBoxes, TeamLines, type Positions, type Series } from "../../components/league";
+import { LeagueBench, Lazy, PointsByPosition, ScoreBoxes, TeamLines, type Positions, type Score, type Series } from "../../components/league";
 
 interface Leagues { leagues: { id: number; name: string }[] }
 interface Page { name: string; total_teams: number; analysed: number; limit: { min: number; max: number } | null; gameweek: number;
   chips: Table; chip_events: { Team: string; Chip: string; Gameweek: number }[];
   movers: { Team: string; Start_Rank: number; Current_Rank: number; Rank_Change: number }[]; rank: Series[];
-  standings: Table | null; behind: Series[]; values: Table; performance: Table; scores: Record<string, number[]> }
+  standings: Table | null; behind: Series[]; values: Table; performance: Table; scores: Record<string, Score[]> }
 interface Rivals { available: boolean; n_squads: number; have_mine?: boolean; template?: number | null; stale?: number; stale_gw?: number | null; max_own?: number;
   n_differentials?: number; top_gap?: { name: string; eo: number } | null; best_differential?: { name: string; proj: number; own: number } | null;
   differentials?: Table; gaps?: Table; ownership?: Table; proj_max?: number | null; totals?: { Manager: string; Proj_Total: number; Gap_To_You: number | null; Mine: boolean }[] | null }

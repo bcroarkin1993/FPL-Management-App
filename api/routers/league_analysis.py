@@ -74,7 +74,9 @@ def draft_page() -> dict:
                        .rename(columns={"Games": "GP", "Total_Pts": "Total", "Avg_Pts": "Avg", "Std_Dev": "Std Dev",
                                         "Min_Pts": "Min", "Max_Pts": "Max"})) if not stats.empty else None,
         "scatter": stats[["Team", "Total_Pts", "Pts_Against"]].to_dict("records") if not stats.empty else [],
-        "scores": {t: g["Points"].tolist() for t, g in weekly.groupby("Team")},
+        # Each score with its gameweek and opponent, for the box plot's tooltips.
+        "scores": {t: [{"pts": int(r.Points), "gw": int(r.Gameweek), "opp": r.Opponent} for r in g.itertuples()]
+                   for t, g in weekly.groupby("Team")},
         "rank": _series(ranks, "Rank_Smooth", "GW_Rank"),
         "cumulative": _series(dsvc.cumulative_series(weekly), "Cumulative_Pts"),
         "sos": table(sos.rename(columns={"SOS_Rank": "SOS Rank", "Opp_Avg_Season": "Opp Season Avg",
@@ -154,7 +156,8 @@ def classic_page(league: int, limit: Optional[int] = None) -> dict:
         "performance": table(csvc.analyze_gameweek_performance(h, n).rename(columns={
             "Games": "GP", "Total_Points": "Total", "Avg_Points": "Avg/GW", "Best_GW": "Best", "Worst_GW": "Worst",
             "Std_Dev": "Std Dev"})),
-        "scores": {t: g["Points"].tolist() for t, g in weekly.groupby("Team")} if not weekly.empty else {},
+        "scores": {t: [{"pts": int(r.Points), "gw": int(r.Gameweek)} for r in g.itertuples()]
+                   for t, g in weekly.groupby("Team")} if not weekly.empty else {},
     })
 
 

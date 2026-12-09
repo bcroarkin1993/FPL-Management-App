@@ -11,13 +11,13 @@ import StyledTable from "../../components/StyledTable";
 import Chart from "../../components/Chart";
 import { Caption, Notice, QueryState, Segmented } from "../../components/ui";
 import { Stat } from "../../components/team";
-import { H2HGridView, LeagueBench, Lazy, PointsByPosition, ScoreBoxes, TeamLines, type H2HGrid, type Positions, type Series } from "../../components/league";
+import { H2HGridView, LeagueBench, Lazy, PointsByPosition, ScoreBoxes, TeamLines, type H2HGrid, type Positions, type Score, type Series } from "../../components/league";
 
 interface Rec { highest_score: { team: string; points: number; gameweek: number; opponent: string }; lowest_score: { team: string; points: number; gameweek: number; opponent: string };
   biggest_win: { winner: string; loser: string; score: string; margin: number; gameweek: number }; closest_match: { team1: string; team2: string; score: string; margin: number; gameweek: number } }
 interface Page { name: string; through: number; played: boolean;
   h2h?: H2HGrid; stats?: Table | null; scatter?: { Team: string; Total_Pts: number; Pts_Against: number }[];
-  scores?: Record<string, number[]>; rank?: Series[]; cumulative?: Series[]; sos?: Table | null; records?: Rec | Record<string, never>; streaks?: Table | null }
+  scores?: Record<string, Score[]>; rank?: Series[]; cumulative?: Series[]; sos?: Table | null; records?: Rec | Record<string, never>; streaks?: Table | null }
 
 const TABS = ["Head-to-head", "Scoring", "Trends", "Schedule", "Records", "By position", "Bench", "💪 Power rankings"] as const;
 
