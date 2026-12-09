@@ -20,6 +20,12 @@
         6,
         1
       ]
+    },
+    "trade": {
+      "enabled": true,
+      "alert_windows": [
+        48
+      ]
     }
   },
   "data_source_alerts": {
@@ -31,6 +37,7 @@
     }
   },
   "alert_state": {
+    "season": "",
     "last_rotowire_alert_gw": 32,
     "last_ffp_alert_gw": 38
   }
