@@ -539,19 +539,19 @@ class TestLeagueSetupPage:
         empty text_input("") values cause lookup/save branches to short-circuit
         via st.error() rather than making real API calls.
         """
-        with patch("scripts.fpl.league_setup.load_settings", return_value={
+        with patch("scripts.fpl.league_setup_service.load_settings", return_value={
                 "version": 1,
                 "draft": {"league_id": None, "team_id": None, "team_name": None, "locked": False},
                 "classic": {"leagues": [], "team_id": None, "team_name": None, "locked": False},
             }), \
-             patch("scripts.fpl.league_setup.save_settings", return_value=True), \
-             patch("scripts.fpl.league_setup.config.refresh_league_settings"), \
-             patch("scripts.fpl.league_setup.save_auth") as save_auth, \
-             patch("scripts.fpl.league_setup.clear_auth") as clear_auth, \
-             patch("scripts.fpl.league_setup.load_auth", return_value={}), \
-             patch("scripts.fpl.league_setup.test_credentials",
+             patch("scripts.fpl.league_setup_service.save_settings", return_value=True), \
+             patch("scripts.fpl.league_setup_service.config.refresh_league_settings"), \
+             patch("scripts.fpl.league_setup_service.save_auth") as save_auth, \
+             patch("scripts.fpl.league_setup_service.clear_auth") as clear_auth, \
+             patch("scripts.fpl.league_setup_service.load_auth", return_value={}), \
+             patch("scripts.fpl.league_setup_service.test_credentials",
                    return_value=(None, "no_auth")), \
-             patch("scripts.fpl.league_setup.fetch_my_team"):
+             patch("scripts.fpl.league_setup_service.fetch_my_team"):
             from scripts.fpl.league_setup import show_league_setup_page
             show_league_setup_page()
             # The credential writers must stay mocked — an unmocked Save would
@@ -567,7 +567,7 @@ class TestLeagueSetupPage:
         so mock_all_utils's patches don't reach them — they must be patched
         here directly, or the locked view would make real HTTP calls.
         """
-        with patch("scripts.fpl.league_setup.load_settings", return_value={
+        with patch("scripts.fpl.league_setup_service.load_settings", return_value={
                 "version": 1,
                 "draft": {
                     "league_id": 4544, "team_id": 17077, "team_name": "My Team", "locked": True,
@@ -579,16 +579,16 @@ class TestLeagueSetupPage:
                     "league_history": [], "last_confirmed_season": "2025/26",
                 },
             }), \
-             patch("scripts.fpl.league_setup.save_settings", return_value=True), \
-             patch("scripts.fpl.league_setup.config.refresh_league_settings"), \
-             patch("scripts.fpl.league_setup.is_draft_league_reachable", return_value=True), \
-             patch("scripts.fpl.league_setup.is_classic_league_reachable", return_value=True), \
-             patch("scripts.fpl.league_setup.save_auth") as save_auth, \
-             patch("scripts.fpl.league_setup.clear_auth") as clear_auth, \
-             patch("scripts.fpl.league_setup.load_auth", return_value={}), \
-             patch("scripts.fpl.league_setup.test_credentials",
+             patch("scripts.fpl.league_setup_service.save_settings", return_value=True), \
+             patch("scripts.fpl.league_setup_service.config.refresh_league_settings"), \
+             patch("scripts.fpl.league_setup_service.is_draft_league_reachable", return_value=True), \
+             patch("scripts.fpl.league_setup_service.is_classic_league_reachable", return_value=True), \
+             patch("scripts.fpl.league_setup_service.save_auth") as save_auth, \
+             patch("scripts.fpl.league_setup_service.clear_auth") as clear_auth, \
+             patch("scripts.fpl.league_setup_service.load_auth", return_value={}), \
+             patch("scripts.fpl.league_setup_service.test_credentials",
                    return_value=(None, "no_auth")), \
-             patch("scripts.fpl.league_setup.fetch_my_team"):
+             patch("scripts.fpl.league_setup_service.fetch_my_team"):
             from scripts.fpl.league_setup import show_league_setup_page
             show_league_setup_page()
             # The credential writers must stay mocked — an unmocked Save would
@@ -599,7 +599,7 @@ class TestLeagueSetupPage:
     def test_smoke_locked_view_stale_ids(self, mock_all_utils):
         """A locked league ID that no longer resolves should show the stale
         warning and best-effort archive it, without raising."""
-        with patch("scripts.fpl.league_setup.load_settings", return_value={
+        with patch("scripts.fpl.league_setup_service.load_settings", return_value={
                 "version": 1,
                 "draft": {
                     "league_id": 4544, "team_id": 17077, "team_name": "My Team", "locked": True,
@@ -611,16 +611,16 @@ class TestLeagueSetupPage:
                     "league_history": [], "last_confirmed_season": "2025/26",
                 },
             }), \
-             patch("scripts.fpl.league_setup.save_settings", return_value=True) as mock_save, \
-             patch("scripts.fpl.league_setup.config.refresh_league_settings"), \
-             patch("scripts.fpl.league_setup.is_draft_league_reachable", return_value=False), \
-             patch("scripts.fpl.league_setup.is_classic_league_reachable", return_value=False), \
-             patch("scripts.fpl.league_setup.save_auth") as save_auth, \
-             patch("scripts.fpl.league_setup.clear_auth") as clear_auth, \
-             patch("scripts.fpl.league_setup.load_auth", return_value={}), \
-             patch("scripts.fpl.league_setup.test_credentials",
+             patch("scripts.fpl.league_setup_service.save_settings", return_value=True) as mock_save, \
+             patch("scripts.fpl.league_setup_service.config.refresh_league_settings"), \
+             patch("scripts.fpl.league_setup_service.is_draft_league_reachable", return_value=False), \
+             patch("scripts.fpl.league_setup_service.is_classic_league_reachable", return_value=False), \
+             patch("scripts.fpl.league_setup_service.save_auth") as save_auth, \
+             patch("scripts.fpl.league_setup_service.clear_auth") as clear_auth, \
+             patch("scripts.fpl.league_setup_service.load_auth", return_value={}), \
+             patch("scripts.fpl.league_setup_service.test_credentials",
                    return_value=(None, "no_auth")), \
-             patch("scripts.fpl.league_setup.fetch_my_team"):
+             patch("scripts.fpl.league_setup_service.fetch_my_team"):
             from scripts.fpl.league_setup import show_league_setup_page
             show_league_setup_page()
             # The credential writers must stay mocked — an unmocked Save would
@@ -640,7 +640,7 @@ class TestArchiveReplacedLeagues:
     def test_draft_archives_previously_env_sourced_id(self):
         from scripts.fpl.league_setup import _archive_replaced_draft_league
         old_draft = {"history": [], "team_id": 17077, "team_name": "Old Team"}
-        with patch("scripts.fpl.league_setup.config.FPL_DRAFT_LEAGUE_ID", 11347):
+        with patch("scripts.fpl.league_setup_service.config.FPL_DRAFT_LEAGUE_ID", 11347):
             _archive_replaced_draft_league(old_draft, new_league_id=99999, season_label="2025/26")
         assert old_draft["history"] == [{
             "season": "2025/26", "league_id": 11347,
@@ -650,14 +650,14 @@ class TestArchiveReplacedLeagues:
     def test_draft_noop_when_id_unchanged(self):
         from scripts.fpl.league_setup import _archive_replaced_draft_league
         old_draft = {"history": []}
-        with patch("scripts.fpl.league_setup.config.FPL_DRAFT_LEAGUE_ID", 11347):
+        with patch("scripts.fpl.league_setup_service.config.FPL_DRAFT_LEAGUE_ID", 11347):
             _archive_replaced_draft_league(old_draft, new_league_id=11347, season_label="2025/26")
         assert old_draft["history"] == []
 
     def test_draft_noop_when_nothing_previously_effective(self):
         from scripts.fpl.league_setup import _archive_replaced_draft_league
         old_draft = {"history": []}
-        with patch("scripts.fpl.league_setup.config.FPL_DRAFT_LEAGUE_ID", 0):
+        with patch("scripts.fpl.league_setup_service.config.FPL_DRAFT_LEAGUE_ID", 0):
             _archive_replaced_draft_league(old_draft, new_league_id=99999, season_label="2025/26")
         assert old_draft["history"] == []
 
@@ -667,7 +667,7 @@ class TestArchiveReplacedLeagues:
             {"season": "2025/26", "league_id": 11347, "team_id": 17077, "team_name": "Old Team",
              "manual_stats": None},
         ]}
-        with patch("scripts.fpl.league_setup.config.FPL_DRAFT_LEAGUE_ID", 11347):
+        with patch("scripts.fpl.league_setup_service.config.FPL_DRAFT_LEAGUE_ID", 11347):
             _archive_replaced_draft_league(old_draft, new_league_id=99999, season_label="2025/26")
         assert len(old_draft["history"]) == 1
 
@@ -677,7 +677,7 @@ class TestArchiveReplacedLeagues:
         from scripts.fpl.league_setup import _archive_replaced_classic_leagues
         old_classic = {"league_history": []}
         env_leagues = [{"id": 1161877, "name": "Super League DMV Starboys"}]
-        with patch("scripts.fpl.league_setup.config.FPL_CLASSIC_LEAGUE_IDS", env_leagues):
+        with patch("scripts.fpl.league_setup_service.config.FPL_CLASSIC_LEAGUE_IDS", env_leagues):
             _archive_replaced_classic_leagues(old_classic, new_league_ids={668226}, season_label="2025/26")
         assert old_classic["league_history"] == [{
             "season": "2025/26", "league_id": 1161877,
@@ -688,7 +688,7 @@ class TestArchiveReplacedLeagues:
         from scripts.fpl.league_setup import _archive_replaced_classic_leagues
         old_classic = {"league_history": []}
         env_leagues = [{"id": 1555691, "name": "FAFO FPL"}, {"id": 1161877, "name": "Starboys"}]
-        with patch("scripts.fpl.league_setup.config.FPL_CLASSIC_LEAGUE_IDS", env_leagues):
+        with patch("scripts.fpl.league_setup_service.config.FPL_CLASSIC_LEAGUE_IDS", env_leagues):
             _archive_replaced_classic_leagues(
                 old_classic, new_league_ids={1555691, 668226}, season_label="2025/26"
             )
@@ -702,7 +702,7 @@ class TestArchiveReplacedLeagues:
             {"season": "2025/26", "league_id": 1161877, "league_name": "Starboys", "manual_stats": None},
         ]}
         env_leagues = [{"id": 1161877, "name": "Starboys"}]
-        with patch("scripts.fpl.league_setup.config.FPL_CLASSIC_LEAGUE_IDS", env_leagues):
+        with patch("scripts.fpl.league_setup_service.config.FPL_CLASSIC_LEAGUE_IDS", env_leagues):
             _archive_replaced_classic_leagues(old_classic, new_league_ids={668226}, season_label="2025/26")
         assert len(old_classic["league_history"]) == 1
 
@@ -715,15 +715,15 @@ class TestUpsertClassicHistoryEntryPctFinish:
     def test_pct_finish_persisted_to_season_notes(self):
         from scripts.fpl.league_setup import _upsert_classic_history_entry
         settings = {"classic": {"league_history": [], "season_notes": {}}}
-        with patch("scripts.fpl.league_setup.load_settings", return_value=settings), \
-             patch("scripts.fpl.league_setup.save_settings", return_value=True) as mock_save, \
-             patch("scripts.fpl.league_setup.config.refresh_league_settings"), \
-             patch("scripts.fpl.league_setup.save_auth") as save_auth, \
-             patch("scripts.fpl.league_setup.clear_auth") as clear_auth, \
-             patch("scripts.fpl.league_setup.load_auth", return_value={}), \
-             patch("scripts.fpl.league_setup.test_credentials",
+        with patch("scripts.fpl.league_setup_service.load_settings", return_value=settings), \
+             patch("scripts.fpl.league_setup_service.save_settings", return_value=True) as mock_save, \
+             patch("scripts.fpl.league_setup_service.config.refresh_league_settings"), \
+             patch("scripts.fpl.league_setup_service.save_auth") as save_auth, \
+             patch("scripts.fpl.league_setup_service.clear_auth") as clear_auth, \
+             patch("scripts.fpl.league_setup_service.load_auth", return_value={}), \
+             patch("scripts.fpl.league_setup_service.test_credentials",
                    return_value=(None, "no_auth")), \
-             patch("scripts.fpl.league_setup.fetch_my_team"):
+             patch("scripts.fpl.league_setup_service.fetch_my_team"):
             _upsert_classic_history_entry(
                 "2025/26", 1161877, "Super League DMV Starboys",
                 manual_stats={"rank": 4, "total_points": None}, pct_finish=8.0,
@@ -735,15 +735,15 @@ class TestUpsertClassicHistoryEntryPctFinish:
     def test_pct_finish_none_leaves_season_notes_untouched(self):
         from scripts.fpl.league_setup import _upsert_classic_history_entry
         settings = {"classic": {"league_history": [], "season_notes": {"2025/26": {"pct_finish": 8.0}}}}
-        with patch("scripts.fpl.league_setup.load_settings", return_value=settings), \
-             patch("scripts.fpl.league_setup.save_settings", return_value=True) as mock_save, \
-             patch("scripts.fpl.league_setup.config.refresh_league_settings"), \
-             patch("scripts.fpl.league_setup.save_auth") as save_auth, \
-             patch("scripts.fpl.league_setup.clear_auth") as clear_auth, \
-             patch("scripts.fpl.league_setup.load_auth", return_value={}), \
-             patch("scripts.fpl.league_setup.test_credentials",
+        with patch("scripts.fpl.league_setup_service.load_settings", return_value=settings), \
+             patch("scripts.fpl.league_setup_service.save_settings", return_value=True) as mock_save, \
+             patch("scripts.fpl.league_setup_service.config.refresh_league_settings"), \
+             patch("scripts.fpl.league_setup_service.save_auth") as save_auth, \
+             patch("scripts.fpl.league_setup_service.clear_auth") as clear_auth, \
+             patch("scripts.fpl.league_setup_service.load_auth", return_value={}), \
+             patch("scripts.fpl.league_setup_service.test_credentials",
                    return_value=(None, "no_auth")), \
-             patch("scripts.fpl.league_setup.fetch_my_team"):
+             patch("scripts.fpl.league_setup_service.fetch_my_team"):
             _upsert_classic_history_entry(
                 "2025/26", 1555691, "FAFO FPL",
                 manual_stats={"rank": 1, "total_points": None}, pct_finish=None,

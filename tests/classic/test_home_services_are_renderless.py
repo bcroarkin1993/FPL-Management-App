@@ -37,7 +37,8 @@ SERVICES = ["scripts/classic/home_service.py", "scripts/classic/week_service.py"
             "scripts/draft/league_analysis_service.py",
             "scripts/classic/league_analysis_service.py",
             "scripts/draft/commish_service.py",
-            "scripts/fpl/alert_settings_service.py"]
+            "scripts/fpl/alert_settings_service.py",
+            "scripts/fpl/league_setup_service.py"]
 
 
 @pytest.mark.parametrize("path", SERVICES)

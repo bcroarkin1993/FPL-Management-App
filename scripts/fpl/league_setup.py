@@ -5,22 +5,26 @@
 # the live FPL APIs (resolving league/team names) before being saved to
 # league_settings.json (gitignored, local-only — see scripts/common/league_config.py).
 
-import os
-import re
+# Every lookup, save and archive is in league_setup_service, which the API
+# calls too; this module only draws it.
 
 import streamlit as st
 import streamlit.components.v1 as components
 
-import config
-from scripts.common.league_config import load_settings, save_settings, DEFAULT_SETTINGS
-from scripts.common.fpl_draft_api import is_draft_league_reachable, get_league_entries
-from scripts.common.fpl_classic_api import (
-    get_classic_or_h2h_league_standings,
-    get_entry_details,
-    is_classic_league_reachable,
-)
+from scripts.common.league_config import load_settings, DEFAULT_SETTINGS
+from scripts.fpl import league_setup_service as service
 
-_SEASON_RE = re.compile(r"^\d{4}/\d{2}$")
+_SEASON_RE = service.SEASON_RE
+
+# The helpers this page used to own, re-exported under their old names.
+_archive_replaced_draft_league = service.archive_replaced_draft_league
+_archive_replaced_classic_leagues = service.archive_replaced_classic_leagues
+_lookup_draft_team_name = service.lookup_draft_team_name
+_upsert_history_entry = service.upsert_draft_history
+_remove_history_entry = service.remove_draft_history
+_upsert_classic_history_entry = service.upsert_classic_history
+_remove_classic_history_entry = service.remove_classic_history
+_normalize_cookie = service.normalize_cookie
 
 
 # =================================================================
@@ -69,18 +73,6 @@ def _apply_pending_scroll():
     )
 
 
-from scripts.common.fpl_auth import (
-    STATUS_EXPIRED,
-    STATUS_NO_AUTH,
-    STATUS_OK,
-    clear_auth,
-    fetch_my_team,
-    load_auth,
-    save_auth,
-    test_credentials,
-)
-
-
 def show_league_setup_page():
     st.title("League Setup")
     st.caption(
@@ -117,16 +109,8 @@ def _show_season_nudge_banner(settings: dict):
     rolled over, nudge the user to double-check it — a proactive warning that
     fires earlier than reachability alone (an old ID can keep resolving right
     up until a commissioner actually recreates the league)."""
-    current_season = config.display_pl_season_label()
-    stale_sections = []
-
-    draft = settings.get("draft", {})
-    if draft.get("locked") and draft.get("last_confirmed_season") not in (None, current_season):
-        stale_sections.append("Draft")
-
-    classic = settings.get("classic", {})
-    if classic.get("locked") and classic.get("last_confirmed_season") not in (None, current_season):
-        stale_sections.append("Classic")
+    current_season = service.season_label()
+    stale_sections = service.stale_sections(settings)
 
     if stale_sections:
         st.info(
@@ -152,19 +136,10 @@ def _show_draft_section(settings: dict):
 
 
 def _show_draft_locked_view(draft: dict):
-    league_id = draft.get("league_id")
-    team_id = draft.get("team_id")
-    team_name = draft.get("team_name") or "Unknown"
-
-    reachable = is_draft_league_reachable(league_id) if league_id else True
-    if not reachable:
-        season_label = draft.get("last_confirmed_season") or config.display_pl_season_label()
-        already_archived = any(
-            h.get("season") == season_label and h.get("league_id") == league_id
-            for h in draft.get("history", [])
-        )
-        if not already_archived:
-            _upsert_history_entry(season_label, league_id, team_id, team_name)
+    status = service.draft_status({"draft": draft})
+    league_id, team_id, team_name = status["league_id"], status["team_id"], status["team_name"]
+    if not status["reachable"]:
+        season_label = status["archived_as"]
         st.warning(
             f"⚠️ **League ID {league_id} no longer resolves** — archived under `{season_label}` "
             "in Draft League History below. Draft leagues don't carry over between seasons; "
@@ -199,28 +174,6 @@ def _show_draft_locked_view(draft: dict):
             _rerun_scrolled_to("col-draft")
 
 
-def _archive_replaced_draft_league(old_draft: dict, new_league_id, season_label: str):
-    """Snapshot whatever league ID was actually in effect before this save —
-    whether it was previously locked in JSON, or (the common first-time case)
-    only ever resolved via FPL_DRAFT_LEAGUE_ID in .env — if it's being
-    replaced by a different one. Without this, the very first League Setup
-    save silently drops the old ID with no record it ever existed."""
-    previously_effective_id = config.FPL_DRAFT_LEAGUE_ID
-    if not previously_effective_id or previously_effective_id == new_league_id:
-        return
-    history = old_draft.setdefault("history", [])
-    already_archived = any(
-        h.get("season") == season_label and h.get("league_id") == previously_effective_id
-        for h in history
-    )
-    if not already_archived:
-        history.append({
-            "season": season_label, "league_id": previously_effective_id,
-            "team_id": old_draft.get("team_id"), "team_name": old_draft.get("team_name"),
-            "manual_stats": None,
-        })
-
-
 def _show_draft_edit_form(draft: dict):
     st.caption(
         "Enter your Draft league ID, look it up to confirm it resolves, then pick your team "
@@ -239,9 +192,11 @@ def _show_draft_edit_form(draft: dict):
             st.error("Please enter a numeric league ID.")
         else:
             league_id = int(league_id_input)
-            with st.spinner("Looking up league..."):
-                reachable = is_draft_league_reachable(league_id)
-                entries = get_league_entries(league_id) if reachable else {}
+            try:
+                with st.spinner("Looking up league..."):
+                    entries = service.lookup_draft_league(league_id)
+            except LookupError:
+                entries = {}
             if not entries:
                 st.error(
                     "Could not resolve that league ID. Draft leagues don't carry over "
@@ -270,79 +225,20 @@ def _show_draft_edit_form(draft: dict):
         st.caption(f"Selected team entry ID: {chosen_id}")
 
         if st.button("Save & Lock", key="draft_save_btn", type="primary"):
-            full_settings = load_settings()
-            old_draft = full_settings["draft"]
-            old_season_label = old_draft.get("last_confirmed_season") or config.display_pl_season_label()
-            new_league_id = st.session_state["draft_lookup_league_id"]
-            _archive_replaced_draft_league(old_draft, new_league_id, old_season_label)
-            # .update() rather than replace — preserves history/commish_seasons,
-            # which a wholesale dict replacement would silently wipe out.
-            full_settings["draft"].update({
-                "league_id": new_league_id,
-                "team_id": int(chosen_id),
-                "team_name": chosen_name,
-                "locked": True,
-                "last_confirmed_season": config.display_pl_season_label(),
-            })
-            if save_settings(full_settings):
-                config.refresh_league_settings()
+            try:
+                service.save_draft(st.session_state["draft_lookup_league_id"], int(chosen_id))
                 st.session_state.pop("draft_lookup_entries", None)
                 st.session_state.pop("draft_lookup_league_id", None)
                 st.session_state["draft_unlocked"] = False
                 st.success("Draft league/team saved and locked!")
                 _rerun_scrolled_to("col-draft")
-            else:
-                st.error("Failed to save settings.")
+            except (LookupError, ValueError, OSError) as e:
+                st.error(f"Failed to save settings: {e}")
 
 
 # =================================================================
 # Draft — cross-season history
 # =================================================================
-
-def _lookup_draft_team_name(league_id: int, preferred_name: str = None):
-    """Best-effort team resolution for a historical league ID.
-
-    Returns (team_id, team_name, entries_dict). entries_dict is {} if the
-    league couldn't be reached live (old leagues can eventually stop
-    resolving via the Draft API) — callers should degrade to manual entry.
-    """
-    try:
-        if not is_draft_league_reachable(league_id):
-            return None, None, {}
-        entries = get_league_entries(league_id) or {}
-    except Exception:
-        return None, None, {}
-    if preferred_name:
-        for eid, name in entries.items():
-            if name.strip().lower() == preferred_name.strip().lower():
-                return int(eid), name, entries
-    return None, None, entries
-
-
-def _upsert_history_entry(season: str, league_id, team_id, team_name: str, manual_stats: dict = None):
-    full_settings = load_settings()
-    history = full_settings["draft"].setdefault("history", [])
-    idx = next((i for i, h in enumerate(history) if h.get("season") == season), None)
-    entry = {
-        "season": season, "league_id": league_id, "team_id": team_id, "team_name": team_name,
-        "manual_stats": manual_stats,
-    }
-    if idx is not None:
-        history[idx] = entry
-    else:
-        history.append(entry)
-    full_settings["draft"]["history"] = sorted(history, key=lambda h: h["season"])
-    save_settings(full_settings)
-    config.refresh_league_settings()
-
-
-def _remove_history_entry(season: str):
-    full_settings = load_settings()
-    history = full_settings["draft"].setdefault("history", [])
-    full_settings["draft"]["history"] = [h for h in history if h.get("season") != season]
-    save_settings(full_settings)
-    config.refresh_league_settings()
-
 
 def _clear_history_lookup_state():
     for key in (
@@ -363,15 +259,8 @@ def _show_draft_history_section(settings: dict):
     )
 
     draft = settings.get("draft", DEFAULT_SETTINGS["draft"])
-    json_history = list(draft.get("history", []))
-    json_seasons = {h["season"] for h in json_history}
-
-    env_history = config._parse_draft_league_history(os.getenv("FPL_DRAFT_LEAGUE_HISTORY", ""))
-    env_only = [
-        {"season": s, "league_id": lid, "team_id": None, "team_name": None, "_env_only": True}
-        for s, lid in env_history if s not in json_seasons
-    ]
-    merged = sorted(json_history + env_only, key=lambda h: h["season"])
+    json_seasons = {h["season"] for h in draft.get("history", [])}
+    merged = service.draft_history_rows(settings)
 
     if not merged:
         st.caption("No past seasons saved yet.")
@@ -397,10 +286,7 @@ def _show_draft_history_section(settings: dict):
                 if entry.get("_env_only"):
                     if st.button("Save here", key=f"history_save_{entry['season']}"):
                         with st.spinner("Resolving team..."):
-                            team_id, team_name, _ = _lookup_draft_team_name(
-                                entry["league_id"], draft.get("team_name")
-                            )
-                        _upsert_history_entry(entry["season"], entry["league_id"], team_id, team_name)
+                            service.save_env_draft_history(entry["season"])
                         _rerun_scrolled_to("col-draft")
                 else:
                     if st.button("Remove", key=f"history_remove_{entry['season']}"):
@@ -444,67 +330,21 @@ def _show_draft_history_section(settings: dict):
                 _rerun_scrolled_to("col-draft")
         else:
             if st.button("Add to History", key="history_add_manual_btn", type="primary", disabled=add_disabled):
-                _upsert_history_entry(
-                    season_clean, None, None, manual_team_name.strip(),
-                    manual_stats={
-                        "rank": int(manual_rank), "total_points": int(manual_points),
-                        "wins": int(manual_wins), "draws": int(manual_draws), "losses": int(manual_losses),
-                    },
-                )
-                _clear_history_lookup_state()
-                st.success(f"Saved {season_clean}.")
-                _rerun_scrolled_to("col-draft")
+                try:
+                    service.add_manual_draft_history(
+                        season_clean, manual_team_name, manual_rank, manual_points,
+                        manual_wins, manual_draws, manual_losses, overwrite=True,
+                    )
+                    _clear_history_lookup_state()
+                    st.success(f"Saved {season_clean}.")
+                    _rerun_scrolled_to("col-draft")
+                except (ValueError, FileExistsError) as e:
+                    st.error(str(e))
 
 
 # =================================================================
 # Classic
 # =================================================================
-
-def _upsert_classic_history_entry(
-    season: str, league_id, league_name: str, manual_stats: dict = None, pct_finish: float = None,
-):
-    """Keyed on (season, league_id) rather than season alone — Classic
-    supports multiple concurrent leagues, so more than one can belong to the
-    same season.
-
-    pct_finish is a season-level stat (not per-league — it's your percentile
-    against the whole FPL player pool, e.g. "top 8%"), so it's stored
-    separately in classic.season_notes rather than on this per-league entry.
-    Optional here purely so the single "Add to History" button can persist
-    both in one write; pass None to leave any existing note untouched.
-    """
-    full_settings = load_settings()
-    history = full_settings["classic"].setdefault("league_history", [])
-    idx = next(
-        (i for i, h in enumerate(history) if h.get("season") == season and h.get("league_id") == league_id),
-        None,
-    )
-    entry = {
-        "season": season, "league_id": league_id, "league_name": league_name,
-        "manual_stats": manual_stats,
-    }
-    if idx is not None:
-        history[idx] = entry
-    else:
-        history.append(entry)
-    full_settings["classic"]["league_history"] = sorted(
-        history, key=lambda h: (h["season"], h.get("league_id") or 0)
-    )
-    if pct_finish is not None:
-        full_settings["classic"].setdefault("season_notes", {})[season] = {"pct_finish": pct_finish}
-    save_settings(full_settings)
-    config.refresh_league_settings()
-
-
-def _remove_classic_history_entry(season: str, league_id):
-    full_settings = load_settings()
-    history = full_settings["classic"].setdefault("league_history", [])
-    full_settings["classic"]["league_history"] = [
-        h for h in history if not (h.get("season") == season and h.get("league_id") == league_id)
-    ]
-    save_settings(full_settings)
-    config.refresh_league_settings()
-
 
 def _show_classic_section(settings: dict):
     st.header("🏆 Classic")
@@ -518,26 +358,12 @@ def _show_classic_section(settings: dict):
 
 
 def _show_classic_locked_view(classic: dict):
-    leagues = classic.get("leagues", [])
-    team_id = classic.get("team_id")
-    team_name = classic.get("team_name") or "Unknown"
-    season_label = classic.get("last_confirmed_season") or config.display_pl_season_label()
-
-    ok_leagues, stale_leagues = [], []
-    for l in leagues:
-        if is_classic_league_reachable(l.get("id")):
-            ok_leagues.append(l)
-        else:
-            stale_leagues.append(l)
+    status = service.classic_status({"classic": classic})
+    team_id, team_name = status["team_id"], status["team_name"]
+    ok_leagues, stale_leagues = status["ok_leagues"], status["stale_leagues"]
+    season_label = status["archived_as"] or classic.get("last_confirmed_season") or service.season_label()
 
     if stale_leagues:
-        history = classic.get("league_history", [])
-        for l in stale_leagues:
-            already_archived = any(
-                h.get("season") == season_label and h.get("league_id") == l.get("id") for h in history
-            )
-            if not already_archived:
-                _upsert_classic_history_entry(season_label, l.get("id"), l.get("name"))
         stale_str = ", ".join(f"{l.get('name') or 'Unnamed'} (ID {l.get('id')})" for l in stale_leagues)
         st.warning(
             f"⚠️ **No longer resolves:** {stale_str} — archived under `{season_label}` in "
@@ -584,27 +410,6 @@ def _show_classic_locked_view(classic: dict):
             _rerun_scrolled_to("col-classic")
 
 
-def _archive_replaced_classic_leagues(old_classic: dict, new_league_ids: set, season_label: str):
-    """Snapshot any league that was actually in effect before this save —
-    whether it was previously locked in JSON, or (the common first-time case)
-    only ever resolved via FPL_CLASSIC_LEAGUE_IDS in .env — if it's being
-    dropped from the new list. Without this, the very first League Setup
-    save silently drops the old league with no record it ever existed."""
-    history = old_classic.setdefault("league_history", [])
-    for league in (config.FPL_CLASSIC_LEAGUE_IDS or []):
-        league_id = league.get("id") if isinstance(league, dict) else None
-        if not league_id or league_id in new_league_ids:
-            continue
-        already_archived = any(
-            h.get("season") == season_label and h.get("league_id") == league_id for h in history
-        )
-        if not already_archived:
-            history.append({
-                "season": season_label, "league_id": league_id,
-                "league_name": league.get("name"), "manual_stats": None,
-            })
-
-
 def _show_classic_edit_form(classic: dict):
     if "classic_working_leagues" not in st.session_state:
         st.session_state["classic_working_leagues"] = list(classic.get("leagues", []))
@@ -632,16 +437,19 @@ def _show_classic_edit_form(classic: dict):
             st.error("Please enter a numeric league ID.")
         else:
             league_id = int(new_league_id_input)
-            with st.spinner("Looking up league..."):
-                result = get_classic_or_h2h_league_standings(league_id)
-            if not result or not result.get("league"):
+            try:
+                with st.spinner("Looking up league..."):
+                    found = service.lookup_classic_league(league_id)
+            except LookupError:
+                found = None
+            if not found:
                 st.error(
                     "Could not resolve that Classic league ID on either the Classic or H2H "
                     "endpoint. Double-check it, or note that league IDs aren't guaranteed to "
                     "carry over between seasons."
                 )
             else:
-                name = result["league"].get("name", "Unnamed")
+                name = found["name"]
                 if any(l["id"] == league_id for l in working_leagues):
                     st.info(f'"{name}" is already in your list.')
                 else:
@@ -661,16 +469,16 @@ def _show_classic_edit_form(classic: dict):
             st.error("Please enter a numeric team ID.")
         else:
             team_id = int(team_id_input)
-            with st.spinner("Looking up team..."):
-                entry = get_entry_details(team_id)
-            if not entry:
+            try:
+                with st.spinner("Looking up team..."):
+                    found = service.lookup_classic_team(team_id)
+            except LookupError:
+                found = None
+            if not found:
                 st.error("Could not resolve that team ID. Please double-check it.")
             else:
-                manager_name = f"{entry.get('player_first_name', '')} {entry.get('player_last_name', '')}".strip()
-                team_name = entry.get("name", "Unnamed Team")
-                st.session_state["classic_team_lookup"] = {
-                    "id": team_id, "team_name": team_name, "manager_name": manager_name,
-                }
+                team_name, manager_name = found["team_name"], found["manager_name"]
+                st.session_state["classic_team_lookup"] = found
                 st.success(f"Found team: {team_name} (Manager: {manager_name})")
 
     team_lookup = st.session_state.get("classic_team_lookup")
@@ -683,29 +491,15 @@ def _show_classic_edit_form(classic: dict):
         elif not team_lookup:
             st.error("Look up and confirm your Classic team ID before saving.")
         else:
-            full_settings = load_settings()
-            old_classic = full_settings["classic"]
-            old_season_label = old_classic.get("last_confirmed_season") or config.display_pl_season_label()
-            new_league_ids = {l["id"] for l in working_leagues}
-            _archive_replaced_classic_leagues(old_classic, new_league_ids, old_season_label)
-            # .update() rather than replace — preserves league_history, which a
-            # wholesale dict replacement would silently wipe out.
-            full_settings["classic"].update({
-                "leagues": working_leagues,
-                "team_id": team_lookup["id"],
-                "team_name": team_lookup["team_name"],
-                "locked": True,
-                "last_confirmed_season": config.display_pl_season_label(),
-            })
-            if save_settings(full_settings):
-                config.refresh_league_settings()
+            try:
+                service.save_classic(working_leagues, team_lookup["id"])
                 st.session_state.pop("classic_working_leagues", None)
                 st.session_state.pop("classic_team_lookup", None)
                 st.session_state["classic_unlocked"] = False
                 st.success("Classic leagues/team saved and locked!")
                 _rerun_scrolled_to("col-classic")
-            else:
-                st.error("Failed to save settings.")
+            except (LookupError, ValueError, OSError) as e:
+                st.error(f"Failed to save settings: {e}")
 
 
 # =================================================================
@@ -731,22 +525,7 @@ def _show_classic_history_section(settings: dict):
         "up an auto-archived entry."
     )
 
-    classic = settings.get("classic", DEFAULT_SETTINGS["classic"])
-    json_history = list(classic.get("league_history", []))
-    archived_ids = {h.get("league_id") for h in json_history}
-    active_ids = {l.get("id") for l in classic.get("leagues", [])}
-
-    # A league that only ever lived in FPL_CLASSIC_LEAGUE_IDS (never locked
-    # via this page) has no season tag of its own — surface it here the same
-    # way Draft's history section surfaces .env-only entries, rather than
-    # silently losing it the moment a different league gets locked over it.
-    env_leagues = config._parse_classic_leagues(os.getenv("FPL_CLASSIC_LEAGUE_IDS", ""))
-    default_season = classic.get("last_confirmed_season") or config.display_pl_season_label()
-    env_only = [
-        {"season": default_season, "league_id": l["id"], "league_name": l.get("name"), "_env_only": True}
-        for l in env_leagues if l["id"] not in archived_ids and l["id"] not in active_ids
-    ]
-    history = sorted(json_history + env_only, key=lambda h: (h["season"], h.get("league_id") or 0))
+    history = service.classic_history_rows(settings)
 
     if not history:
         st.caption("No past seasons saved yet.")
@@ -770,7 +549,7 @@ def _show_classic_history_section(settings: dict):
             with col2:
                 if entry.get("_env_only"):
                     if st.button("Save here", key=f"classic_history_save_env_{entry['league_id']}"):
-                        _upsert_classic_history_entry(entry["season"], entry["league_id"], entry["league_name"])
+                        service.save_env_classic_history(entry["league_id"])
                         _rerun_scrolled_to("col-classic")
                 else:
                     if st.button(
@@ -827,13 +606,16 @@ def _show_classic_history_section(settings: dict):
             if st.button(
                 "Add to History", key="classic_history_add_manual_btn", type="primary", disabled=add_disabled
             ):
-                _upsert_classic_history_entry(
-                    season_clean, manual_league_id, manual_league_name.strip(),
-                    manual_stats={"rank": int(manual_rank), "total_points": int(manual_points)},
-                )
-                _clear_classic_history_lookup_state()
-                st.success(f"Saved {season_clean}.")
-                _rerun_scrolled_to("col-classic")
+                try:
+                    service.add_manual_classic_history(
+                        season_clean, manual_league_name, manual_league_id,
+                        manual_rank, manual_points, overwrite=True,
+                    )
+                    _clear_classic_history_lookup_state()
+                    st.success(f"Saved {season_clean}.")
+                    _rerun_scrolled_to("col-classic")
+                except (ValueError, FileExistsError) as e:
+                    st.error(str(e))
 
 
 # =================================================================
@@ -858,12 +640,12 @@ def _show_fpl_account_section():
         "Wildcard until the next deadline passes."
     )
 
-    auth = load_auth()
-    connected = bool(auth.get("cookie"))
+    auth = service.auth_status()
+    connected = auth["connected"]
 
     if connected and not st.session_state.get("_fpl_auth_editing"):
-        cookie_len = len(auth.get("cookie") or "")
-        saved_at = (auth.get("saved_at") or "")[:16].replace("T", " ")
+        cookie_len = auth["cookie_chars"]
+        saved_at = (auth["saved_at"] or "")[:16].replace("T", " ")
         st.success(
             f"Connected — session cookie set ({cookie_len} chars)"
             + (f", saved {saved_at} UTC" if saved_at else "")
@@ -878,8 +660,7 @@ def _show_fpl_account_section():
                 _rerun_scrolled_to("col-fpl-account")
         with c3:
             if st.button("Disconnect", key="fpl_auth_clear"):
-                clear_auth()
-                fetch_my_team.clear()
+                service.disconnect()
                 st.session_state["_fpl_auth_editing"] = False
                 _rerun_scrolled_to("col-fpl-account")
         return
@@ -932,56 +713,13 @@ def _show_fpl_account_section():
             if not cookie.strip():
                 st.error("Paste your Cookie header first.")
             else:
-                save_auth(_normalize_cookie(cookie), bearer)
-                fetch_my_team.clear()
+                service.save_credentials(cookie, bearer)
                 st.session_state["_fpl_auth_editing"] = False
                 st.success("Saved. Classic pages will now show your live squad.")
                 _rerun_scrolled_to("col-fpl-account")
 
 
-def _normalize_cookie(raw: str) -> str:
-    """Accept a value pasted with or without the leading `Cookie:` header name."""
-    value = (raw or "").strip()
-    if value.lower().startswith("cookie:"):
-        value = value.split(":", 1)[1]
-    return " ".join(value.split())
-
-
 def _test_fpl_connection(cookie: str = None, bearer: str = None):
-    """Validate a credential against the live endpoint and report precisely.
-
-    Runs uncached and reports the exact failure, because the whole point of the
-    credential is to remove a silent wrong answer — a vague "didn't work" would
-    reintroduce one.
-    """
-    team_id = config.FPL_CLASSIC_TEAM_ID
-    if not team_id:
-        st.error("Set your Classic team ID above first.")
-        return
-
-    creds = ({"cookie": _normalize_cookie(cookie), "bearer": bearer}
-             if cookie is not None else None)
-    payload, status = test_credentials(team_id, creds)
-
-    if status == STATUS_OK and payload:
-        picks = payload.get("picks", [])
-        eh = payload.get("entry_history", {})
-        chip = payload.get("active_chip")
-        st.success(
-            f"Connected. {len(picks)} players, squad value "
-            f"£{eh.get('value', 0) / 10:.1f}m, bank £{eh.get('bank', 0) / 10:.1f}m"
-            + (f" — **{chip}** active." if chip else ".")
-        )
-    elif status == STATUS_EXPIRED:
-        st.error(
-            "FPL rejected these credentials (401/403). The cookie may be "
-            "truncated or expired — copy the whole `Cookie:` value again. If it "
-            "still fails, add the `X-API-Authorization` token under Advanced."
-        )
-    elif status == STATUS_NO_AUTH:
-        st.error("No credential provided.")
-    else:
-        st.error(
-            "Could not reach the FPL my-team endpoint. FPL may be in its "
-            "post-deadline maintenance window — try again shortly."
-        )
+    """Validate a credential against the live endpoint and report precisely."""
+    result = service.test_connection(cookie, bearer)
+    (st.success if result["ok"] else st.error)(result["message"])
