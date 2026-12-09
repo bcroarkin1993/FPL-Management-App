@@ -121,23 +121,41 @@ export function LeagueBench({ rows }: { rows: BenchRow[] }) {
   );
 }
 
-/** A diverging fill: solid colours from a neutral grey at ``mid`` out to a
- *  strong green above it or red below it, by how far toward ``spread`` a value
- *  sits. Solid rather than translucent: a faint green tint over the dark page
- *  reads as *dark* green, which looks strongest when it means "barely above
- *  even" -- so a 2-point edge out-shaded a 6-point one. */
-const NEUTRAL: [number, number, number] = [42, 42, 58];
-const GOOD: [number, number, number] = [22, 163, 74];
-const BAD: [number, number, number] = [220, 38, 38];
+/** A diverging fill read the way a spreadsheet heatmap is: a pale neutral at
+ *  ``mid``, deepening to dark green above it and dark red below it, so a
+ *  darker green is always a stronger one. (The first version ran the other
+ *  way -- a dark neutral brightening outward -- and a faint green tint over
+ *  the dark page read as *dark*, i.e. strong, when it meant barely above
+ *  even.) */
+type RGB = [number, number, number];
+const NEUTRAL: RGB = [222, 226, 230];
+// Three stops each way -- pale, a clear mid tint, deep -- so the middle of
+// the scale is a recognisable light green or red rather than a muddy blend
+// of grey and the deep end.
+const GREENS: RGB[] = [NEUTRAL, [134, 239, 172], [34, 197, 94], [20, 83, 45]];
+const REDS: RGB[] = [NEUTRAL, [252, 165, 165], [239, 68, 68], [127, 29, 29]];
+function reach(v: number, mid: number, spread: number, below: number) {
+  return Math.max(-1, Math.min(1, (v - mid) / (v >= mid ? spread : below)));
+}
+function ramp(stops: RGB[], k: number): RGB {
+  const x = k * (stops.length - 1);
+  const i = Math.min(stops.length - 2, Math.floor(x));
+  const f = x - i;
+  return stops[i]!.map((c, j) => Math.round(c + (stops[i + 1]![j]! - c) * f)) as RGB;
+}
 export function divergingFill(v: number, mid: number, spread: number, below = spread): string {
   if (!Number.isFinite(v) || spread <= 0 || below <= 0) return "transparent";
-  // Each side has its own reach, so the best value is full green and the
-  // worst full red even when the two are not equally far from ``mid``.
-  const t = Math.max(-1, Math.min(1, (v - mid) / (v >= mid ? spread : below)));
-  const to = t >= 0 ? GOOD : BAD;
-  const k = Math.abs(t);
-  const c = NEUTRAL.map((n, i) => Math.round(n + (to[i]! - n) * k));
+  // Each side has its own reach, so the best value is the darkest green and
+  // the worst the darkest red even when they are unequally far from ``mid``.
+  const t = reach(v, mid, spread, below);
+  const c = ramp(t >= 0 ? GREENS : REDS, Math.abs(t));
   return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+
+/** Dark text on the pale end of the scale, white on the deep end. */
+export function fillText(v: number, mid: number, spread: number, below = spread): string {
+  if (!Number.isFinite(v) || spread <= 0 || below <= 0) return "#e0e0e0";
+  return Math.abs(reach(v, mid, spread, below)) > 0.7 ? "#ffffff" : "#111827";
 }
 
 export function FillLegend({ low, high }: { low: string; high: string }) {
@@ -197,9 +215,9 @@ export function H2HGridView({ g }: { g: H2HGrid }) {
                   if (row === col) return <td key={col} className="bg-[#111] px-2 py-1.5 text-center text-muted">·</td>;
                   if (!c || !c.games) return <td key={col} className="px-2 py-1.5 text-center text-muted">—</td>;
                   return <td key={col} title={`${row} v ${col}: ${c.w}W ${c.d}D ${c.l}L over ${c.games}, averaging ${(c.pf / c.games).toFixed(1)}–${(c.pa / c.games).toFixed(1)}`}
-                    className="px-2 py-1.5 text-center font-semibold tabular-nums text-white" style={{ background: divergingFill(value(c), mid, up, down) }}>{text(c)}</td>;
+                    className="px-2 py-1.5 text-center font-semibold tabular-nums" style={{ background: divergingFill(value(c), mid, up, down), color: fillText(value(c), mid, up, down) }}>{text(c)}</td>;
                 })}
-                <td className="border-l-2 border-border px-3 py-1.5 text-center font-bold tabular-nums text-white" style={{ background: divergingFill(value(all[row]!), allMid, allUp, allDown) }}>{text(all[row]!)}</td>
+                <td className="border-l-2 border-border px-3 py-1.5 text-center font-bold tabular-nums" style={{ background: divergingFill(value(all[row]!), allMid, allUp, allDown), color: fillText(value(all[row]!), allMid, allUp, allDown) }}>{text(all[row]!)}</td>
               </tr>
             ))}
           </tbody>
