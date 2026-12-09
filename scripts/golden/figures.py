@@ -601,6 +601,12 @@ def league_setup_figures(g: Dict[str, Any]) -> None:
     capture_render(g, "setup.default", "scripts.fpl.league_setup", "show_league_setup_page", {})
 
 
+def app_home_figures(g: Dict[str, Any]) -> None:
+    """FPL App Home as it renders: hero, fixtures, league cards, in-form
+    players and the injury watchlist (all markup, recorded in order)."""
+    capture_render(g, "app_home.default", "main", "render_app_home", {})
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -632,6 +638,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "commish": lambda: commish_figures(g),
         "alerts": lambda: alert_settings_figures(g),
         "setup": lambda: league_setup_figures(g),
+        "app_home": lambda: app_home_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
