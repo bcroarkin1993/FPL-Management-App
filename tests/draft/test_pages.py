@@ -296,9 +296,9 @@ class TestLeagueAnalysisPage:
     def test_smoke(self, mock_all_utils):
         with patch("scripts.draft.league_analysis.get_current_gameweek", return_value=25), \
              patch("scripts.draft.league_analysis.get_draft_points_by_position", return_value={}), \
-             patch("scripts.draft.league_analysis.compute_draft_league_bench_data", return_value=[]), \
+             patch("scripts.draft.league_analysis_service.compute_draft_league_bench_data", return_value=[]), \
              patch("scripts.draft.league_analysis.render_league_bench_analysis"), \
-             patch("scripts.draft.league_analysis.build_league_strength",
+             patch("scripts.draft.league_analysis_service.build_league_strength",
                    return_value=(pd.DataFrame(), pd.DataFrame())):
             from scripts.draft.league_analysis import show_draft_league_analysis_page
             show_draft_league_analysis_page()
@@ -310,7 +310,7 @@ class TestLeagueAnalysisPage:
         reaches tab 8 -- this drives the renderer directly.
         """
         team_df, player_df = _power_rankings_fixture()
-        with patch("scripts.draft.league_analysis.build_league_strength",
+        with patch("scripts.draft.league_analysis_service.build_league_strength",
                    return_value=(team_df, player_df)):
             from scripts.draft.league_analysis import _render_power_rankings
             _render_power_rankings(league_id=12345, current_gw=25)
@@ -326,7 +326,7 @@ class TestLeagueAnalysisPage:
              patch("scripts.draft.league_analysis.get_matches_df", return_value=pd.DataFrame()), \
              patch("scripts.draft.league_analysis.fetch_league_data",
                    return_value={"league": {"name": "Test"}, "league_entries": [], "matches": []}), \
-             patch("scripts.draft.league_analysis.build_league_strength",
+             patch("scripts.draft.league_analysis_service.build_league_strength",
                    return_value=(team_df, player_df)) as mock_build:
             from scripts.draft.league_analysis import show_draft_league_analysis_page
             show_draft_league_analysis_page()
@@ -334,7 +334,7 @@ class TestLeagueAnalysisPage:
 
     def test_power_rankings_handles_no_rosters(self, mock_all_utils):
         """Pre-draft leagues must show an info message, not raise."""
-        with patch("scripts.draft.league_analysis.build_league_strength",
+        with patch("scripts.draft.league_analysis_service.build_league_strength",
                    return_value=(pd.DataFrame(), pd.DataFrame())):
             from scripts.draft.league_analysis import _render_power_rankings
             _render_power_rankings(league_id=12345, current_gw=1)

@@ -11,210 +11,38 @@ Provides advanced league-wide analytics including:
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-import requests
 import streamlit as st
-from typing import Optional, Dict, List, Tuple
+from typing import Optional
 
 import config
-from scripts.common.bench_analysis import compute_draft_league_bench_data, render_league_bench_analysis
-from scripts.common.error_helpers import get_logger, show_api_error
-from scripts.common.utils import get_current_gameweek, get_draft_points_by_position
-from scripts.common.luck_analysis import calculate_h2h_streaks
-from scripts.common.display_names import attach_display_names
+from scripts.common.bench_analysis import render_league_bench_analysis
+from scripts.common.error_helpers import show_api_error
 from scripts.common.styled_tables import render_styled_table
-from scripts.common.team_strength import build_league_strength, describe_blend
-
-_logger = get_logger("fpl_app.draft.league_analysis")
+from scripts.draft import league_analysis_service as svc
+# The logic lives in the service, which the API reads too; re-exported here
+# for callers and tests that reach it through this module.
+from scripts.draft.league_analysis_service import (  # noqa: F401
+    build_h2h_matrix,
+    build_h2h_points_matrix,
+    build_league_strength,
+    calculate_h2h_streaks,
+    calculate_records,
+    calculate_scoring_stats,
+    calculate_strength_of_schedule,
+    compute_draft_league_bench_data,
+    describe_blend,
+    fetch_league_data,
+    get_current_gameweek,
+    get_draft_points_by_position,
+    get_matches_df,
+    get_team_names,
+    get_team_weekly_scores,
+)
 
 
 # ---------------------------
 # DATA FETCHING
 # ---------------------------
-
-@st.cache_data(ttl=600)
-def fetch_league_data(league_id: int) -> Optional[dict]:
-    """Fetch full league details including matches and entries."""
-    try:
-        url = f"https://draft.premierleague.com/api/league/{league_id}/details"
-        response = requests.get(url, timeout=30)
-        if response.status_code == 200:
-            return response.json()
-    except Exception:
-        _logger.warning("Failed to fetch league data for league %s", league_id, exc_info=True)
-    return None
-
-
-def get_team_names(league_data: dict) -> Dict[int, str]:
-    """Extract team ID to name mapping."""
-    entries = league_data.get("league_entries", [])
-    return {entry["id"]: entry["entry_name"] for entry in entries}
-
-
-def get_matches_df(league_data: dict, team_names: Dict[int, str]) -> pd.DataFrame:
-    """Convert matches to DataFrame with team names."""
-    matches = league_data.get("matches", [])
-    if not matches:
-        return pd.DataFrame()
-
-    rows = []
-    for match in matches:
-        gw = match.get("event")
-        team1_id = match.get("league_entry_1")
-        team2_id = match.get("league_entry_2")
-        team1_pts = match.get("league_entry_1_points", 0)
-        team2_pts = match.get("league_entry_2_points", 0)
-
-        # Skip unplayed matches
-        if team1_pts == 0 and team2_pts == 0:
-            continue
-
-        rows.append({
-            "Gameweek": gw,
-            "Team1_ID": team1_id,
-            "Team1": team_names.get(team1_id, f"Team {team1_id}"),
-            "Team1_Pts": team1_pts,
-            "Team2_ID": team2_id,
-            "Team2": team_names.get(team2_id, f"Team {team2_id}"),
-            "Team2_Pts": team2_pts,
-        })
-
-    return pd.DataFrame(rows)
-
-
-# ---------------------------
-# HEAD-TO-HEAD ANALYSIS
-# ---------------------------
-
-def build_h2h_matrix(matches_df: pd.DataFrame, team_names: Dict[int, str]) -> pd.DataFrame:
-    """
-    Build head-to-head record matrix.
-    Cell (i, j) shows Team i's record vs Team j as "W-D-L".
-    """
-    if matches_df.empty:
-        return pd.DataFrame()
-
-    teams = sorted(set(matches_df["Team1"].tolist() + matches_df["Team2"].tolist()))
-
-    # Initialize records dict
-    records = {team: {opp: {"W": 0, "D": 0, "L": 0} for opp in teams} for team in teams}
-
-    for _, row in matches_df.iterrows():
-        team1, team2 = row["Team1"], row["Team2"]
-        pts1, pts2 = row["Team1_Pts"], row["Team2_Pts"]
-
-        if pts1 > pts2:
-            records[team1][team2]["W"] += 1
-            records[team2][team1]["L"] += 1
-        elif pts1 < pts2:
-            records[team1][team2]["L"] += 1
-            records[team2][team1]["W"] += 1
-        else:
-            records[team1][team2]["D"] += 1
-            records[team2][team1]["D"] += 1
-
-    # Build matrix
-    matrix_data = []
-    for team in teams:
-        row = {"Team": team}
-        for opp in teams:
-            if team == opp:
-                row[opp] = "-"
-            else:
-                r = records[team][opp]
-                row[opp] = f"{r['W']}-{r['D']}-{r['L']}"
-        matrix_data.append(row)
-
-    return pd.DataFrame(matrix_data).set_index("Team")
-
-
-def build_h2h_points_matrix(matches_df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Build head-to-head total points matrix.
-    Cell (i, j) shows total points Team i scored against Team j.
-    """
-    if matches_df.empty:
-        return pd.DataFrame()
-
-    teams = sorted(set(matches_df["Team1"].tolist() + matches_df["Team2"].tolist()))
-
-    # Initialize points dict
-    points = {team: {opp: 0 for opp in teams} for team in teams}
-
-    for _, row in matches_df.iterrows():
-        team1, team2 = row["Team1"], row["Team2"]
-        pts1, pts2 = row["Team1_Pts"], row["Team2_Pts"]
-
-        points[team1][team2] += pts1
-        points[team2][team1] += pts2
-
-    # Build matrix
-    matrix_data = []
-    for team in teams:
-        row = {"Team": team}
-        for opp in teams:
-            if team == opp:
-                row[opp] = "-"
-            else:
-                row[opp] = points[team][opp]
-        matrix_data.append(row)
-
-    return pd.DataFrame(matrix_data).set_index("Team")
-
-
-# ---------------------------
-# SCORING ANALYSIS
-# ---------------------------
-
-def get_team_weekly_scores(matches_df: pd.DataFrame) -> pd.DataFrame:
-    """Get each team's score for each gameweek."""
-    if matches_df.empty:
-        return pd.DataFrame()
-
-    rows = []
-    for _, row in matches_df.iterrows():
-        rows.append({
-            "Team": row["Team1"],
-            "Gameweek": row["Gameweek"],
-            "Points": row["Team1_Pts"],
-            "Opponent": row["Team2"],
-            "Opp_Points": row["Team2_Pts"],
-        })
-        rows.append({
-            "Team": row["Team2"],
-            "Gameweek": row["Gameweek"],
-            "Points": row["Team2_Pts"],
-            "Opponent": row["Team1"],
-            "Opp_Points": row["Team1_Pts"],
-        })
-
-    return pd.DataFrame(rows).sort_values(["Team", "Gameweek"])
-
-
-def calculate_scoring_stats(weekly_scores: pd.DataFrame) -> pd.DataFrame:
-    """Calculate scoring statistics for each team."""
-    if weekly_scores.empty:
-        return pd.DataFrame()
-
-    stats = weekly_scores.groupby("Team").agg(
-        Games=("Points", "count"),
-        Total_Pts=("Points", "sum"),
-        Avg_Pts=("Points", "mean"),
-        Std_Dev=("Points", "std"),
-        Min_Pts=("Points", "min"),
-        Max_Pts=("Points", "max"),
-        Pts_Against=("Opp_Points", "sum"),
-        Avg_Against=("Opp_Points", "mean"),
-    ).reset_index()
-
-    # Calculate consistency score (lower std dev = more consistent)
-    stats["Consistency"] = stats["Avg_Pts"] / (stats["Std_Dev"] + 1)
-
-    # Round values
-    for col in ["Avg_Pts", "Std_Dev", "Avg_Against", "Consistency"]:
-        stats[col] = stats[col].round(2)
-
-    return stats.sort_values("Avg_Pts", ascending=False)
-
 
 def plot_scoring_distribution(weekly_scores: pd.DataFrame) -> Optional[go.Figure]:
     """Create box plot of scoring distribution by team."""
@@ -313,17 +141,7 @@ def plot_weekly_rank_trends(weekly_scores: pd.DataFrame) -> Optional[go.Figure]:
     if weekly_scores.empty:
         return None
 
-    weekly_scores = weekly_scores.copy()
-    weekly_scores["GW_Rank"] = weekly_scores.groupby("Gameweek")["Points"].rank(
-        ascending=False, method="min"
-    ).astype(int)
-
-    # Calculate rolling average (3-GW window) per team for smoother lines
-    weekly_scores = weekly_scores.sort_values(["Team", "Gameweek"])
-    weekly_scores["Rank_Smooth"] = (
-        weekly_scores.groupby("Team")["GW_Rank"]
-        .transform(lambda x: x.rolling(3, min_periods=1).mean())
-    )
+    weekly_scores = svc.weekly_rank_series(weekly_scores)
 
     fig = go.Figure()
 
@@ -356,8 +174,7 @@ def plot_cumulative_points(weekly_scores: pd.DataFrame) -> Optional[go.Figure]:
     if weekly_scores.empty:
         return None
 
-    weekly_scores = weekly_scores.copy().sort_values(["Team", "Gameweek"])
-    weekly_scores["Cumulative_Pts"] = weekly_scores.groupby("Team")["Points"].cumsum()
+    weekly_scores = svc.cumulative_series(weekly_scores)
 
     fig = go.Figure()
 
@@ -404,113 +221,6 @@ def plot_cumulative_points(weekly_scores: pd.DataFrame) -> Optional[go.Figure]:
 # ---------------------------
 # STRENGTH OF SCHEDULE
 # ---------------------------
-
-def calculate_strength_of_schedule(weekly_scores: pd.DataFrame, scoring_stats: pd.DataFrame) -> pd.DataFrame:
-    """
-    Calculate strength of schedule for each team.
-    Based on average points of opponents faced.
-    """
-    if weekly_scores.empty or scoring_stats.empty:
-        return pd.DataFrame()
-
-    # Get opponent average scores
-    opp_avg = scoring_stats.set_index("Team")["Avg_Pts"].to_dict()
-
-    # Calculate SOS for each team
-    sos_data = []
-    for team in weekly_scores["Team"].unique():
-        team_matches = weekly_scores[weekly_scores["Team"] == team]
-        opponents = team_matches["Opponent"].tolist()
-
-        # Average of opponents' season average
-        opp_strengths = [opp_avg.get(opp, 0) for opp in opponents]
-        avg_opp_strength = sum(opp_strengths) / len(opp_strengths) if opp_strengths else 0
-
-        # Actual points scored by opponents against this team
-        avg_opp_actual = team_matches["Opp_Points"].mean()
-
-        sos_data.append({
-            "Team": team,
-            "Opp_Avg_Season": round(avg_opp_strength, 2),
-            "Opp_Avg_vs_Team": round(avg_opp_actual, 2),
-            "Difficulty_Delta": round(avg_opp_actual - avg_opp_strength, 2),
-        })
-
-    sos_df = pd.DataFrame(sos_data)
-
-    # Rank by opponent strength (higher = harder schedule)
-    sos_df["SOS_Rank"] = sos_df["Opp_Avg_Season"].rank(ascending=False).astype(int)
-
-    return sos_df.sort_values("SOS_Rank")
-
-
-# ---------------------------
-# RECORDS & STREAKS
-# ---------------------------
-
-def calculate_records(matches_df: pd.DataFrame, weekly_scores: pd.DataFrame) -> dict:
-    """Calculate various league records."""
-    if matches_df.empty or weekly_scores.empty:
-        return {}
-
-    records = {}
-
-    # Highest single gameweek score
-    max_idx = weekly_scores["Points"].idxmax()
-    max_row = weekly_scores.loc[max_idx]
-    records["highest_score"] = {
-        "team": max_row["Team"],
-        "points": max_row["Points"],
-        "gameweek": max_row["Gameweek"],
-        "opponent": max_row["Opponent"]
-    }
-
-    # Lowest single gameweek score
-    min_idx = weekly_scores["Points"].idxmin()
-    min_row = weekly_scores.loc[min_idx]
-    records["lowest_score"] = {
-        "team": min_row["Team"],
-        "points": min_row["Points"],
-        "gameweek": min_row["Gameweek"],
-        "opponent": min_row["Opponent"]
-    }
-
-    # Biggest win margin
-    matches_df = matches_df.copy()
-    matches_df["Margin"] = abs(matches_df["Team1_Pts"] - matches_df["Team2_Pts"])
-    max_margin_idx = matches_df["Margin"].idxmax()
-    max_margin = matches_df.loc[max_margin_idx]
-
-    if max_margin["Team1_Pts"] > max_margin["Team2_Pts"]:
-        winner, loser = max_margin["Team1"], max_margin["Team2"]
-        w_pts, l_pts = max_margin["Team1_Pts"], max_margin["Team2_Pts"]
-    else:
-        winner, loser = max_margin["Team2"], max_margin["Team1"]
-        w_pts, l_pts = max_margin["Team2_Pts"], max_margin["Team1_Pts"]
-
-    records["biggest_win"] = {
-        "winner": winner,
-        "loser": loser,
-        "score": f"{w_pts}-{l_pts}",
-        "margin": max_margin["Margin"],
-        "gameweek": max_margin["Gameweek"]
-    }
-
-    # Closest match
-    min_margin_idx = matches_df[matches_df["Margin"] > 0]["Margin"].idxmin()
-    min_margin = matches_df.loc[min_margin_idx]
-    records["closest_match"] = {
-        "team1": min_margin["Team1"],
-        "team2": min_margin["Team2"],
-        "score": f"{min_margin['Team1_Pts']}-{min_margin['Team2_Pts']}",
-        "margin": min_margin["Margin"],
-        "gameweek": min_margin["Gameweek"]
-    }
-
-    return records
-
-
-
 
 # ---------------------------
 # MAIN PAGE
@@ -564,9 +274,10 @@ def _positional_card(label: str, score: float, rank, n_teams: int, accent: str) 
 def _render_power_rankings(league_id, current_gw):
     """Render the Power Rankings tab body."""
     with st.spinner("Scoring every roster in the league..."):
-        team_df, player_df = build_league_strength(league_id, current_gw)
+        pr = svc.power_rankings(league_id, current_gw)
+    team_df = pr["table"]
 
-    if team_df.empty:
+    if team_df is None:
         st.info(
             "No power rankings yet — this needs drafted rosters. If your league has "
             "drafted, the FPL Draft API may be temporarily unavailable."
@@ -579,16 +290,8 @@ def _render_power_rankings(league_id, current_gw):
         f"**{describe_blend(current_gw)}**."
     )
 
-    # Highlight the user's own team. element-status keys rosters by `owner`, which is
-    # the entry_id — the same ID config exposes — so this compares directly.
-    my_team_name = None
-    try:
-        my_id = int(config.FPL_DRAFT_TEAM_ID)
-        mine = team_df[team_df["Team_ID"] == my_id]
-        if not mine.empty:
-            my_team_name = mine["Team_Name"].iloc[0]
-    except (TypeError, ValueError, AttributeError):
-        pass
+    # The user's own team: element-status keys rosters by `owner`, the entry_id.
+    my_team_name = pr["mine"]
 
     n_teams = len(team_df)
     display = team_df.rename(columns={"Team_Name": "Team", "Injury_Cost": "Inj. Cost"})
@@ -621,28 +324,11 @@ def _render_power_rankings(league_id, current_gw):
                         unsafe_allow_html=True,
                     )
 
-            squad = player_df[player_df["Team_ID"] == team["Team_ID"]].copy()
-            if squad.empty:
+            squad = pr["squads"].get(team["Team_Name"])
+            if squad is None:
                 continue
-            squad = squad.sort_values("Player_Strength", ascending=False)
-            squad["Strength"] = squad["Player_Strength"] * 100
-            squad["Pos"] = squad["Position"].map(
-                {"G": "GK", "D": "DEF", "M": "MID", "F": "FWD"}
-            )
-            squad["Status"] = [
-                "Fit" if g <= 0 else f"Out ~{int(g)} GW{'s' if g != 1 else ''}"
-                for g in squad["GWs_Missed"]
-            ]
-            squad["Pts/Start"] = squad["PPS"]
-            # The strength frame's `Player` is the full legal name from
-            # `pull_fpl_player_stats`, so this breakdown read "Rúben dos Santos
-            # Gato Alves Dias". `Player` stays on the frame for matching.
-            squad = attach_display_names(squad)
             render_styled_table(
-                squad[["Display_Name", "Pos", "Team", "Strength", "Pts/Start",
-                       "form", "Status"]]
-                .rename(columns={"Display_Name": "Player", "Team": "Club",
-                                 "form": "Form"}),
+                squad,
                 col_formats={"Strength": "{:.0f}", "Pts/Start": "{:.1f}", "Form": "{:.1f}"},
                 positive_color_cols=["Strength"],
                 font_size=13,
@@ -957,33 +643,9 @@ def show_draft_league_analysis_page():
                 key="draft_league_pos_view"
             )
 
-            pos_cols = ["GK", "DEF", "MID", "FWD"]
-
-            # Calculate league averages
-            avg_row = {"Team": "League Average"}
-            for col in pos_cols:
-                avg_row[col] = round(pos_df[col].mean(), 1)
-            avg_row["Total"] = round(pos_df["Total"].mean(), 1)
-
-            display_df = pos_df.copy()
-
-            if view_mode == "Percentage":
-                for _, row in display_df.iterrows():
-                    total = row["Total"]
-                    if total > 0:
-                        for col in pos_cols:
-                            display_df.at[_, col] = round(row[col] / total * 100, 1)
-                    else:
-                        for col in pos_cols:
-                            display_df.at[_, col] = 0.0
-                display_df["Total"] = 100.0
-
-                # Recalculate avg for percentage view
-                avg_total = avg_row["Total"]
-                if avg_total > 0:
-                    for col in pos_cols:
-                        avg_row[col] = round(avg_row[col] / avg_total * 100, 1)
-                avg_row["Total"] = 100.0
+            pos_cols = svc.POSITIONS
+            pt = svc.position_table(pos_df, percentage=(view_mode == "Percentage"))
+            display_df, avg_row = pt["rows"], pt["average"]
 
             # Append league average row
             avg_df = pd.DataFrame([avg_row])
@@ -1112,7 +774,7 @@ def show_draft_league_analysis_page():
         st.caption("How effectively does each manager choose their starting lineup?")
 
         with st.spinner("Analyzing bench decisions across the league..."):
-            league_bench = compute_draft_league_bench_data(league_id, current_gw - 1 if current_gw else 0)
+            league_bench = svc.league_bench(league_id, current_gw)
 
         if league_bench:
             render_league_bench_analysis(league_bench, is_classic=False)
