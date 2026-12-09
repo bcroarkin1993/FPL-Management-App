@@ -116,3 +116,29 @@ class TestRenderLeagueSnapshotsIsResilient:
             main._render_league_snapshots()
         rendered = " ".join(str(c) for c in mock_streamlit["markdown"].call_args_list)
         assert "classic" in rendered
+
+
+class TestHomeLists:
+    def _bootstrap(self):
+        return {"teams": [{"id": 1, "short_name": "MUN", "code": 1}],
+                "elements": [
+                    {"id": 1, "first_name": "Bruno", "second_name": "Borges Fernandes", "web_name": "B.Fernandes",
+                     "team": 1, "element_type": 3, "form": "9.0", "total_points": 90, "status": "d",
+                     "news": "Knock - 75% chance of playing"},
+                    {"id": 2, "first_name": "Ollie", "second_name": "Watkins", "web_name": "Watkins",
+                     "team": 1, "element_type": 4, "form": "1.0", "total_points": 80, "status": "u",
+                     "news": "Has joined Al Hilal permanently"},
+                ]}
+
+    def test_names_are_display_names_not_web_names(self):
+        with patch.object(app_home_service, "get_classic_bootstrap_static", return_value=self._bootstrap()):
+            assert app_home_service.in_form()[0]["name"] == "Bruno Fernandes"
+
+    def test_a_departed_player_is_not_on_the_injury_watchlist(self):
+        with patch.object(app_home_service, "get_classic_bootstrap_static", return_value=self._bootstrap()):
+            names = [r["name"] for r in app_home_service.injuries()]
+        assert names == ["Bruno Fernandes"]
+
+    def test_a_live_status_that_cannot_be_read_is_not_reported_as_upcoming(self):
+        with patch.object(app_home_service, "is_gameweek_live", side_effect=RuntimeError("down")):
+            assert app_home_service.hero(15)["live"] is None

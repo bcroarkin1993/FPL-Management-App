@@ -297,7 +297,7 @@ def _render_fixtures(gw):
             if kickoff_str:
                 dt_utc = datetime.fromisoformat(kickoff_str.replace("Z", "+00:00"))
                 dt_et = dt_utc.astimezone(TZ_ET)
-                kickoff_display = dt_et.strftime("%-m/%-d %-I:%M %p EST")
+                kickoff_display = dt_et.strftime("%-m/%-d %-I:%M %p %Z")
             else:
                 kickoff_display = ""
 

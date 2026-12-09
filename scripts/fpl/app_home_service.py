@@ -13,6 +13,8 @@ from typing import Any, Dict, List, Optional
 import requests
 
 import config
+from scripts.common.injury_helpers import is_departed
+from scripts.common.text_helpers import to_display_name
 from scripts.common.utils import (get_classic_bootstrap_static, get_classic_or_h2h_league_standings,
                                   get_draft_league_details, is_gameweek_live)
 
@@ -35,7 +37,7 @@ def fixtures(gw: int) -> List[Dict[str, Any]]:
     if not bootstrap:
         raise RuntimeError("Could not load fixture data.")
     teams = {t["id"]: t for t in bootstrap["teams"]}
-    players = {p["id"]: p.get("web_name", "?") for p in bootstrap.get("elements", [])}
+    players = {p["id"]: display_name(p) for p in bootstrap.get("elements", [])}
     resp = requests.get(f"https://fantasy.premierleague.com/api/fixtures/?event={gw}", timeout=15)
     resp.raise_for_status()
     out = []
@@ -183,8 +185,13 @@ def league_cards() -> Dict[str, Any]:
     return {"configured": configured, "failed": failed, "cards": cards}
 
 
+def display_name(p: dict) -> str:
+    """The common name ("Bruno Fernandes"), never FPL's abbreviated web_name."""
+    return to_display_name(p.get("first_name", ""), p.get("second_name", ""), p.get("web_name", "")) or p.get("web_name", "?")
+
+
 def _player_row(p: dict, teams: Dict[int, str]) -> Dict[str, Any]:
-    return {"name": p.get("web_name", "?"), "team": teams.get(p.get("team"), "?"),
+    return {"name": display_name(p), "team": teams.get(p.get("team"), "?"),
             "position": POSITIONS.get(p.get("element_type"), "?"),
             "form": float(p.get("form", 0) or 0), "points": p.get("total_points", 0)}
 
@@ -199,12 +206,17 @@ def in_form(limit: int = 10) -> List[Dict[str, Any]]:
 
 
 def injuries(limit: int = 10) -> List[Dict[str, Any]]:
-    """Flagged players with news, out before doubtful, then by points."""
+    """Flagged players with news, out before doubtful, then by points.
+
+    A player who has left the league is not injured: FPL files a loan or a
+    sale under the same status codes, and 105 of 198 flagged rows were
+    departures when this was measured (2026-12-09)."""
     bootstrap = get_classic_bootstrap_static()
     if not bootstrap or not bootstrap.get("elements"):
         raise RuntimeError("Could not load player data.")
     teams = {t["id"]: t["short_name"] for t in bootstrap.get("teams", [])}
-    flagged = [p for p in bootstrap["elements"] if p.get("status") in OUT_STATUSES + ("d",) and p.get("news")]
+    flagged = [p for p in bootstrap["elements"]
+               if p.get("status") in OUT_STATUSES + ("d",) and p.get("news") and not is_departed(p.get("news"))]
     order = {"i": 0, "s": 0, "n": 0, "u": 0, "d": 1}
     flagged.sort(key=lambda p: (order.get(p.get("status"), 2), -p.get("total_points", 0)))
     return [{**_player_row(p, teams), "status": "out" if p.get("status") in OUT_STATUSES else "doubt",
