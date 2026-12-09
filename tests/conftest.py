@@ -51,6 +51,10 @@ os.environ["FPL_DRAFT_LEAGUE_ID"] = "12345"
 os.environ["FPL_DRAFT_TEAM_ID"] = "67890"
 os.environ["FPL_CLASSIC_TEAM_ID"] = "11111"
 os.environ["FPL_CLASSIC_LEAGUE_IDS"] = "99999:Test League"
+# Set, and empty, so config.py's load_dotenv() cannot fill it from .env: the
+# Alert Settings smoke test "presses" every Test button, and with the real
+# webhook loaded each suite run posted four [TEST] messages to Discord.
+os.environ["DISCORD_WEBHOOK_URL"] = ""
 
 
 # =====================================================================
@@ -573,3 +577,36 @@ def _league_settings_are_scratch(tmp_path, monkeypatch):
     if real.exists():
         shutil.copy(real, scratch)
     monkeypatch.setattr(league_config, "_find_config_path", lambda: scratch)
+
+
+@pytest.fixture(autouse=True)
+def _alert_settings_are_scratch(tmp_path, monkeypatch):
+    """Every test reads and writes a throwaway copy of alert_settings.json,
+    for the reason given above: a smoke test presses Save and Reset."""
+    import shutil
+    from scripts.common import alert_config
+    folder = tmp_path.parent / (tmp_path.name + "_alerts")
+    folder.mkdir(exist_ok=True)
+    scratch = folder / "alert_settings.json"
+    real = alert_config._find_config_path()
+    if real.exists():
+        shutil.copy(real, scratch)
+    monkeypatch.setattr(alert_config, "_find_config_path", lambda: scratch)
+
+
+@pytest.fixture(autouse=True)
+def _no_test_reaches_discord(monkeypatch):
+    """Refuse any real request to Discord, below every requests wrapper.
+
+    An empty DISCORD_WEBHOOK_URL is the first line; this is the second, for a
+    test that sets a webhook of its own and forgets to mock the post.
+    """
+    import requests.adapters
+    real_send = requests.adapters.HTTPAdapter.send
+
+    def send(self, request, *args, **kwargs):
+        if "discord" in (request.url or "").lower():
+            raise AssertionError(f"a test tried to post to Discord: {request.url}")
+        return real_send(self, request, *args, **kwargs)
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
