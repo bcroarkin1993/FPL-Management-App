@@ -66,7 +66,7 @@ class TestShowLeagueWrappedPageSeasonNotConcludedGuard:
         }
         with patch("scripts.draft.league_wrapped.get_draft_league_details", return_value=league_data), \
              patch("scripts.draft.league_wrapped.is_season_complete", return_value=False), \
-             patch("scripts.draft.league_wrapped.build_draft_history_df") as mock_history:
+             patch("scripts.draft.wrapped_service.build_draft_history_df") as mock_history:
             from scripts.draft.league_wrapped import show_league_wrapped_page
             show_league_wrapped_page()  # should not raise
         mock_history.assert_not_called()
@@ -161,18 +161,18 @@ class TestShowLeagueWrappedPageAutoArchive:
         })
         with patch("scripts.draft.league_wrapped.get_draft_league_details", return_value=league_data), \
              patch("scripts.draft.league_wrapped.is_season_complete", return_value=True), \
-             patch("scripts.draft.league_wrapped.get_current_gameweek", return_value=1), \
-             patch("scripts.draft.league_wrapped.build_draft_history_df", return_value=history_df), \
-             patch("scripts.draft.league_wrapped.compute_draft_league_bench_data", return_value=[]), \
-             patch("scripts.draft.league_wrapped._compute_league_superlatives", return_value={}), \
-             patch("scripts.draft.league_wrapped._compute_gw_highlights", return_value={}), \
-             patch("scripts.draft.league_wrapped._compute_league_draft_board", return_value={}), \
-             patch("scripts.draft.league_wrapped._compute_league_transfer_stats", return_value={}), \
-             patch("scripts.draft.league_wrapped._compute_top_players", return_value={}), \
-             patch("scripts.draft.league_wrapped.get_team_names", return_value={}), \
-             patch("scripts.draft.league_wrapped.get_matches_df", return_value=pd.DataFrame()), \
+             patch("scripts.draft.wrapped_service.get_current_gameweek", return_value=1), \
+             patch("scripts.draft.wrapped_service.build_draft_history_df", return_value=history_df), \
+             patch("scripts.draft.wrapped_service.compute_draft_league_bench_data", return_value=[]), \
+             patch("scripts.draft.wrapped_service._compute_league_superlatives", return_value={}), \
+             patch("scripts.draft.wrapped_service._compute_gw_highlights", return_value={}), \
+             patch("scripts.draft.wrapped_service._compute_league_draft_board", return_value={}), \
+             patch("scripts.draft.wrapped_service._compute_league_transfer_stats", return_value={}), \
+             patch("scripts.draft.wrapped_service._compute_top_players", return_value={}), \
+             patch("scripts.draft.wrapped_service.get_team_names", return_value={}), \
+             patch("scripts.draft.wrapped_service.get_matches_df", return_value=pd.DataFrame()), \
              patch("scripts.draft.league_wrapped.list_archived_seasons", return_value=[]), \
-             patch("scripts.draft.league_wrapped.save_archived_season") as mock_save, \
+             patch("scripts.draft.wrapped_service.save_archived_season") as mock_save, \
              patch("scripts.draft.league_wrapped.generate_league_wrapped_pdf", return_value=b""):
             from scripts.draft.league_wrapped import show_league_wrapped_page
             show_league_wrapped_page()

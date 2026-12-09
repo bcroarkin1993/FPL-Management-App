@@ -53,6 +53,15 @@ from scripts.common.wrapped_archive import (
 
 _logger = get_logger("fpl_app.draft.league_wrapped")
 
+# The compute half lives in wrapped_service (shared with the API); these are
+# the names this page has always used for it.
+from scripts.draft import wrapped_service  # noqa: E402
+from scripts.draft.wrapped_service import (  # noqa: E402,F401
+    _build_player_ownership, _compute_gw_highlights, _compute_h2h_matrix_df,
+    _compute_league_awards_list, _compute_league_draft_board, _compute_league_transfer_stats,
+    _compute_top_players, _fpl_display_name, _h2h_df_to_dict, _standings_list_from_league_data,
+)
+
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
@@ -76,18 +85,6 @@ _TEAM_COLORS = [
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-def _fpl_display_name(info: dict) -> str:
-    """The rendered name from a `player_map` entry.
-
-    This was a heuristic -- "use web_name when it has more than one word, else
-    the full name" -- which gets "Bruno Fernandes" right and
-    "Rúben dos Santos Gato Alves Dias" wrong, because his web_name is the
-    single word "Dias". `get_fpl_player_mapping` now carries the app's
-    `Display_Name` from `to_display_name`, so there is nothing to approximate.
-    """
-    return display_of(info)
-
 
 # ---------------------------------------------------------------------------
 # UI helpers
@@ -132,201 +129,9 @@ def _mini_card(label: str, value: str, detail: str = "", accent: str = _PURPLE) 
 # Data: GW highlights
 # ---------------------------------------------------------------------------
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def _compute_gw_highlights(league_id: int, max_gw: int) -> Dict:
-    """Compute notable GW moments across the entire league."""
-    league_data = get_draft_league_details(league_id)
-    if not league_data:
-        return {}
-
-    history_df = build_draft_history_df(league_id)
-    if history_df is None or history_df.empty:
-        return {}
-
-    matches = league_data.get("matches", [])
-    entries = league_data.get("league_entries", [])
-    entry_names = {e["id"]: e["entry_name"] for e in entries}
-
-    played = history_df[history_df["GW_Points"] > 0].copy()
-    if played.empty:
-        return {}
-
-    # Highest / lowest scoring GW
-    high_idx = played["GW_Points"].idxmax()
-    low_idx = played["GW_Points"].idxmin()
-    highest_gw = {
-        "team": played.loc[high_idx, "Team"],
-        "gw": int(played.loc[high_idx, "Gameweek"]),
-        "score": int(played.loc[high_idx, "GW_Points"]),
-    }
-    lowest_gw = {
-        "team": played.loc[low_idx, "Team"],
-        "gw": int(played.loc[low_idx, "Gameweek"]),
-        "score": int(played.loc[low_idx, "GW_Points"]),
-    }
-
-    # Biggest blowout (largest margin of victory in a single match)
-    biggest_blowout = {}
-    max_margin = -1
-    for match in matches:
-        pts1 = match.get("league_entry_1_points", 0) or 0
-        pts2 = match.get("league_entry_2_points", 0) or 0
-        if pts1 == 0 and pts2 == 0:
-            continue
-        margin = abs(pts1 - pts2)
-        if margin > max_margin:
-            max_margin = margin
-            t1 = entry_names.get(match.get("league_entry_1"), "?")
-            t2 = entry_names.get(match.get("league_entry_2"), "?")
-            if pts1 >= pts2:
-                biggest_blowout = {"winner": t1, "loser": t2, "score1": pts1, "score2": pts2,
-                                   "gw": match.get("event", 0), "margin": margin}
-            else:
-                biggest_blowout = {"winner": t2, "loser": t1, "score1": pts2, "score2": pts1,
-                                   "gw": match.get("event", 0), "margin": margin}
-
-    # Biggest single-GW league-position swing
-    biggest_swing: Dict = {}
-    if "League_Position" in history_df.columns:
-        swing_df = history_df.sort_values(["Team", "Gameweek"]).copy()
-        swing_df["Pos_Delta"] = swing_df.groupby("Team")["League_Position"].diff().abs()
-        swing_df = swing_df.dropna(subset=["Pos_Delta"])
-        if not swing_df.empty:
-            sw_idx = swing_df["Pos_Delta"].idxmax()
-            sw_team = swing_df.loc[sw_idx, "Team"]
-            sw_gw = int(swing_df.loc[sw_idx, "Gameweek"])
-            prev = history_df[(history_df["Team"] == sw_team) & (history_df["Gameweek"] == sw_gw - 1)]
-            curr = history_df[(history_df["Team"] == sw_team) & (history_df["Gameweek"] == sw_gw)]
-            from_rank = int(prev["League_Position"].values[0]) if len(prev) > 0 else "?"
-            to_rank = int(curr["League_Position"].values[0]) if len(curr) > 0 else "?"
-            direction = "📈" if isinstance(to_rank, int) and isinstance(from_rank, int) and to_rank < from_rank else "📉"
-            biggest_swing = {
-                "team": sw_team,
-                "gw": sw_gw,
-                "swing": int(swing_df.loc[sw_idx, "Pos_Delta"]),
-                "from_rank": from_rank,
-                "to_rank": to_rank,
-                "direction": direction,
-            }
-
-    return {
-        "highest_gw": highest_gw,
-        "lowest_gw": lowest_gw,
-        "biggest_blowout": biggest_blowout,
-        "biggest_rank_swing": biggest_swing,
-    }
-
-
 # ---------------------------------------------------------------------------
 # Data: Season's top players
 # ---------------------------------------------------------------------------
-
-def _build_player_ownership(league_id: int) -> Dict[str, str]:
-    """Returns {normalized_web_name: team_name} crediting ownership to the team that held
-    the player the most gameweeks (total_points as tiebreaker).
-
-    Keyed by normalized web_name (not element_id) because Classic and Draft FPL APIs assign
-    different element IDs to the same player — web_name is consistent across both APIs.
-    """
-    team_players = get_draft_team_players_with_points(league_id)
-    # norm_name → (gw_count, total_points, team_name)
-    best: Dict[str, tuple] = {}
-    for team_name, players in team_players.items():
-        for p in players:
-            web_name = p.get("player", "")  # stored as web_name from Draft bootstrap-static
-            if not web_name:
-                continue
-            norm = canonical_normalize(web_name)
-            gw = p.get("gw_count", 0)
-            pts = p.get("total_points", 0)
-            prev = best.get(norm)
-            if prev is None or (gw, pts) > (prev[0], prev[1]):
-                best[norm] = (gw, pts, team_name)
-    return {norm: v[2] for norm, v in best.items()}
-
-
-@st.cache_data(ttl=3600, show_spinner=False)
-def _compute_top_players(league_id: int, max_gw: int) -> Dict:
-    """Global FPL award winners and position leaderboards with league ownership context."""
-    try:
-        fpl_stats = pull_fpl_player_stats()
-    except Exception:
-        _logger.warning("Failed to fetch player stats for top players section", exc_info=True)
-        return {}
-
-    if fpl_stats.empty:
-        return {}
-
-    try:
-        ownership = _build_player_ownership(league_id)  # {normalized_web_name: team_name}
-    except Exception:
-        _logger.warning("Failed to build ownership map", exc_info=True)
-        ownership = {}
-
-    def _get_owner(web_name: str) -> Optional[str]:
-        if not web_name:
-            return None
-        norm = canonical_normalize(web_name)
-        owner = ownership.get(norm)
-        if owner:
-            return owner
-        # Fallback: match on surname only (handles single-word web_name variants)
-        last = norm.split()[-1] if norm else ""
-        if last:
-            for key, val in ownership.items():
-                if key.split()[-1] == last:
-                    return val
-        return None
-
-    def _pinfo(row) -> Dict:
-        eid = int(row["id"])
-        web = str(row.get("web_name", "")).strip()
-        full = str(row.get("player", "")).strip()
-        display_name = web if len(web.split()) > 1 else full
-        return {
-            "id": eid,
-            "name": display_name,
-            "club": str(row.get("team_name_abbrv", row.get("team_name", "?"))),
-            "owned_by": _get_owner(web or full),
-        }
-
-    awards: Dict[str, Dict] = {}
-
-    row = fpl_stats.loc[fpl_stats["total_points"].idxmax()]
-    awards["points_leader"] = {**_pinfo(row), "stat_value": int(row["total_points"]), "stat_label": "pts"}
-
-    row = fpl_stats.loc[fpl_stats["goals_scored"].idxmax()]
-    awards["golden_boot"] = {**_pinfo(row), "stat_value": int(row["goals_scored"]), "stat_label": "goals"}
-
-    gks = fpl_stats[fpl_stats["position_abbrv"] == "GKP"]
-    if not gks.empty:
-        row = gks.loc[gks["clean_sheets"].idxmax()]
-        awards["golden_glove"] = {**_pinfo(row), "stat_value": int(row["clean_sheets"]), "stat_label": "clean sheets"}
-
-    row = fpl_stats.loc[fpl_stats["assists"].idxmax()]
-    awards["assist_king"] = {**_pinfo(row), "stat_value": int(row["assists"]), "stat_label": "assists"}
-
-    row = fpl_stats.loc[fpl_stats["bonus"].idxmax()]
-    awards["bonus_king"] = {**_pinfo(row), "stat_value": int(row["bonus"]), "stat_label": "bonus pts"}
-
-    # Top 5 per position by total_points
-    pos_abbrvs = [("GKP", "GK"), ("DEF", "DEF"), ("MID", "MID"), ("FWD", "FWD")]
-    by_position: Dict[str, List[Dict]] = {}
-    for abbrv, label in pos_abbrvs:
-        subset = fpl_stats[fpl_stats["position_abbrv"] == abbrv].nlargest(5, "total_points")
-        entries = []
-        for _, r in subset.iterrows():
-            entries.append({
-                **_pinfo(r),
-                "total_points": int(r["total_points"]),
-                "goals": int(r["goals_scored"]),
-                "assists": int(r["assists"]),
-                "clean_sheets": int(r["clean_sheets"]),
-            })
-        by_position[label] = entries
-
-    return {"awards": awards, "by_position": by_position}
-
 
 # ---------------------------------------------------------------------------
 # Render: Season's top players
@@ -425,251 +230,13 @@ def _render_top_players(data: Dict) -> None:
 # Data: League draft board (all teams)
 # ---------------------------------------------------------------------------
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def _compute_league_draft_board(league_id: int) -> Dict:
-    """
-    League-wide draft analysis: top 5 steals, top 5 busts across all teams,
-    plus per-team pick summary.
-    """
-    league_data = get_draft_league_details(league_id)
-    if not league_data:
-        return {}
-
-    entries = league_data.get("league_entries", [])
-    num_teams = len(entries)
-    if num_teams == 0:
-        return {}
-
-    try:
-        draft_url = f"https://draft.premierleague.com/api/draft/{league_id}/choices"
-        choices_raw = requests.get(draft_url, timeout=30).json().get("choices", [])
-    except Exception:
-        _logger.warning("Failed to fetch draft choices for league %s", league_id, exc_info=True)
-        return {}
-
-    if not choices_raw:
-        return {}
-
-    try:
-        fpl_stats = pull_fpl_player_stats()
-    except Exception:
-        fpl_stats = pd.DataFrame()
-
-    player_map = get_fpl_player_mapping()
-
-    pts_lookup: Dict[str, int] = {}
-    if not fpl_stats.empty:
-        for _, row in fpl_stats.iterrows():
-            pts_lookup[canonical_normalize(str(row.get("player", "")))] = int(row.get("total_points", 0))
-
-    def _get_pts(player_id: int) -> int:
-        info = player_map.get(player_id, {})
-        name = info.get("Player", "")
-        if not name:
-            return 0
-        norm = canonical_normalize(name)
-        pts = pts_lookup.get(norm, 0)
-        if pts == 0 and norm:
-            last = norm.split()[-1]
-            for k, v in pts_lookup.items():
-                if k.split()[-1] == last:
-                    return v
-        return pts
-
-    # Parse all choices
-    all_choices = []
-    for idx, c in enumerate(choices_raw):
-        pid = c.get("element")
-        ename = c.get("entry_name", "")
-        if not pid:
-            continue
-        r = idx // num_teams + 1
-        pick_in_round = idx % num_teams + 1
-        all_choices.append({
-            "overall": idx + 1,
-            "round": r,
-            "pick": pick_in_round,
-            "player_id": int(pid),
-            "entry_name": ename,
-        })
-
-    if not all_choices:
-        return {}
-
-    # Round averages
-    round_pts: Dict[int, List[int]] = {}
-    for c in all_choices:
-        pts = _get_pts(c["player_id"])
-        round_pts.setdefault(c["round"], []).append(pts)
-    round_avg = {r: sum(v) / len(v) for r, v in round_pts.items()}
-
-    # Grade each pick
-    all_picks = []
-    for c in all_choices:
-        pts = _get_pts(c["player_id"])
-        avg = round_avg.get(c["round"], pts)
-        delta = pts - avg
-        if delta >= 30:
-            grade = "Steal 🔥"
-        elif delta >= 10:
-            grade = "Value ✅"
-        elif delta >= -10:
-            grade = "Fair ⚖️"
-        elif delta >= -30:
-            grade = "Miss 📉"
-        else:
-            grade = "Bust 💀"
-        info = player_map.get(c["player_id"], {})
-        all_picks.append({
-            "team": c["entry_name"],
-            "round": c["round"],
-            "pick": c["pick"],
-            "player": _fpl_display_name(info) or f"ID {c['player_id']}",
-            "position": info.get("Position", ""),
-            "pts": pts,
-            "avg": round(avg, 1),
-            "delta": round(delta, 1),
-            "grade": grade,
-        })
-
-    steals = sorted([p for p in all_picks if p["grade"] == "Steal 🔥"], key=lambda x: -x["delta"])[:5]
-    busts = sorted([p for p in all_picks if p["grade"] == "Bust 💀"], key=lambda x: x["delta"])[:5]
-
-    # Per-team draft stats: count of each grade
-    team_grades: Dict[str, Dict[str, int]] = {}
-    for p in all_picks:
-        team_grades.setdefault(p["team"], {"Steal 🔥": 0, "Value ✅": 0, "Fair ⚖️": 0, "Miss 📉": 0, "Bust 💀": 0})
-        team_grades[p["team"]][p["grade"]] = team_grades[p["team"]].get(p["grade"], 0) + 1
-
-    return {"steals": steals, "busts": busts, "team_grades": team_grades}
-
-
 # ---------------------------------------------------------------------------
 # Data: League transfer stats
 # ---------------------------------------------------------------------------
 
-@st.cache_data(ttl=3600, show_spinner=False)
-def _compute_league_transfer_stats(league_id: int, max_gw: int) -> Dict:
-    """
-    League-wide transfer analysis: activity leaderboard, best/worst moves, most in/out.
-    """
-    league_data = get_draft_league_details(league_id)
-    if not league_data:
-        return {}
-
-    entries = league_data.get("league_entries", [])
-    raw_to_league = {e.get("entry_id"): e["id"] for e in entries if e.get("entry_id")}
-    league_to_name = {e["id"]: e["entry_name"] for e in entries}
-
-    player_map = get_fpl_player_mapping()
-    all_tx = get_waiver_transactions_up_to_gameweek(league_id, max_gw)
-
-    # Pre-compute GW live points for all GWs (SQLite-cached for finished GWs)
-    gw_cache: Dict[int, Dict[int, int]] = {}
-    for gw in range(1, max_gw + 1):
-        gw_cache[gw] = _get_draft_gw_live_points(gw)
-
-    def _pts_after(el_id: int, from_gw: int, window: int = 0) -> int:
-        end = (from_gw + window) if window > 0 else max_gw
-        return sum(gw_cache.get(g, {}).get(el_id, 0) for g in range(from_gw + 1, min(end, max_gw) + 1))
-
-    def _player_name(el_id: int) -> str:
-        info = player_map.get(el_id, {})
-        return _fpl_display_name(info) or f"Player {el_id}"
-
-    per_team: Dict[str, int] = {}
-    most_in: Dict[str, int] = {}
-    most_out: Dict[str, int] = {}
-
-    best_net = float("-inf")
-    best_transfer: Dict = {}
-    worst_kept = float("-inf")
-    worst_transfer: Dict = {}
-
-    for tx in all_tx:
-        if tx.get("result") != "a":
-            continue
-        el_in = tx.get("element_in")
-        el_out = tx.get("element_out")
-        trade_gw = tx.get("event", 0)
-        raw_eid = tx.get("entry")
-        if not el_in or not el_out:
-            continue
-
-        league_eid = raw_to_league.get(raw_eid, raw_eid)
-        team_name = league_to_name.get(league_eid, f"Team {raw_eid}")
-
-        per_team[team_name] = per_team.get(team_name, 0) + 1
-        most_in[_player_name(el_in)] = most_in.get(_player_name(el_in), 0) + 1
-        most_out[_player_name(el_out)] = most_out.get(_player_name(el_out), 0) + 1
-
-        pts_in = _pts_after(el_in, trade_gw)
-        pts_out = _pts_after(el_out, trade_gw)
-        net = pts_in - pts_out
-
-        if net > best_net:
-            best_net = net
-            best_transfer = {
-                "team": team_name,
-                "player_in": _player_name(el_in),
-                "player_out": _player_name(el_out),
-                "gw": trade_gw,
-                "pts_in": pts_in,
-                "pts_out": pts_out,
-                "net": net,
-            }
-
-        # Worst drop: player dropped who then scored the most
-        pts_out_season = _pts_after(el_out, trade_gw)
-        if pts_out_season > worst_kept:
-            worst_kept = pts_out_season
-            worst_transfer = {
-                "team": team_name,
-                "player_out": _player_name(el_out),
-                "player_in": _player_name(el_in),
-                "gw": trade_gw,
-                "pts_out_after": pts_out_season,
-            }
-
-    return {
-        "per_team": dict(sorted(per_team.items(), key=lambda x: -x[1])),
-        "best_transfer": best_transfer,
-        "worst_transfer": worst_transfer,
-        "most_in": sorted(most_in.items(), key=lambda x: -x[1])[:5],
-        "most_out": sorted(most_out.items(), key=lambda x: -x[1])[:5],
-    }
-
-
 # ---------------------------------------------------------------------------
 # Part 1: League Champion
 # ---------------------------------------------------------------------------
-
-def _standings_list_from_league_data(league_data: dict) -> List[Dict]:
-    """Final standings as a flat list of {rank,team,w,d,l,league_pts,pts_for,
-    pts_against,pts_diff} dicts — the same shape the archive stores, and what
-    _render_archived_champion_banner() reads back. Used to snapshot the live
-    season into the archive."""
-    standings = league_data.get("standings", [])
-    entries = league_data.get("league_entries", [])
-    if not standings or not entries:
-        return []
-    entry_names = {e["id"]: e["entry_name"] for e in entries}
-    rows = []
-    for row in sorted(standings, key=lambda s: s.get("rank", 999)):
-        w = row.get("matches_won", 0)
-        d = row.get("matches_drawn", 0)
-        l = row.get("matches_lost", 0)
-        pf = row.get("points_for", 0)
-        pa = row.get("points_against", 0)
-        rows.append({
-            "rank": row.get("rank", "?"),
-            "team": entry_names.get(row.get("league_entry"), "?"),
-            "w": w, "d": d, "l": l,
-            "league_pts": w * 3 + d,
-            "pts_for": pf, "pts_against": pa, "pts_diff": pf - pa,
-        })
-    return rows
-
 
 def _render_champion_banner(league_data: dict) -> None:
     standings = league_data.get("standings", [])
@@ -855,67 +422,6 @@ def _render_season_journey(history_df: pd.DataFrame) -> None:
 # Part 3: League Awards
 # ---------------------------------------------------------------------------
 
-def _compute_league_awards_list(superlatives: Dict, history_df: pd.DataFrame) -> List[Dict]:
-    """The 8 league-award cards as a flat list of {icon,title,team,detail,accent}
-    dicts — this exact shape is both what _render_archived_league_awards()
-    renders and what gets written into the season archive, so live and
-    archived awards always share one code path."""
-    # 5 existing superlatives
-    most_active = superlatives.get("most_active", {})
-    best_mgr = superlatives.get("best_mgr", {})
-    luckiest = superlatives.get("luckiest", {})
-    unluckiest = superlatives.get("unluckiest", {})
-    best_drafter = superlatives.get("best_drafter", {})
-
-    # 3 new awards from history_df
-    pts_champ: Dict = {"team": "?", "value": ""}
-    high_gw: Dict = {"team": "?", "value": ""}
-    consistent: Dict = {"team": "?", "value": ""}
-
-    played = history_df[history_df["GW_Points"] > 0] if history_df is not None and not history_df.empty else pd.DataFrame()
-    if not played.empty:
-        last_gw = played["Gameweek"].max()
-        final = played[played["Gameweek"] == last_gw][["Team", "Total_Points"]]
-        if not final.empty:
-            idx = final["Total_Points"].idxmax()
-            pts_champ = {
-                "team": final.loc[idx, "Team"],
-                "value": f'{int(final.loc[idx, "Total_Points"]):,} total FPL pts',
-            }
-
-        h_idx = played["GW_Points"].idxmax()
-        high_gw = {
-            "team": played.loc[h_idx, "Team"],
-            "value": f'{int(played.loc[h_idx, "GW_Points"])} pts in GW{int(played.loc[h_idx, "Gameweek"])}',
-        }
-
-        std_df = played.groupby("Team")["GW_Points"].agg(["std", "count"])
-        std_df = std_df[std_df["count"] >= 5]
-        if not std_df.empty:
-            c_team = std_df["std"].idxmin()
-            c_val = round(std_df.loc[c_team, "std"], 1)
-            consistent = {"team": c_team, "value": f"σ = {c_val} pts/GW (lowest variance)"}
-
-    return [
-        {"icon": "🏆", "title": "Points Champion", "team": pts_champ.get("team", "?"),
-         "detail": pts_champ.get("value", ""), "accent": _GOLD},
-        {"icon": "📊", "title": "Highest Single GW", "team": high_gw.get("team", "?"),
-         "detail": high_gw.get("value", ""), "accent": "#00b4d8"},
-        {"icon": "🎯", "title": "Most Consistent", "team": consistent.get("team", "?"),
-         "detail": consistent.get("value", ""), "accent": _GREEN},
-        {"icon": "🔀", "title": "Most Active Manager", "team": most_active.get("team", "?"),
-         "detail": f'{most_active.get("value", 0)} approved transactions', "accent": "#f8961e"},
-        {"icon": "🧠", "title": "Best Lineup Manager", "team": best_mgr.get("team", "?"),
-         "detail": best_mgr.get("value", ""), "accent": _PURPLE},
-        {"icon": "✏️", "title": "Best Drafter", "team": best_drafter.get("team", "?"),
-         "detail": best_drafter.get("value", ""), "accent": "#9d4edd"},
-        {"icon": "🍀", "title": "Luckiest Manager", "team": luckiest.get("team", "?"),
-         "detail": luckiest.get("value", ""), "accent": "#43aa8b"},
-        {"icon": "😤", "title": "Most Unlucky", "team": unluckiest.get("team", "?"),
-         "detail": unluckiest.get("value", ""), "accent": _RED},
-    ]
-
-
 def _render_league_awards(superlatives: Dict, history_df: pd.DataFrame) -> None:
     awards = _compute_league_awards_list(superlatives, history_df)
     _render_archived_league_awards(awards)
@@ -974,28 +480,6 @@ def _render_gw_highlights(highlights: Dict) -> None:
 # ---------------------------------------------------------------------------
 # Part 5: Head-to-Head Records
 # ---------------------------------------------------------------------------
-
-def _compute_h2h_matrix_df(league_data: dict) -> pd.DataFrame:
-    """The live H2H matrix as a DataFrame, computed from already-fetched
-    league_data (no extra API calls) — shared by the live render path and
-    the auto-archive snapshot below, so both always agree."""
-    team_names = get_team_names(league_data)
-    matches_df = get_matches_df(league_data, team_names)
-    if matches_df.empty:
-        return pd.DataFrame()
-    return build_h2h_matrix(matches_df, team_names)
-
-
-def _h2h_df_to_dict(h2h_df: pd.DataFrame) -> Dict:
-    """Convert an H2H matrix DataFrame to the {"teams": [...], "cells": {...}}
-    shape used by the archive — the same shape _render_archived_league_wrapped
-    reconstructs a DataFrame from via pd.DataFrame(cells).T."""
-    if h2h_df is None or h2h_df.empty:
-        return {"teams": [], "cells": {}}
-    teams = h2h_df.index.tolist()
-    cells = {t: {opp: h2h_df.loc[t, opp] for opp in teams} for t in teams}
-    return {"teams": teams, "cells": cells}
-
 
 def _render_h2h_records(league_data: dict) -> None:
     h2h_matrix = _compute_h2h_matrix_df(league_data)
@@ -1600,72 +1084,17 @@ def show_league_wrapped_page():
         season_label = current_season_label or _season_label_from_league_data(league_data)
         st.write(f"The complete {season_label} FPL Draft season — league-wide story.")
 
-        max_gw = min(get_current_gameweek(), 38)
+        live = wrapped_service.assemble_league_live(league_id, league_data)
+        history_df = live["history_df"]
+        bench_data_list = live["bench_data_list"]
+        superlatives = live["superlatives"]
+        highlights = live["highlights"]
+        draft_data = live["draft_data"]
+        transfer_data = live["transfer_data"]
+        top_players_data = live["top_players"]
 
-        try:
-            history_df = build_draft_history_df(league_id)
-        except Exception:
-            _logger.warning("Failed to build history_df", exc_info=True)
-            history_df = pd.DataFrame()
-
-        try:
-            bench_data_list = compute_draft_league_bench_data(league_id, max_gw)
-        except Exception:
-            _logger.warning("Failed to compute bench data", exc_info=True)
-            bench_data_list = []
-
-        try:
-            superlatives = _compute_league_superlatives(league_id, max_gw)
-        except Exception:
-            _logger.warning("Failed to compute superlatives", exc_info=True)
-            superlatives = {}
-
-        try:
-            highlights = _compute_gw_highlights(league_id, max_gw)
-        except Exception:
-            _logger.warning("Failed to compute GW highlights", exc_info=True)
-            highlights = {}
-
-        try:
-            draft_data = _compute_league_draft_board(league_id)
-        except Exception:
-            _logger.warning("Failed to compute draft board", exc_info=True)
-            draft_data = {}
-
-        try:
-            transfer_data = _compute_league_transfer_stats(league_id, max_gw)
-        except Exception:
-            _logger.warning("Failed to compute transfer stats", exc_info=True)
-            transfer_data = {}
-
-        try:
-            top_players_data = _compute_top_players(league_id, max_gw)
-        except Exception:
-            _logger.warning("Failed to compute top players", exc_info=True)
-            top_players_data = {}
-
-    # ---------------------------------------------------------------------------
-    # Auto-archive: snapshot this season's League Wrapped data every time this
-    # page is viewed, overwriting the previous snapshot. This is what makes
-    # the data survive next season's Draft league-ID rollover (the whole
-    # reason 2025/26's data had to be manually rebuilt from a saved PDF) —
-    # by the time the league ID goes stale, whatever the last visit here
-    # captured is already sitting safely in the archive. Best-effort; must
-    # never break the live page.
-    # ---------------------------------------------------------------------------
-    try:
-        save_archived_season(season_label, {
-            "standings": _standings_list_from_league_data(league_data),
-            "top_players": top_players_data,
-            "league_awards": _compute_league_awards_list(superlatives, history_df),
-            "gw_highlights": highlights,
-            "h2h_matrix": _h2h_df_to_dict(_compute_h2h_matrix_df(league_data)),
-            "draft_board": draft_data,
-            "transfer_window": transfer_data,
-            "lineup_management": bench_data_list,
-        })
-    except Exception:
-        _logger.warning("Failed to auto-archive current season snapshot", exc_info=True)
+    # The assembly above has already auto-archived this season's snapshot:
+    # that is what lets it outlive next season's Draft league-ID rollover.
 
     # ---------------------------------------------------------------------------
     # Render sections

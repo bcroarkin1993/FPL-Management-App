@@ -117,22 +117,22 @@ class TestShowSeasonWrappedPageAutoArchive:
         }
 
         with patch("scripts.draft.season_wrapped.get_league_teams", return_value={1: "Alpha", 2: "Beta"}), \
-             patch("scripts.draft.season_wrapped.get_team_id_by_name", return_value=1), \
+             patch("scripts.draft.wrapped_service.get_team_id_by_name", return_value=1), \
              patch("scripts.draft.season_wrapped.is_season_complete", return_value=True), \
-             patch("scripts.draft.season_wrapped.get_current_gameweek", return_value=1), \
-             patch("scripts.draft.season_wrapped.build_draft_history_df", return_value=history_df), \
-             patch("scripts.draft.season_wrapped.get_draft_league_details", return_value=league_data), \
-             patch("scripts.draft.season_wrapped.get_draft_team_players_with_points", return_value={"Alpha": []}), \
-             patch("scripts.draft.season_wrapped.get_classic_bootstrap_static", return_value={"elements": []}), \
-             patch("scripts.draft.season_wrapped.compute_draft_bench_data", return_value=bench_data), \
-             patch("scripts.draft.season_wrapped._compute_formation_stats", return_value={}), \
-             patch("scripts.draft.season_wrapped._compute_transfer_stats", return_value=([], {}, {})), \
-             patch("scripts.draft.season_wrapped._compute_draft_analysis", return_value=None), \
-             patch("scripts.draft.season_wrapped._compute_league_superlatives", return_value={}), \
-             patch("scripts.draft.season_wrapped.get_waiver_transactions_up_to_gameweek", return_value=[]), \
-             patch("scripts.draft.season_wrapped._load_draft_season_history", return_value=[]), \
+             patch("scripts.draft.wrapped_service.get_current_gameweek", return_value=1), \
+             patch("scripts.draft.wrapped_service.build_draft_history_df", return_value=history_df), \
+             patch("scripts.draft.wrapped_service.get_draft_league_details", return_value=league_data), \
+             patch("scripts.draft.wrapped_service.get_draft_team_players_with_points", return_value={"Alpha": []}), \
+             patch("scripts.draft.wrapped_service.get_classic_bootstrap_static", return_value={"elements": []}), \
+             patch("scripts.draft.wrapped_service.compute_draft_bench_data", return_value=bench_data), \
+             patch("scripts.draft.wrapped_service._compute_formation_stats", return_value={}), \
+             patch("scripts.draft.wrapped_service._compute_transfer_stats", return_value=([], {}, {})), \
+             patch("scripts.draft.wrapped_service._compute_draft_analysis", return_value=None), \
+             patch("scripts.draft.wrapped_service._compute_league_superlatives", return_value={}), \
+             patch("scripts.draft.wrapped_service.get_waiver_transactions_up_to_gameweek", return_value=[]), \
+             patch("scripts.draft.wrapped_service._load_draft_season_history", return_value=[]), \
              patch("scripts.draft.season_wrapped.list_archived_team_wrapped_seasons", return_value=[]), \
-             patch("scripts.draft.season_wrapped.save_archived_team_season") as mock_save, \
+             patch("scripts.draft.wrapped_service.save_archived_team_season") as mock_save, \
              patch("config.get_draft_league_history_records", return_value=[]):
             from scripts.draft.season_wrapped import show_season_wrapped_page
             show_season_wrapped_page()
