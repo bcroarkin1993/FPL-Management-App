@@ -320,6 +320,22 @@ def calculate_records(matches_df: pd.DataFrame, weekly_scores: pd.DataFrame) -> 
         "gameweek": min_margin["Gameweek"]
     }
 
+    # The most and least points scored in one match, both sides together.
+    matches_df["Aggregate"] = matches_df["Team1_Pts"] + matches_df["Team2_Pts"]
+    for key, idx in (("highest_aggregate", matches_df["Aggregate"].idxmax()),
+                     ("lowest_aggregate", matches_df["Aggregate"].idxmin())):
+        m = matches_df.loc[idx]
+        records[key] = {"team1": m["Team1"], "team2": m["Team2"], "score": f"{m['Team1_Pts']}-{m['Team2_Pts']}",
+                        "total": int(m["Aggregate"]), "gameweek": m["Gameweek"]}
+
+    # Each team's matches by combined points per game: who plays in the
+    # shoot-outs, and whose games are low-scoring at both ends.
+    per = weekly_scores.assign(Combined=weekly_scores["Points"] + weekly_scores["Opp_Points"]) \
+        .groupby("Team")["Combined"].mean()
+    for key, team in (("most_entertaining", per.idxmax()), ("least_entertaining", per.idxmin())):
+        records[key] = {"team": team, "combined": round(float(per[team]), 1),
+                        "games": int((weekly_scores["Team"] == team).sum())}
+
     return records
 
 
@@ -413,9 +429,12 @@ def power_rankings(league_id, current_gw) -> Dict[str, Any]:
         squad = player_df[player_df["Team_ID"] == team["Team_ID"]].copy()
         if squad.empty:
             continue
-        squad = squad.sort_values("Player_Strength", ascending=False)
         squad["Strength"] = squad["Player_Strength"] * 100
         squad["Pos"] = squad["Position"].map(POS_LETTER_TO_NAME)
+        # Grouped by position in squad order, strongest first within each --
+        # sorted on strength alone, a keeper landed between two forwards.
+        squad["_pos"] = squad["Pos"].map({p: i for i, p in enumerate(POSITIONS)})
+        squad = squad.sort_values(["_pos", "Player_Strength"], ascending=[True, False])
         squad["Status"] = ["Fit" if g <= 0 else f"Out ~{int(g)} GW{'s' if g != 1 else ''}" for g in squad["GWs_Missed"]]
         squad["Pts/Start"] = squad["PPS"]
         squad = attach_display_names(squad)

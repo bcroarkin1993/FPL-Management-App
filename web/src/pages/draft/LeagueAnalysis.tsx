@@ -10,11 +10,13 @@ import { get, type Table } from "../../lib/api";
 import StyledTable from "../../components/StyledTable";
 import Chart from "../../components/Chart";
 import { Caption, Notice, QueryState, Segmented } from "../../components/ui";
-import { Stat } from "../../components/team";
+import { POS_COLOUR, Stat } from "../../components/team";
 import { H2HGridView, LeagueBench, Lazy, PointsByPosition, ScoreBoxes, TeamLines, type H2HGrid, type Positions, type Score, type Series } from "../../components/league";
 
 interface Rec { highest_score: { team: string; points: number; gameweek: number; opponent: string }; lowest_score: { team: string; points: number; gameweek: number; opponent: string };
-  biggest_win: { winner: string; loser: string; score: string; margin: number; gameweek: number }; closest_match: { team1: string; team2: string; score: string; margin: number; gameweek: number } }
+  biggest_win: { winner: string; loser: string; score: string; margin: number; gameweek: number }; closest_match: { team1: string; team2: string; score: string; margin: number; gameweek: number };
+  highest_aggregate: { team1: string; team2: string; score: string; total: number; gameweek: number }; lowest_aggregate: { team1: string; team2: string; score: string; total: number; gameweek: number };
+  most_entertaining: { team: string; combined: number; games: number }; least_entertaining: { team: string; combined: number; games: number } }
 interface Page { name: string; through: number; played: boolean;
   h2h?: H2HGrid; stats?: Table | null; scatter?: { Team: string; Total_Pts: number; Pts_Against: number; Avg_Pts: number; Avg_Against: number }[];
   scores?: Record<string, Score[]>; rank?: Series[]; cumulative?: Series[]; sos?: Table | null; records?: Rec | Record<string, never>; streaks?: Table | null }
@@ -45,7 +47,9 @@ function PowerRankings() {
           {open && p.squads[open] && (
             <div className="rounded-lg border border-border p-3">
               <div className="mb-2 font-semibold">{open}</div>
-              <StyledTable table={p.squads[open]!} opts={{ positive: ["Strength"], format: { Strength: (v) => v.toFixed(0), "Pts/Start": (v) => v.toFixed(1), Form: (v) => v.toFixed(1) } }} />
+              <StyledTable table={p.squads[open]!} opts={{ positive: ["Strength"], sortable: false, format: { Strength: (v) => v.toFixed(0), "Pts/Start": (v) => v.toFixed(1), Form: (v) => v.toFixed(1) },
+                cell: { Pos: (v) => <span className="inline-block w-10 rounded px-1 text-center text-[11px] font-bold text-white" style={{ background: POS_COLOUR[String(v)] }}>{String(v)}</span> } }} />
+              <Caption>By position, strongest first within each.</Caption>
             </div>
           )}
           <Caption><b>Inj. Cost</b> is the gap between a team's score with everyone fit and its actual score; an injury costs more the more of the remaining season it takes.</Caption>
@@ -70,8 +74,8 @@ function Body({ p }: { p: Page }) {
           <div className="grid gap-4 xl:grid-cols-2">
             <ScoreBoxes scores={p.scores ?? {}} />
             <Chart height={420} modebar={false} data={[{ type: "scatter", mode: "text+markers", x: p.scatter!.map((s) => s.Total_Pts), y: p.scatter!.map((s) => s.Pts_Against), text: p.scatter!.map((s) => s.Team), textposition: "top center", textfont: { size: 10 }, marker: { size: 11, color: "#00ff87" },
-              customdata: p.scatter!.map((s) => [s.Avg_Pts, s.Avg_Against]),
-              hovertemplate: "<b>%{text}</b><br>Scored %{x:,} (%{customdata[0]:.1f}/GW)<br>Conceded %{y:,} (%{customdata[1]:.1f}/GW)<extra></extra>" }]}
+              customdata: p.scatter!.map((s) => [s.Avg_Pts, s.Avg_Against, s.Avg_Pts + s.Avg_Against]),
+              hovertemplate: "<b>%{text}</b><br>Scored %{x:,} (%{customdata[0]:.1f}/GW)<br>Conceded %{y:,} (%{customdata[1]:.1f}/GW)<br>Combined %{customdata[2]:.1f} per match<extra></extra>" }]}
               layout={{ title: { text: "Points For vs. Against" }, hovermode: "closest", xaxis: { title: { text: "Points for" } }, yaxis: { title: { text: "Points against" } }, margin: { t: 60, l: 60, r: 20, b: 50 },
                 shapes: [{ type: "line", xref: "x", yref: "paper", x0: avg(p.scatter!.map((s) => s.Total_Pts)), x1: avg(p.scatter!.map((s) => s.Total_Pts)), y0: 0, y1: 1, line: { dash: "dash", color: "#666" } },
                   { type: "line", xref: "paper", yref: "y", y0: avg(p.scatter!.map((s) => s.Pts_Against)), y1: avg(p.scatter!.map((s) => s.Pts_Against)), x0: 0, x1: 1, line: { dash: "dash", color: "#666" } }] }} />
@@ -104,6 +108,17 @@ function Body({ p }: { p: Page }) {
               <RecordCard title="Biggest win" value={r.biggest_win.score} who={r.biggest_win.winner} detail={`GW${r.biggest_win.gameweek}, +${r.biggest_win.margin} vs ${r.biggest_win.loser}`} />
               <RecordCard title="Closest match" value={r.closest_match.score} who={`${r.closest_match.team1} v ${r.closest_match.team2}`} detail={`GW${r.closest_match.gameweek}, ${r.closest_match.margin}-point margin`} colour="#facc15" />
             </div>
+          )}
+          {r && "highest_aggregate" in r && (
+            <>
+              <div className="text-sm font-semibold text-muted">Most and least entertaining</div>
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                <RecordCard title="Highest-scoring match" value={`${r.highest_aggregate.total} pts`} who={`${r.highest_aggregate.team1} v ${r.highest_aggregate.team2}`} detail={`GW${r.highest_aggregate.gameweek}, ${r.highest_aggregate.score}`} colour="#c084fc" />
+                <RecordCard title="Lowest-scoring match" value={`${r.lowest_aggregate.total} pts`} who={`${r.lowest_aggregate.team1} v ${r.lowest_aggregate.team2}`} detail={`GW${r.lowest_aggregate.gameweek}, ${r.lowest_aggregate.score}`} colour="#9ca3af" />
+                <RecordCard title="Most entertaining team" value={`${r.most_entertaining.combined} pts`} who={r.most_entertaining.team} detail={`both sides' points per match, over ${r.most_entertaining.games}`} colour="#c084fc" />
+                <RecordCard title="Least entertaining team" value={`${r.least_entertaining.combined} pts`} who={r.least_entertaining.team} detail={`both sides' points per match, over ${r.least_entertaining.games}`} colour="#9ca3af" />
+              </div>
+            </>
           )}
           {p.streaks && <StyledTable table={p.streaks} opts={{ positive: ["Best Win Run", "Best Unbeaten Run"], negative: ["Worst Loss Run"] }} />}
         </div>
