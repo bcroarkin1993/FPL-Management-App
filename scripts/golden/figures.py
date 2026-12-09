@@ -561,6 +561,17 @@ def team_analysis_figures(g: Dict[str, Any]) -> None:
                                                                    "scripts.common.bench_analysis"))
 
 
+def league_analysis_figures(g: Dict[str, Any]) -> None:
+    """Both League Analysis pages as they render (`st.tabs` renders every
+    body; the Classic Rival Tracker stays behind its button)."""
+    capture_render(g, "league.draft", "scripts.draft.league_analysis",
+                   "show_draft_league_analysis_page", {},
+                   also_st=("scripts.common.bench_analysis",))
+    capture_render(g, "league.classic", "scripts.classic.league_analysis",
+                   "show_classic_league_analysis_page", {},
+                   also_st=("scripts.common.bench_analysis",))
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -588,6 +599,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "prices": lambda: price_changes_figures(g),
         "gw_review": lambda: gw_review_figures(g),
         "team": lambda: team_analysis_figures(g),
+        "league": lambda: league_analysis_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
