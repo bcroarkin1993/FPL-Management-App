@@ -58,7 +58,14 @@ def get_matches_df(league_data: dict, team_names: Dict[int, str]) -> pd.DataFram
         team1_pts = match.get("league_entry_1_points", 0)
         team2_pts = match.get("league_entry_2_points", 0)
 
-        # Skip unplayed matches
+        # Only finished matches are results. Both-zero alone let a gameweek
+        # in progress through as soon as anyone scored, so its half-played
+        # scores entered the records, streaks and head-to-head as final --
+        # under a caption reading "through Gameweek N-1". Draft publishes a
+        # reliable `finished`; both-zero stays as the fallback for a payload
+        # without one.
+        if match.get("finished") is False:
+            continue
         if team1_pts == 0 and team2_pts == 0:
             continue
 
