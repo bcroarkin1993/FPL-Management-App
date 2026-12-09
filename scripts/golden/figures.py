@@ -572,6 +572,13 @@ def league_analysis_figures(g: Dict[str, Any]) -> None:
                    also_st=("scripts.common.bench_analysis",))
 
 
+def commish_figures(g: Dict[str, Any]) -> None:
+    """Commish Mode as it renders: the latest season's dashboard. Read-only:
+    every button is at its default, so nothing is saved."""
+    capture_render(g, "commish.default", "scripts.draft.commish_mode",
+                   "show_commish_mode_page", {})
+
+
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
@@ -600,6 +607,7 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "gw_review": lambda: gw_review_figures(g),
         "team": lambda: team_analysis_figures(g),
         "league": lambda: league_analysis_figures(g),
+        "commish": lambda: commish_figures(g),
         "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
