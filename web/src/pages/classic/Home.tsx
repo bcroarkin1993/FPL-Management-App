@@ -8,9 +8,9 @@
  * luck-adjusted replay runs only when that view is chosen.
  */
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import {
   get,
   post,
@@ -22,7 +22,6 @@ import {
   type Week,
   type WeekItem,
 } from "../../lib/api";
-import { LEGACY_URL } from "../../lib/pages";
 import StyledTable from "../../components/StyledTable";
 import { Caption, Notice, QueryState, SectionTitle, Segmented, Skeleton } from "../../components/ui";
 import {
@@ -64,7 +63,7 @@ export default function ClassicHome() {
             return (
               <Notice
                 kind="warning"
-                text="No Classic leagues configured. Add them on the League Setup page in the legacy app."
+                text="No Classic leagues configured. Add them on the League Setup page."
               />
             );
           }
@@ -258,15 +257,13 @@ function WeekActions({ week, flagged }: { week: Extract<Week, { available: true 
         <OpenRowLink key={i.key} item={i} className={btn} />
       ))}
       {!week.authed && (
-        <a
-          href={LEGACY_URL}
-          target="_blank"
-          rel="noreferrer"
+        <Link
+          to="/fpl/setup"
           className={btn}
-          title="League Setup, in the legacy app. Without an account FPL publishes no pre-deadline squad."
+          title="On League Setup. Without an account FPL publishes no pre-deadline squad."
         >
-          Connect FPL account <ExternalLink size={11} />
-        </a>
+          Connect FPL account
+        </Link>
       )}
       {confirm.isError && <span className="text-sm text-warn">{(confirm.error as Error).message}</span>}
     </div>

@@ -24,6 +24,7 @@ import DraftLeagueAnalysis from "./pages/draft/LeagueAnalysis";
 import ClassicLeagueAnalysis from "./pages/classic/LeagueAnalysis";
 import CommishMode from "./pages/draft/CommishMode";
 import AlertSettings from "./pages/fpl/AlertSettings";
+import LeagueSetup from "./pages/fpl/LeagueSetup";
 import ProjectionsHub from "./pages/projections/Hub";
 
 export default function App() {
@@ -55,6 +56,7 @@ export default function App() {
         <Route path="/classic/league" element={<ClassicLeagueAnalysis />} />
         <Route path="/draft/commish" element={<CommishMode />} />
         <Route path="/fpl/alerts" element={<AlertSettings />} />
+        <Route path="/fpl/setup" element={<LeagueSetup />} />
         <Route path="/projections" element={<ProjectionsHub />} />
         <Route path="*" element={<Navigate to="/classic" replace />} />
       </Route>
