@@ -50,7 +50,7 @@ export const SECTIONS: Section[] = [
       { icon: "🏆", label: "League Analysis", path: "/draft/league" },
       { icon: "📝", label: "Draft Helper", path: "/draft/helper" },
       legacy("🎬", "Season Wrapped"),
-      legacy("💰", "Commish Mode"),
+      { icon: "💰", label: "Commish Mode", path: "/draft/commish" },
     ],
   },
   {
