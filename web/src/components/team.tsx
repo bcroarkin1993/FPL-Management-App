@@ -110,7 +110,7 @@ export function PointsByPosition({ p }: { p: Positions | null }) {
     <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="space-y-2">
         <Chart height={260} modebar={false} data={[{ type: "pie", labels: POSITIONS, values: POSITIONS.map((x) => p.positions[x] ?? 0),
-          marker: { colors: POSITIONS.map((x) => POS_COLOUR[x]) }, textinfo: "label+percent", hole: 0.45, sort: false,
+          marker: { colors: POSITIONS.map((x) => POS_COLOUR[x] ?? "#888") }, textinfo: "label+percent", hole: 0.45, sort: false,
           hovertemplate: "%{label}: %{value} pts (%{percent})<extra></extra>" }]}
           layout={{ showlegend: false, margin: { t: 10, b: 10, l: 10, r: 10 } }} />
         <div className="grid grid-cols-4 gap-2">

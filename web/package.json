@@ -13,14 +13,13 @@
     "@tanstack/react-query": "^5.62.0",
     "@tanstack/react-table": "^8.20.0",
     "lucide-react": "^0.460.0",
-    "plotly.js-dist-min": "^2.35.0",
+    "plotly.js": "^4.3.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router": "^7.1.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",
-    "@types/plotly.js-dist-min": "^2.3.4",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",

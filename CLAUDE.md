@@ -108,8 +108,12 @@ web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
   which does not hold outside a Streamlit run: the API rebuilt the ~15s waiver
   board on every call until `waiver_core` moved to `@memo`. Convert a page's
   module when its API lands.
-- Known debt: plotly ships as the 4.7 MB prebuilt
-  bundle (lazy-loaded), to be trimmed the way Personal Finance's is.
+- **Plotly is a partial bundle** (`web/src/lib/plotly.ts`): core plus the
+  trace types the app draws (scatter, bar, box, pie), 1.2 MB against the
+  4.7 MB prebuilt dist, lazy-loaded. **A new trace type must be registered
+  there**, or it renders as an empty chart. The source build needs
+  `global: "globalThis"` in `vite.config.ts` (both `define` and
+  `optimizeDeps`): without it every chart is blank while the build passes.
 
 ### Key Components
 

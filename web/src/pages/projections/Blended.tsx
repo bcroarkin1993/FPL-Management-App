@@ -301,8 +301,8 @@ function Agreement({ board, shown }: { board: Row[]; shown: Row[] }) {
       data,
       layout: {
         ...COMPACT,
-        xaxis: { range: [xlo, xhi], dtick: step, gridcolor: "#2a2a3e", title: { text: "Rotowire — points if he starts", font: { size: 11, color: "#9ca3af" } } },
-        yaxis: { range: [ylo, yhi], dtick: step, gridcolor: "#2a2a3e", title: { text: "FFP — points if he starts", font: { size: 11, color: "#9ca3af" } } },
+        xaxis: { range: [xlo, xhi] as [number, number], dtick: step, gridcolor: "#2a2a3e", title: { text: "Rotowire — points if he starts", font: { size: 11, color: "#9ca3af" } } },
+        yaxis: { range: [ylo, yhi] as [number, number], dtick: step, gridcolor: "#2a2a3e", title: { text: "FFP — points if he starts", font: { size: 11, color: "#9ca3af" } } },
         annotations: [{ x: at, y: at, text: "they agree", showarrow: false, yshift: 6, font: { color: ACCENT_ALT, size: 10 } }],
       },
     };
@@ -373,7 +373,7 @@ function Strips({ board, shown, owned, startPct }: { board: Row[]; shown: Row[];
         ...COMPACT,
         margin: { l: 52, r: 16, t: 16, b: 52 },
         shapes,
-        yaxis: { tickvals: ticks, ticktext: labels, showgrid: false, range: [0.45, order.length + 0.55], tickfont: { color: "#e0e0e0", size: 11 } },
+        yaxis: { tickvals: ticks, ticktext: labels, showgrid: false, range: [0.45, order.length + 0.55] as [number, number], tickfont: { color: "#e0e0e0", size: 11 } },
         xaxis: { rangemode: "tozero" as const, gridcolor: "#2a2a3e", title: { text: "Proj — expected points this gameweek", font: { size: 11, color: "#9ca3af" } } },
       },
     };

@@ -4,6 +4,20 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // plotly.js's source (unlike its prebuilt dists) references Node's `global`.
+  // Unshimmed, `lib/core` throws on import and every chart renders blank while
+  // `npm run build` passes -- the error is only raised at runtime. `define`
+  // covers the build; optimizeDeps covers the dev server's pre-bundled deps.
+  define: { global: "globalThis" },
+  optimizeDeps: { esbuildOptions: { define: { global: "globalThis" } } },
+  resolve: {
+    alias: {
+      // plotly.js's registry requires the maplibre stylesheet inside an
+      // `if (map trace)` branch the bundler cannot see; no map trace is
+      // registered in src/lib/plotly.ts, so it would ship for nothing.
+      "maplibre-gl/dist/maplibre-gl.css": "/src/lib/shims/empty.css",
+    },
+  },
   server: {
     // Loopback only: the API has no authentication (local, single user).
     host: "127.0.0.1",

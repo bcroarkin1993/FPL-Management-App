@@ -70,7 +70,7 @@ export function PointsByPosition({ p }: { p: Positions | null }) {
           customdata: p.raw.rows.rows.map((r) => [Number(r.Total) ? (100 * Number(r[c])) / Number(r.Total) : 0]),
           hovertemplate: `<b>%{x}</b><br>${c}: %{y:,} pts (%{customdata[0]:.0f}% of total)<extra></extra>` }) as Data)}
           layout={{ barmode: "stack", hovermode: "closest", title: { text: "Points by Position by Team" }, legend: { orientation: "h", y: 1.08, x: 1, xanchor: "right" }, xaxis: { tickangle: -35, automargin: true }, yaxis: { title: { text: "Points" } }, margin: { t: 60, l: 60, r: 10, b: 40 } }} />
-        <Chart height={420} modebar={false} data={[{ type: "pie", labels: POSITIONS, values: totals, marker: { colors: POSITIONS.map((c) => POS_COLOUR[c]) }, textinfo: "label+percent", hole: 0.45, sort: false,
+        <Chart height={420} modebar={false} data={[{ type: "pie", labels: POSITIONS, values: totals, marker: { colors: POSITIONS.map((c) => POS_COLOUR[c] ?? "#888") }, textinfo: "label+percent", hole: 0.45, sort: false,
           hovertemplate: "<b>%{label}</b><br>%{value:,} pts (%{percent})<extra></extra>" }]}
           layout={{ title: { text: "League-wide Share by Position" }, showlegend: false, margin: { t: 60, l: 10, r: 10, b: 10 } }} />
       </div>

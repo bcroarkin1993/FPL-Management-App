@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import Plotly from "plotly.js-dist-min";
+import Plotly from "../lib/plotly";
 import type { Data, Layout } from "plotly.js";
 
 export default function PlotImpl({ data, layout, modebar = true }: { data: Data[]; layout: Partial<Layout>; modebar?: boolean }) {
