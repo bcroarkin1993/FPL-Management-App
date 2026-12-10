@@ -372,6 +372,15 @@ def sandbox(archive_snapshot: Path, scratch: Path) -> Iterator[None]:
         if real.exists():
             shutil.copy(real, copy)
         module._find_config_path = (lambda c: (lambda: c))(copy)
+    # The notifier commits its once-per-gameweek alert state to
+    # alert_settings.json on its own schedule; it is data, not a figure the
+    # code computes, so the copy's is blanked rather than frozen.
+    alert_copy = scratch / "alert_settings.json"
+    if alert_copy.exists():
+        import json as _json
+        data = _json.loads(alert_copy.read_text())
+        data["alert_state"] = dict(alert_config.DEFAULT_SETTINGS["alert_state"])
+        alert_copy.write_text(_json.dumps(data, indent=2))
     # The Wrapped archives likewise: read as they are, written only to copies.
     for attr, name in (("_archive_dir", "league_wrapped"), ("_team_archive_root", "team_wrapped")):
         real, copy = getattr(wrapped_archive, attr)(), scratch / "wrapped" / name
