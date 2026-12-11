@@ -1,0 +1,112 @@
+# React migration and caching
+
+_Moved verbatim from CLAUDE.md on 2026-12-11. The rules distilled from it are in CLAUDE.md under "Rules that bite"._
+
+### React migration — services, API, web
+
+Every page is ported end to end (Phase 5 finished with Season Wrapped); the cutover keeps the Streamlit app runnable as `./app legacy` for three gameweeks (GW15-GW17; removal once GW17 finishes, before the GW18 deadline on 29 Dec 2026), each of its pages linking to its counterpart via `main.NEW_APP_ROUTES`. Classic Home was the first port and is the pattern every other page followed:
+
+```
+web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
+    --> scripts/classic/home_service.py, week_service.py  <-- scripts/classic/home.py (Streamlit)
+```
+
+- **A page's logic lives in a `<page>_service.py`** that neither imports
+  Streamlit nor renders (`tests/classic/test_home_services_are_renderless.py`).
+  The Streamlit page and the API both call it, so the two frontends cannot
+  disagree about a number, and `scripts/golden/figures.py` calls it too: an
+  unchanged golden baseline is the proof an extraction moved nothing.
+- **Compute is split from render where a renderer held logic.** Season Odds:
+  `season_odds.compute_*` return an `OddsResult`, `render_odds` draws it, and
+  `odds_table` runs the exact-identity checks for both frontends.
+- **`api/serialize.py` is the only JSON conversion**: NaN to null, numpy to
+  Python, naive timestamps as UTC. Routers return through `jsonable` / `table`.
+- **"Could not check" is never an all-clear over HTTP either**: unreadable
+  standings are a 503 with the reason, a week that failed is
+  `available: false, reason`, and `unknown` week rows arrive as `unknown`.
+- **Ports 8100 / 5180, strict.** Personal Finance's live service holds 8000 and
+  5173 on this machine; a Vite server that drifts to the next port proxies to
+  *its* API.
+- **web/** is Vite + React 19 + TS + Tailwind v4 + TanStack Query (one query per
+  page section, so the standings show while Season Odds simulates) and TanStack
+  Table. `web/src/lib/colors.ts` ports `styled_tables.value_rgb` exactly;
+  `web/src/lib/pages.ts` mirrors `main.SECTIONS`, and unported pages link to the
+  legacy app.
+- **Shared across formats**: `api/routers/_shared.py` (odds and week-item
+  payloads) and `web/src/components/home.tsx` (week card rows, checklist,
+  Season Odds, luck table, line chart), so the two Home pages cannot drift.
+- **Draft's gated claim search** is kept per `(league, team, gameweek)` in
+  `draft.week_service.CLAIM_RESULTS` for the API (session state for legacy);
+  the row stays `unknown` until it has run.
+- **A page whose logic sits inline in its renderers is frozen as it renders.**
+  The Projections Hub assembled its boards inside its render functions, so
+  there was no data function to freeze before extracting one.
+  `scripts/golden/fake_st.py` stands in for `streamlit` (every widget at its
+  default, or an override by key), and `figures.hub_figures` records every
+  table cell, colour rule, message and chart trace the legacy page draws. The
+  legacy page renders from the service afterwards, so an unchanged recording
+  proves the extraction neutral. Use this for any page built the same way.
+- **The Hub's ranks travel with the data.** `#` and `Pos RK` come back from
+  `projections_service` already taken over the whole board; the React tables
+  only filter. The Horizon re-ranks for a new window or sort by refetching,
+  never in the browser.
+- **A service emits plain text; the legacy page adds the markup.** Card notes
+  come back with `—` and `**bold**`, not `&mdash;` and `<b>`, so React gets
+  clean strings; the legacy page converts. When that moves golden figures,
+  compare them entity-decoded -- the Waiver Wire extraction moved 2 figures
+  byte-wise and 0 once decoded.
+- **Page modules outside `scripts/common` still cache with `st.cache_data`**,
+  which does not hold outside a Streamlit run: the API rebuilt the ~15s waiver
+  board on every call until `waiver_core` moved to `@memo`. Convert a page's
+  module when its API lands.
+- **Plotly is a partial bundle** (`web/src/lib/plotly.ts`): core plus the
+  trace types the app draws (scatter, bar, box, pie), 1.2 MB against the
+  4.7 MB prebuilt dist, lazy-loaded. **A new trace type must be registered
+  there**, or it renders as an empty chart. The source build needs
+  `global: "globalThis"` in `vite.config.ts` (both `define` and
+  `optimizeDeps`): without it every chart is blank while the build passes.
+
+### Caching
+
+Two-tier caching strategy for fast page navigation:
+
+1. **Startup preload** (`main.py`): Uses `@st.cache_resource` to preload core data once per session:
+   - Player mappings, bootstrap static, league entries, Rotowire projections
+   - Runs on first page load with "Loading app data..." spinner
+
+2. **Function-level caching** (`scripts/common/`): Uses `@memo` (`scripts/common/memo.py`) with TTL values:
+   - 1 hour: player mappings, Rotowire projections, draft picks
+   - 10 minutes: league entries, team compositions, H2H records
+   - 5 minutes: bootstrap static, league standings, ownership data
+
+Gameweek is cached at module level in config.py via lazy loading.
+
+**`scripts/common/` is Streamlit-free, and a test enforces it.** It is the layer
+the FastAPI app calls, and Streamlit is uninstalled at cutover. Three rules:
+
+- **Cache with `@memo`, never `@st.cache_data`.** Inside a `streamlit run` it
+  *is* `st.cache_data`, delegated unchanged: same spinner, same `.clear()`,
+  verified under Streamlit's own runtime. Anywhere else it keeps an equivalent
+  TTL cache:
+  - arguments keyed by value, DataFrames included;
+  - `_`-prefixed parameters left out of the key;
+  - results pickled, so a caller mutating a returned frame cannot corrupt the
+    cache;
+  - exceptions never cached.
+
+  `clear_all()` empties every cache. `FPL_MEMO_DISABLED=1` makes it a
+  pass-through; `tests/conftest.py` sets that, matching its pass-through
+  `st.cache_data`.
+- **Render through `from scripts.common.lazy_streamlit import st`**, never a
+  module-level `import streamlit`. The proxy imports Streamlit on first
+  attribute access. `patch("<module>.st...")` still works on it, and so do
+  the suite's `mock_streamlit` patches.
+- **Transitive imports count.** `styled_tables` importing Streamlit took
+  `utils` and `player_pool` down with it, so `test_streamlit_free.py` imports
+  every `scripts.common` module in a fresh interpreter with Streamlit made
+  unimportable. A per-file grep cannot see that chain.
+
+Pages (`scripts/draft`, `scripts/classic`, `scripts/fpl`) still use
+`st.cache_data` directly. Each moves to a service, and onto `@memo`, in its
+Phase 2 wave.
+
