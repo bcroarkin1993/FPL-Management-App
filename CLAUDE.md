@@ -463,8 +463,10 @@ Full tables, including everything completed: `docs/ROADMAP.md`.
 - **Projection accuracy, Phase 4b**: an odds-derived source is still open;
   Rotowire's weight is held while MAE and rank correlation disagree; start
   constants refit once revision-5 snapshots accrue.
-- **Snapshot capture reliability**: GitHub cron runs ~5×/day (GW13 was missed); a
-  trigger GitHub does not throttle is undecided.
+- **Snapshot capture reliability**: GW13 and GW14 are unrecoverable. The job now
+  installs `requirements-snapshot.txt`, alerts Discord on failure and fails a run
+  on a missing pre-file 12h out. The external `workflow_dispatch` trigger
+  (cron-job.org) is set up by hand; see `projection-accuracy.md`.
 - **ROS season quality on rates, not totals**: blocked on a retrospective ROS scorer.
 - **Projections Hub drill-down (Option C)**: not started.
 - **Transfer risk**: remaining wiring is Initial Squad `ExpPts`, the ROS discount

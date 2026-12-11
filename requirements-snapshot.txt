@@ -1,0 +1,25 @@
+# The projection-snapshot collector's install, and nothing else.
+#
+# The workflow used to install the whole of requirements.txt (FastAPI, Streamlit,
+# openai, playwright) to run a handful of pure modules. On 4-5 Dec 2026 a
+# typing-extensions pin conflict that only the API's packages cared about
+# failed every run for 36 hours, and GW14's pre-deadline snapshot was lost.
+# Snapshots cannot be recovered after the deadline, so this job keeps the
+# smallest install that runs it.
+#
+# Every pin is copied from requirements.txt;
+# tests/common/test_snapshot_requirements.py fails if one drifts, and if the
+# collector starts importing a package that is not listed here.
+beautifulsoup4==4.12.3
+certifi==2025.8.3
+charset-normalizer==3.3.2
+idna==3.8
+numpy==2.0.2
+pandas==2.2.2
+python-dateutil==2.9.0.post0
+python-dotenv==1.0.1
+pytz==2024.1
+requests==2.32.3
+soupsieve==2.6
+tzdata==2024.1
+urllib3==2.5.0

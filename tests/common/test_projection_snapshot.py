@@ -238,3 +238,59 @@ class TestFfpArchiveIsKeptWarm:
             raise RuntimeError("FFP unreachable")
         monkeypatch.setattr(snap, "fetch_ffp_table", _boom)
         snap.refresh_ffp_archive(4)      # must not raise
+
+
+class TestPreSnapshotCoverage:
+    """The watchdog that would have caught GW14: a deadline approaching with no
+    pre-deadline file is an alarm, and an unreadable deadline is not an all-clear."""
+
+    def _at(self, hours_before):
+        dl = datetime(2026, 9, 12, 12, 30, tzinfo=timezone.utc)
+        return dl - timedelta(hours=hours_before)
+
+    def test_present_is_ok(self):
+        status, _ = snap.pre_snapshot_coverage(4, DEADLINE, True, now=self._at(2))
+        assert status == snap.COVERAGE_OK
+
+    def test_missing_close_to_the_deadline_alarms(self):
+        status, reason = snap.pre_snapshot_coverage(4, DEADLINE, False, now=self._at(5))
+        assert status == snap.COVERAGE_MISSING
+        assert "GW4" in reason
+
+    def test_missing_at_the_threshold_alarms(self):
+        status, _ = snap.pre_snapshot_coverage(
+            4, DEADLINE, False, now=self._at(snap.MISSING_ALERT_HOURS))
+        assert status == snap.COVERAGE_MISSING
+
+    def test_missing_but_not_due_is_ok(self):
+        status, _ = snap.pre_snapshot_coverage(4, DEADLINE, False, now=self._at(20))
+        assert status == snap.COVERAGE_OK
+
+    def test_after_the_deadline_is_not_this_checks_business(self):
+        # next_deadline() moves on once a deadline passes; a stale "next" must
+        # not keep the job red forever.
+        status, _ = snap.pre_snapshot_coverage(4, DEADLINE, False, now=self._at(-1))
+        assert status == snap.COVERAGE_OK
+
+    @pytest.mark.parametrize("gw,deadline", [(None, DEADLINE), (4, None), (4, "soon")])
+    def test_could_not_check_is_unknown(self, gw, deadline):
+        status, _ = snap.pre_snapshot_coverage(gw, deadline, False, now=self._at(5))
+        assert status == snap.COVERAGE_UNKNOWN
+
+    def test_cli_exits_non_zero_when_missing(self, monkeypatch, capsys):
+        monkeypatch.setattr(snap, "_get_json", lambda url, timeout=30: _events())
+        monkeypatch.setattr(snap.projection_archive, "list_pre", lambda: [1, 2])
+        assert snap.check_coverage(now=self._at(3)) == 1
+        assert "coverage missing" in capsys.readouterr().out
+
+    def test_cli_exits_zero_when_present(self, monkeypatch):
+        monkeypatch.setattr(snap, "_get_json", lambda url, timeout=30: _events())
+        monkeypatch.setattr(snap.projection_archive, "list_pre", lambda: [4])
+        assert snap.check_coverage(now=self._at(3)) == 0
+
+    def test_cli_unreachable_bootstrap_is_unknown(self, monkeypatch, capsys):
+        def boom(url, timeout=30):
+            raise ConnectionError("down")
+        monkeypatch.setattr(snap, "_get_json", boom)
+        assert snap.check_coverage(now=self._at(3)) == 1
+        assert "coverage unknown" in capsys.readouterr().out
