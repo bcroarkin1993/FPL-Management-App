@@ -104,9 +104,57 @@ deadline would both have landed in it, and any later run inside the window
 overwrites an earlier capture. The cost is freshness: if no run lands near the
 deadline, the stored snapshot predates some team news. An early capture is
 still the right week, because the collector targets the next deadline's
-gameweek explicitly. **Still open:** a trigger GitHub does not throttle (an
-external scheduler calling `workflow_dispatch`, or a local `launchd` job) would
-fix freshness as well. Deciding means choosing where the job runs.
+gameweek explicitly.
+
+**GW14 was lost to something else: the collector was dead and nobody knew.**
+Every run from 4 Dec 05:55Z to 5 Dec 17:44Z failed at `pip install`. The
+FastAPI slice (3 Dec) had pulled in `typing-inspection 0.4.5`, which needs
+`typing-extensions>=4.15`, while the file pinned 4.14.1. GW14's deadline (5 Dec
+11:00Z) fell in the middle of that stretch. The fix (1302061) landed nine hours
+too late, and the 26 failures between 1 and 4 Nov had been silent too. Cadence
+had nothing to do with it. Three changes followed (Dec 2026):
+
+- **The job installs `requirements-snapshot.txt`, not the app.** That file
+  holds only what the collector imports (pandas, numpy, requests, bs4, dotenv
+  and their dependencies). FastAPI, Streamlit, openai and playwright are no
+  longer installed, so their pin conflicts can't break the job.
+  `test_snapshot_requirements.py` checks that every pin matches
+  `requirements.txt`, and that the collector imports nothing the file lacks.
+  The second check runs in a fresh interpreter, lazy imports included.
+- **A failed run alerts Discord**, but only on the success→failure transition.
+  The previous completed run on the same ref decides, so a 36-hour outage is one
+  message, not sixty. The first success afterwards posts a recovery message. It
+  uses the `DISCORD_WEBHOOK_URL` secret the notifier already has.
+- **`--check-coverage` fails the run** when the next deadline is within
+  `MISSING_ALERT_HOURS` (12) and its `GWxx_pre.json` does not exist, or when the
+  deadline can't be read (`unknown` is never ok). It checks existence only.
+  Freshness can't be read off a file: `captured_at` and `updated_at` are kept
+  unchanged when a run derives identical rows, so an old stamp means "nothing
+  changed", not "nothing ran". Failed runs are covered by the alert.
+
+**The trigger now also comes from outside GitHub.** An external scheduler POSTs
+`workflow_dispatch` every 15 minutes from 08:00 to 19:00 UTC. Both GitHub crons
+stay as cover in case the scheduler or its token lapses. Setup, done once by
+hand:
+
+1. GitHub → Settings → Developer settings → Fine-grained tokens. Create a token
+   for **this repository only** with **Actions: Read and write** and nothing
+   else. Set a 90-day expiry and calendar the renewal. An expired token shows up
+   as 401s at the scheduler; the hourly cron and the coverage check still catch
+   that.
+2. In cron-job.org, create a job:
+   `POST https://api.github.com/repos/<owner>/FPL-Management-App/actions/workflows/projection-snapshots.yml/dispatches`,
+   with headers `Authorization: Bearer <token>`,
+   `Accept: application/vnd.github+json` and
+   `X-GitHub-Api-Version: 2022-11-28`, and body `{"ref":"main"}`. Schedule it
+   every 15 minutes, hours 8–18 UTC, every day, and enable its failure
+   notification. GitHub answers 204 on success.
+3. Confirm it in `gh run list --workflow projection-snapshots.yml`. The event
+   reads `workflow_dispatch`.
+
+To test the workflow on a branch, dispatch it with `no_commit: true`. The commit
+step now pushes to the ref that was checked out (`$GITHUB_REF_NAME`), never to
+`main`.
 
 **Two workflows now commit to `main`.** `projection-snapshots.yml` is separate
 from `fpl-notifications.yml` on purpose — a snapshot failure must never stop a

@@ -414,6 +414,62 @@ def within_pre_deadline_window(deadline, now=None,
     return dt - timedelta(hours=hours) <= now < dt
 
 
+#: How close to a deadline a missing pre-deadline snapshot becomes an alarm.
+#: The capture window opens 24h out; by 12h out an hourly safety-net cron has
+#: had a dozen chances, so silence means the collector is broken, and there is
+#: still half a day to fix it. GW14 was lost because nothing ever asked.
+MISSING_ALERT_HOURS = 12.0
+
+COVERAGE_OK = "ok"
+COVERAGE_MISSING = "missing"
+COVERAGE_UNKNOWN = "unknown"
+
+
+def pre_snapshot_coverage(gameweek, deadline, have_pre: bool, now=None,
+                          hours: float = MISSING_ALERT_HOURS):
+    """``(status, reason)``: is the next gameweek's pre-deadline file in place?
+
+    Checks existence only. Freshness cannot be read off the file: the archive
+    keeps ``captured_at`` and ``updated_at`` unchanged when a run derives
+    identical rows, so an old stamp means "nothing changed", not "nothing ran".
+    A run that fails is reported by the workflow itself.
+
+    "Could not check" is never an all-clear: no gameweek or an unreadable
+    deadline is ``unknown``.
+    """
+    if not gameweek or not deadline:
+        return COVERAGE_UNKNOWN, "no next gameweek or deadline in bootstrap-static"
+    try:
+        dt = datetime.fromisoformat(str(deadline).replace("Z", "+00:00"))
+    except ValueError:
+        return COVERAGE_UNKNOWN, f"GW{gameweek} deadline unreadable: {deadline!r}"
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    now = now or datetime.now(timezone.utc)
+    left = (dt - now).total_seconds() / 3600
+    if have_pre:
+        return COVERAGE_OK, f"GW{gameweek} pre-deadline snapshot present ({left:.1f}h to deadline)"
+    if 0 < left <= hours:
+        return (COVERAGE_MISSING,
+                f"GW{gameweek} has no pre-deadline snapshot and its deadline "
+                f"is {left:.1f}h away ({deadline})")
+    return COVERAGE_OK, f"GW{gameweek} not due yet ({left:.1f}h to deadline)"
+
+
+def check_coverage(now=None) -> int:
+    """CLI entry for ``--check-coverage``: print the status, non-zero unless ok."""
+    try:
+        bootstrap = _get_json(BOOTSTRAP_URL)
+    except Exception as e:
+        status, reason = COVERAGE_UNKNOWN, f"FPL bootstrap unreachable: {e}"
+    else:
+        gw, deadline = next_deadline(bootstrap)
+        have = bool(gw) and int(gw) in projection_archive.list_pre()
+        status, reason = pre_snapshot_coverage(gw, deadline, have, now=now)
+    print(f"coverage {status}: {reason}")
+    return 0 if status == COVERAGE_OK else 1
+
+
 def run(force_gameweek: Optional[int] = None, skip_actuals: bool = False) -> int:
     """One collection pass. Returns the number of files written."""
     try:
@@ -465,6 +521,10 @@ def main(argv=None) -> int:
                              "ignoring the deadline window.")
     parser.add_argument("--skip-actuals", action="store_true",
                         help="Do not backfill actuals for finished gameweeks.")
+    parser.add_argument("--check-coverage", action="store_true",
+                        help="Collect nothing; exit non-zero if the next "
+                             "gameweek's pre-deadline snapshot is missing close "
+                             "to its deadline, or cannot be checked.")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args(argv)
 
@@ -472,6 +532,8 @@ def main(argv=None) -> int:
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(levelname)s %(name)s: %(message)s",
     )
+    if args.check_coverage:
+        return check_coverage()
     written = run(force_gameweek=args.gameweek, skip_actuals=args.skip_actuals)
     print(f"{written} file(s) written")
     return 0
