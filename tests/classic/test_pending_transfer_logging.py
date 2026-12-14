@@ -11,7 +11,7 @@ is one FPL enforces on a real transfer.
 
 import pytest
 
-from scripts.classic.transfers import _validate_pending_transfer
+from scripts.classic.transfers_service import _validate_pending_transfer
 
 
 def _el(pid, name, etype, team, cost):

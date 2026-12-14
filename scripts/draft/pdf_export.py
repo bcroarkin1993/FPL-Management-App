@@ -14,7 +14,11 @@ import plotly.graph_objects as go
 import plotly.io as pio
 
 import config
-from scripts.draft.league_analysis import build_h2h_matrix, get_matches_df, get_team_names
+from scripts.draft.league_analysis_service import (
+    build_h2h_matrix,
+    get_matches_df,
+    get_team_names,
+)
 
 # ---------------------------------------------------------------------------
 # Constants

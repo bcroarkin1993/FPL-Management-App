@@ -168,7 +168,7 @@ class TestDegradation:
 class TestDraftDelegates:
     def test_the_draft_wrapper_is_the_shared_implementation(self):
         """Draft's veto moved here; it must not drift back into a second copy."""
-        from scripts.draft.waiver_wire import _sanity_check_suggestion
+        from scripts.draft.waiver_core import _sanity_check_suggestion
         drop = draft_row(proj=6.0, season=80, multi=18.0)
         add = draft_row(proj=1.0, season=5, multi=3.0)
         assert _sanity_check_suggestion(drop, add) == sanity_check_suggestion(drop, add)

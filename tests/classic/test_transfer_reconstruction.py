@@ -16,12 +16,14 @@ Key facts from the user's live session:
 
 import pytest
 from scripts.classic.transfers import (
-    _apply_pending_transfers,
     _add_pending_local,
     _get_pending_local,
     _remove_pending_local,
     _sync_pending_local,
-    _PENDING_KEY,
+)
+from scripts.classic.transfers_service import _PENDING_KEY
+from scripts.common.classic_squad import (
+    apply_pending_transfers as _apply_pending_transfers,
 )
 
 EKITIKE_ID = 373

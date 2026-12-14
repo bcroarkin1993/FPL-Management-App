@@ -194,7 +194,7 @@ def draft_league_id():
 @pytest.fixture(scope="session")
 def classic_player_pool():
     """The full FPL player pool as the Initial Squad Optimizer builds it."""
-    from scripts.classic.initial_squad import _build_full_player_pool
+    from scripts.classic.initial_squad_service import _build_full_player_pool
     from scripts.common.utils import get_classic_bootstrap_static
 
     bootstrap = skip_if_unreachable(get_classic_bootstrap_static, "FPL bootstrap")

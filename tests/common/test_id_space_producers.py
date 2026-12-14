@@ -127,10 +127,10 @@ class TestTheDraftGameweekReview:
         is that the wrong-space object is no longer a parameter: a space cannot
         be crossed by code that cannot reach the other space."""
         import inspect
-        from scripts.fpl import gameweek_review
-        params = inspect.signature(gameweek_review._get_draft_gw_data).parameters
+        from scripts.fpl import gameweek_review_service
+        params = inspect.signature(gameweek_review_service.draft_gw_data).parameters
         assert "bootstrap" not in params, (
-            "_get_draft_gw_data takes a bootstrap again -- it resolves Draft "
+            "draft_gw_data takes a bootstrap again -- it resolves Draft "
             "pick ids, and the only bootstrap its caller holds is Classic")
 
 

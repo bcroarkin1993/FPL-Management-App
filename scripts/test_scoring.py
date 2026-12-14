@@ -57,7 +57,7 @@ from scripts.common.analytics import (
     season_progress_weight,
     compute_dynamic_alpha,
 )
-from scripts.draft.waiver_wire import (
+from scripts.draft.waiver_core import (
     _enforce_rw_schema_fpl,
     _enforce_rw_schema_proj,
     _available_from_projections,

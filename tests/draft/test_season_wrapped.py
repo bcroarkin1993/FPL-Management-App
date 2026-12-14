@@ -5,10 +5,7 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from scripts.draft.season_wrapped import (
-    _compute_mvp_summary,
-    _team_history_to_list,
-)
+from scripts.draft.wrapped_service import _compute_mvp_summary, _team_history_to_list
 
 _MINIMAL_TEAM_ARCHIVE_DATA = {
     "overview": {

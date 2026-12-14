@@ -13,7 +13,7 @@ players the manager could not acquire.
 import pandas as pd
 import pytest
 
-from scripts.draft.waiver_wire import _compute_transfer_suggestions
+from scripts.draft.waiver_core import _compute_transfer_suggestions
 
 
 def _avail(rows):
@@ -253,7 +253,7 @@ def _with_bootstrap(fn, *args, **kwargs):
 
 class TestDisplayNames:
     def test_legal_name_renders_as_the_common_name(self):
-        from scripts.draft.waiver_wire import _attach_display_names
+        from scripts.draft.waiver_core import _attach_display_names
 
         df = pd.DataFrame([
             {"Player": "Sávio Moreira de Oliveira", "Player_ID": 403, "Team": "TOT"},
@@ -265,7 +265,7 @@ class TestDisplayNames:
         assert out.loc[0, "Player"] == "Sávio Moreira de Oliveira"
 
     def test_resolves_by_name_when_the_element_id_is_missing(self):
-        from scripts.draft.waiver_wire import _attach_display_names
+        from scripts.draft.waiver_core import _attach_display_names
 
         df = pd.DataFrame([{"Player": "Bruno Borges Fernandes", "Team": "MUN"}])
         out = _with_bootstrap(_attach_display_names, df)
@@ -274,14 +274,14 @@ class TestDisplayNames:
     def test_ambiguous_surname_does_not_borrow_another_players_name(self):
         """The display-side Alex/Cole Palmer trap: a shared key must resolve to
         nothing, not to whichever player was seen first."""
-        from scripts.draft.waiver_wire import _attach_display_names
+        from scripts.draft.waiver_core import _attach_display_names
 
         df = pd.DataFrame([{"Player": "Palmer", "Team": "CHE"}])
         out = _with_bootstrap(_attach_display_names, df)
         assert out.loc[0, "Display_Name"] == "Palmer"
 
     def test_unknown_player_falls_back_to_the_source_name(self):
-        from scripts.draft.waiver_wire import _attach_display_names
+        from scripts.draft.waiver_core import _attach_display_names
 
         df = pd.DataFrame([{"Player": "Rotowire Only Guy", "Team": "XXX"}])
         out = _with_bootstrap(_attach_display_names, df)
@@ -434,7 +434,7 @@ class TestClaimReachabilityIsStampedInsideTheSearch:
 
     def test_the_top_of_a_position_the_league_shops_at_is_a_long_shot(self):
         from scripts.common.waiver_priority import BAND_LONG_SHOT
-        from scripts.draft.waiver_wire import _compute_transfer_suggestions
+        from scripts.draft.waiver_core import _compute_transfer_suggestions
 
         suggestions, _ = _compute_transfer_suggestions(
             self._avail_pair(), _roster(ROSTER), top_n=3,
@@ -456,7 +456,7 @@ class TestClaimReachabilityIsStampedInsideTheSearch:
         18 of 87 accepted claims.
         """
         from scripts.common.waiver_priority import BAND_LIKELY
-        from scripts.draft.waiver_wire import _compute_transfer_suggestions
+        from scripts.draft.waiver_core import _compute_transfer_suggestions
 
         suggestions, _ = _compute_transfer_suggestions(
             self._avail_pair(), _roster(ROSTER), top_n=3,
@@ -469,7 +469,7 @@ class TestClaimReachabilityIsStampedInsideTheSearch:
 
     def test_a_deeper_target_at_the_same_position_survives_them(self):
         from scripts.common.waiver_priority import BAND_LIKELY
-        from scripts.draft.waiver_wire import _compute_transfer_suggestions
+        from scripts.draft.waiver_core import _compute_transfer_suggestions
 
         suggestions, _ = _compute_transfer_suggestions(
             self._avail_pair(), _roster(ROSTER), top_n=3,
@@ -481,7 +481,7 @@ class TestClaimReachabilityIsStampedInsideTheSearch:
 
     def test_a_league_with_no_measured_rates_is_not_banded(self):
         """Power Rankings alone is not evidence about a rival's intentions."""
-        from scripts.draft.waiver_wire import _compute_transfer_suggestions
+        from scripts.draft.waiver_core import _compute_transfer_suggestions
 
         suggestions, _ = _compute_transfer_suggestions(
             self._avail_pair(), _roster(ROSTER), top_n=3,
@@ -498,7 +498,8 @@ class TestClaimReachabilityIsStampedInsideTheSearch:
 
         A grey "Unknown" badge on every card is noise; the pill renders nothing.
         """
-        from scripts.draft.waiver_wire import _compute_transfer_suggestions, _outlook_pill
+        from scripts.draft.waiver_wire import _outlook_pill
+        from scripts.draft.waiver_core import _compute_transfer_suggestions
 
         suggestions, _ = _compute_transfer_suggestions(
             self._avail_pair(), _roster(ROSTER), top_n=3,
@@ -515,7 +516,7 @@ class TestClaimReachabilityIsStampedInsideTheSearch:
         is the player the search actually considered first.
         """
         from scripts.common.waiver_priority import BAND_LONG_SHOT
-        from scripts.draft.waiver_wire import _compute_transfer_suggestions
+        from scripts.draft.waiver_core import _compute_transfer_suggestions
 
         avail = self._avail_pair()
         # Make the nominally weaker player the best candidate *by the ordering
@@ -567,7 +568,7 @@ class TestFreeAgencyFraming:
         Hand-built dicts drift out of step with `_build_suggestion()` and then
         fail on a missing key rather than on the thing under test.
         """
-        from scripts.draft.waiver_wire import _compute_transfer_suggestions
+        from scripts.draft.waiver_core import _compute_transfer_suggestions
 
         avail = _avail([
             {"Player": "Top Mid", "Team": "NEW", "Position": "M", "Points": 6.5,
@@ -693,14 +694,14 @@ class TestFreeAgencyFraming:
 
 class TestWaiverContextDegradesQuietly:
     def test_an_unknown_order_disables_the_outlook(self):
-        from scripts.draft.waiver_wire import _build_waiver_context
+        from scripts.draft.waiver_core import _build_waiver_context
 
         assert _build_waiver_context([], 56086, 5) == {}
         assert _build_waiver_context(None, 56086, 5) == {}
 
     def test_a_manager_absent_from_the_order_disables_it(self):
         """The two-id-space trap: matching on the standings id finds nothing."""
-        from scripts.draft.waiver_wire import _build_waiver_context
+        from scripts.draft.waiver_core import _build_waiver_context
 
         order = [{"pick": 1, "entry_id": 56094, "league_entry_id": 56190,
                   "team_name": "Starboys"}]
@@ -827,13 +828,13 @@ class TestClaimsAreRankedInPoints:
 
     def test_the_three_gameweek_window_is_preferred_to_one(self):
         """A claim is a lasting roster change, not a one-week rental."""
-        from scripts.draft.waiver_wire import _claim_points_rate
+        from scripts.draft.waiver_core import _claim_points_rate
 
         row = {"_effective_proj": 2.0, "Proj_Next3": 12.0}
         assert _claim_points_rate(row) == pytest.approx(4.0)
 
     def test_it_falls_back_to_the_single_gameweek_then_to_zero(self):
-        from scripts.draft.waiver_wire import _claim_points_rate
+        from scripts.draft.waiver_core import _claim_points_rate
 
         assert _claim_points_rate({"_effective_proj": 2.5}) == pytest.approx(2.5)
         assert _claim_points_rate({}) == 0.0
@@ -855,7 +856,7 @@ class TestClaimsAreRankedInPoints:
         again on the points side is the double-discount this codebase keeps
         paying for.
         """
-        from scripts.draft.waiver_wire import _claim_points_rate
+        from scripts.draft.waiver_core import _claim_points_rate
 
         doubtful = {"_effective_proj": 3.0, "chance_of_playing_next_round": 25,
                     "status": "d"}
@@ -880,7 +881,7 @@ class TestTheHoldFactorReadsTheCalendar:
 
     def test_back_before_the_next_deadline_keeps_full_protection(self):
         from datetime import datetime, timedelta
-        from scripts.draft.waiver_wire import _roster_injury_factor
+        from scripts.draft.waiver_core import _roster_injury_factor
 
         back = (datetime.now() + timedelta(days=13)).strftime("%d %b")
         news = "Knock - Expected back %s" % back
@@ -891,7 +892,7 @@ class TestTheHoldFactorReadsTheCalendar:
 
     def test_a_fit_player_never_reads_the_calendar(self):
         """It is a cached HTTP fetch, and every offline test would pay for it."""
-        from scripts.draft.waiver_wire import _roster_injury_factor
+        from scripts.draft.waiver_core import _roster_injury_factor
 
         def _boom():
             raise AssertionError("the calendar was read for a fit player")
@@ -899,7 +900,7 @@ class TestTheHoldFactorReadsTheCalendar:
         assert _roster_injury_factor(100, "a", "", 0.5, deadlines=_boom) == 1.0
 
     def test_a_callable_is_resolved_for_a_doubtful_one(self):
-        from scripts.draft.waiver_wire import _roster_injury_factor
+        from scripts.draft.waiver_core import _roster_injury_factor
 
         calls = []
 
@@ -983,7 +984,7 @@ class TestTheHoldFactorCannotInventValue:
 
     def test_an_elite_player_back_immediately_is_capped_at_one(self):
         from datetime import datetime, timedelta
-        from scripts.draft.waiver_wire import _roster_injury_factor
+        from scripts.draft.waiver_core import _roster_injury_factor
 
         back = (datetime.now() + timedelta(days=13)).strftime("%d %b")
         factor = _roster_injury_factor(0, "i", "Knock - Expected back %s" % back, 1.0,
@@ -991,7 +992,7 @@ class TestTheHoldFactorCannotInventValue:
         assert factor == 1.0
 
     def test_a_real_absence_still_discounts(self):
-        from scripts.draft.waiver_wire import _roster_injury_factor
+        from scripts.draft.waiver_core import _roster_injury_factor
 
         assert _roster_injury_factor(
             0, "i", "ACL - Expected back 20 May", 0.0,
@@ -1106,7 +1107,7 @@ class TestWaiverDisplayNamesUseTheRightSpace:
 
     def test_the_code_beats_an_id_from_the_other_api_space(self):
         import pandas as pd
-        from scripts.draft.waiver_wire import _attach_display_names
+        from scripts.draft.waiver_core import _attach_display_names
         # id 20 is Cole Palmer in this bootstrap; the code says Sávio.
         df = pd.DataFrame([{"Player": "whoever", "Player_ID": 20,
                             "Player_Code": 400403}])

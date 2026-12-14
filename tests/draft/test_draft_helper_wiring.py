@@ -10,7 +10,7 @@ import pandas as pd
 
 from scripts.common.transfer_risk import MAX_MINUTES_IMPACT, STATUS_AT_RISK
 from scripts.common.transfer_risk_app import build_inbound_competition
-from scripts.draft.draft_helper import _merge_risk
+from scripts.draft.draft_helper_service import merge_risk as _merge_risk
 
 PL_TEAMS = ["Aston Villa", "Arsenal", "Chelsea", "Liverpool", "Man City"]
 FRESH = "Fri, 28 Aug 2026 10:00:00 GMT"

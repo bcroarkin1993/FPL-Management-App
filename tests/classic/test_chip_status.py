@@ -8,7 +8,7 @@ played it in GW3, because the second slot exists. It does not open until GW20.
 
 import pytest
 
-from scripts.classic.transfers import CHIP_SLOT2_FIRST_GW, _parse_chip_status
+from scripts.classic.transfers_service import CHIP_SLOT2_FIRST_GW, _parse_chip_status
 
 
 def _history(*chips):

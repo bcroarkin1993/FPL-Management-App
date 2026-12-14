@@ -9,13 +9,13 @@ modelling. Measured on 2026-11-06, all five were populated for all 670 players.
 import pandas as pd
 import pytest
 
-from scripts.fpl.price_changes import (
-    _change_state,
-    _format_change,
-    _format_momentum,
-    _format_price,
-    _progress_width,
-    _watchlist_html,
+from scripts.fpl.price_changes import _watchlist_html
+from scripts.common.price_signals import change_state as _change_state
+from scripts.fpl.price_changes_service import (
+    format_change as _format_change,
+    format_momentum as _format_momentum,
+    format_price as _format_price,
+    progress_width as _progress_width,
 )
 
 

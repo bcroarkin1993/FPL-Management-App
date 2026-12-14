@@ -153,7 +153,7 @@ def compute_draft_season_odds(league_id: int, current_gw: int,
                               n_sims: int = season_sim.DEFAULT_SIMS) -> OddsResult:
     """Draft: head-to-head fixtures, 3 for a win and 1 for a draw."""
     from scripts.common.fpl_draft_api import get_draft_league_details
-    from scripts.draft.fixture_projections import _estimate_score_std
+    from scripts.draft.fixture_service import _estimate_score_std
 
     try:
         details = get_draft_league_details(league_id)

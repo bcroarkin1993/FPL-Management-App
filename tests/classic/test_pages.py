@@ -277,7 +277,7 @@ class TestSeasonRecords:
         ])
 
     def _by_title(self, ws=None):
-        from scripts.classic.home import _season_records
+        from scripts.classic.home_service import _season_records
         return {r[0]: r for r in _season_records(
             self._ws() if ws is None else ws)}
 
@@ -305,7 +305,7 @@ class TestSeasonRecords:
         assert "Highest GW score" in titles
 
     def test_no_matches_yet_is_no_records(self):
-        from scripts.classic.home import _season_records
+        from scripts.classic.home_service import _season_records
         assert _season_records(pd.DataFrame()) == []
         assert _season_records(None) == []
 
@@ -514,7 +514,7 @@ class TestInitialSquadOptimizerPage:
         to end with a small synthetic player pool to catch integration bugs
         the mocked-empty-data UI smoke test above can't reach."""
         import numpy as np
-        from scripts.classic.initial_squad import (
+        from scripts.classic.initial_squad_service import (
             CAPTAIN_BONUS_WEIGHT,
             DEFAULT_BENCH_WEIGHT,
             _build_full_player_pool,
@@ -610,7 +610,7 @@ class TestInitialSquadOptimizerPage:
         expected-points objective must buy him and captain him.
         """
         import numpy as np
-        from scripts.classic.initial_squad import (
+        from scripts.classic.initial_squad_service import (
             CAPTAIN_BONUS_WEIGHT,
             DEFAULT_BENCH_WEIGHT,
             _apply_eligibility_filters,
@@ -712,8 +712,13 @@ class TestInitialSquadWeightSliders:
     def test_defaults_are_the_documented_split(self):
         import streamlit as st
         from scripts.classic.initial_squad import (
-            DEFAULT_W_SEASON, DEFAULT_W_OPENING, _W_SEASON_KEY, _W_OPENING_KEY,
+            _W_SEASON_KEY,
+            _W_OPENING_KEY,
             _init_weight_state,
+        )
+        from scripts.classic.initial_squad_service import (
+            DEFAULT_W_SEASON,
+            DEFAULT_W_OPENING,
         )
         st.session_state = {}
         _init_weight_state()
@@ -774,7 +779,7 @@ class TestUnrankedFloorAndDeadWeight:
         return pd.DataFrame(rows)
 
     def _floored(self):
-        from scripts.classic.initial_squad import UNRANKED_FLOOR_FRACTION
+        from scripts.classic.initial_squad_service import UNRANKED_FLOOR_FRACTION
         pool = self._pool()
         out = pool.copy()
         for pos, group in pool.groupby("Position"):
@@ -800,7 +805,7 @@ class TestUnrankedFloorAndDeadWeight:
         because it is bounded below by the weakest ranked player and then
         discounted further.
         """
-        from scripts.classic.initial_squad import UNRANKED_FLOOR_FRACTION
+        from scripts.classic.initial_squad_service import UNRANKED_FLOOR_FRACTION
         gk_ranked = self._pool().query("Position == 'G'")["SeasonPG"].dropna()
 
         old_floor = gk_ranked.quantile(0.10)      # what shipped before
@@ -812,7 +817,7 @@ class TestUnrankedFloorAndDeadWeight:
         )
 
     def test_dead_weight_is_flagged_only_when_invisible_to_both_sources(self):
-        from scripts.classic.initial_squad import _drop_dead_weight
+        from scripts.classic.initial_squad_service import _drop_dead_weight
         # Enough live candidates that the solvability guard stays out of the way.
         pool = pd.DataFrame({
             "Display_Name": [f"live{i}" for i in range(12)] + ["dead"],
@@ -825,7 +830,7 @@ class TestUnrankedFloorAndDeadWeight:
 
     def test_thin_positions_keep_dead_weight_to_stay_solvable(self):
         """An unsolvable squad is worse than one weak bench slot."""
-        from scripts.classic.initial_squad import _drop_dead_weight
+        from scripts.classic.initial_squad_service import _drop_dead_weight
         pool = pd.DataFrame({
             "Position": ["G"] * 5,
             "No_Appeal": [False, True, True, True, True],
@@ -833,7 +838,7 @@ class TestUnrankedFloorAndDeadWeight:
         assert len(_drop_dead_weight(pool)) == 5
 
     def test_missing_flag_column_is_a_no_op(self):
-        from scripts.classic.initial_squad import _drop_dead_weight
+        from scripts.classic.initial_squad_service import _drop_dead_weight
         pool = pd.DataFrame({"Position": ["D", "M"]})
         assert len(_drop_dead_weight(pool)) == 2
 
@@ -852,7 +857,7 @@ class TestPositionalColorRatios:
     })
 
     def _ratios(self, rows):
-        from scripts.classic.initial_squad import _positional_color_ratios
+        from scripts.classic.initial_squad_service import _positional_color_ratios
         return _positional_color_ratios(rows, self.POOL)
 
     def test_best_in_each_position_both_grade_top(self):
@@ -888,7 +893,7 @@ class TestPositionalColorRatios:
 
     def test_flat_pool_returns_none(self):
         """No spread means no meaningful grading; fall back to the default."""
-        from scripts.classic.initial_squad import _positional_color_ratios
+        from scripts.classic.initial_squad_service import _positional_color_ratios
         flat = pd.DataFrame({"Position": ["G", "G"], "ExpPts": [3.0, 3.0]})
         assert _positional_color_ratios(flat, flat) is None
 
@@ -1212,7 +1217,7 @@ class TestClassicSuggestionsDoNotReuseATarget:
         })
 
     def _run(self):
-        from scripts.classic.transfers import _build_transfer_suggestions
+        from scripts.classic.transfers_service import _build_transfer_suggestions
         return _build_transfer_suggestions(
             self._squad(), self._available(), bank=20, top_n=3, free_transfers=3
         )
@@ -1296,7 +1301,7 @@ class TestClassicSuggestionSanityVeto:
         return pd.DataFrame(row)
 
     def _run(self, available=None):
-        from scripts.classic.transfers import _build_transfer_suggestions
+        from scripts.classic.transfers_service import _build_transfer_suggestions
         return _build_transfer_suggestions(
             self._squad(), available if available is not None else self._available(),
             bank=20, top_n=3, free_transfers=3)
@@ -1316,7 +1321,7 @@ class TestClassicSuggestionSanityVeto:
     def test_an_unavailable_drop_lifts_the_veto(self):
         """Replacing someone who cannot play is always defensible, even by a
         statistically worse player."""
-        from scripts.classic.transfers import _build_transfer_suggestions
+        from scripts.classic.transfers_service import _build_transfer_suggestions
         squad = self._squad()
         squad.loc[0, "status"] = "i"
         squad.loc[0, "chance_of_playing_next_round"] = 0

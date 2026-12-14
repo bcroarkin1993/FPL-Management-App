@@ -19,11 +19,11 @@ transfer, two made and a four-point hit -- so the answer there is 0, not 1.
 
 import pytest
 
-from scripts.classic.transfers import (
+from scripts.classic.transfers_service import resolve_free_transfers
+from scripts.classic.transfers_service import (
     MAX_BANKED_FREE_TRANSFERS,
     _compute_free_transfers,
     _ft_override_key,
-    resolve_free_transfers,
 )
 
 

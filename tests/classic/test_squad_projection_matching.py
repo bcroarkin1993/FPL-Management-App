@@ -26,13 +26,13 @@ import pathlib
 
 import pandas as pd
 
-from scripts.classic.fixture_projections import (
+from scripts.classic.fixture_service import (
     _add_projections_to_squad as fixture_attach,
     _build_squad_dataframe as fixture_squad,
 )
-from scripts.classic.team_analysis import (
-    _add_projections_to_squad as analysis_attach,
-    _build_squad_dataframe as analysis_squad,
+from scripts.classic.team_analysis_service import (
+    add_weekly_projections as analysis_attach,
+    build_squad_frame as analysis_squad,
 )
 
 REPO = pathlib.Path(__file__).resolve().parents[2]

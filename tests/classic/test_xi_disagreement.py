@@ -16,7 +16,8 @@ import re
 import pandas as pd
 import pytest
 
-from scripts.classic.fixture_projections import _XI_SOURCE_LABELS, _xi_split_badge
+from scripts.classic.fixture_projections import _xi_split_badge
+from scripts.classic.fixture_service import _XI_SOURCE_LABELS
 
 
 def _row(**kw):

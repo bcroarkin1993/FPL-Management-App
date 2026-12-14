@@ -3,7 +3,7 @@
 import pandas as pd
 import pytest
 
-from scripts.draft.waiver_wire import POSITION_LABEL_TO_CODE, _filter_by_position
+from scripts.draft.waiver_core import POSITION_LABEL_TO_CODE, _filter_by_position
 
 
 def _board(positions):

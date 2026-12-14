@@ -5,10 +5,12 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from scripts.draft.league_wrapped import (
+from scripts.draft.home_service import (
+    season_label_from_league_data as _season_label_from_league_data,
+)
+from scripts.draft.wrapped_service import (
     _compute_league_awards_list,
     _h2h_df_to_dict,
-    _season_label_from_league_data,
     _standings_list_from_league_data,
 )
 

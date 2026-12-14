@@ -18,7 +18,7 @@ stayed plausible. Hence this file.
 import pandas as pd
 import pytest
 
-from scripts.classic.fixture_projections import _calculate_projected_score
+from scripts.classic.fixture_service import _calculate_projected_score
 from scripts.common import chips
 from scripts.common.optimization import best_xi_index
 

@@ -117,7 +117,7 @@ class TestClassicBlend:
         }
 
     def test_dnp_drops_its_projection_from_the_blend(self):
-        from scripts.classic.fixture_projections import _blend_live_with_squad
+        from scripts.classic.fixture_service import _blend_live_with_squad
 
         out = _blend_live_with_squad(self._squad(), self._live()).set_index("Player")
         # Played: actual points.
@@ -157,7 +157,7 @@ class TestDraftBlend:
         }
 
     def test_element_id_beats_name_matching(self):
-        from scripts.draft.fixture_projections import _blend_live_with_projections
+        from scripts.draft.fixture_service import _blend_live_with_projections
 
         out = _blend_live_with_projections(self._team_df(), self._live(), self._player_mapping())
         # "Igor Thiago" matches no bootstrap name key; the carried id does.
@@ -166,7 +166,7 @@ class TestDraftBlend:
         assert out.at["Igor Thiago", "Blended_Points"] == 2
 
     def test_dnp_drops_its_projection_from_the_blend(self):
-        from scripts.draft.fixture_projections import _blend_live_with_projections
+        from scripts.draft.fixture_service import _blend_live_with_projections
 
         out = _blend_live_with_projections(self._team_df(), self._live(), self._player_mapping())
         assert not out.at["Marcos Senesi Barón", "Has_Played"]
@@ -175,7 +175,7 @@ class TestDraftBlend:
 
     def test_name_matching_still_works_without_ids(self):
         df = self._team_df().drop(columns=["Player_ID"])
-        from scripts.draft.fixture_projections import _blend_live_with_projections
+        from scripts.draft.fixture_service import _blend_live_with_projections
 
         out = _blend_live_with_projections(df, self._live(), self._player_mapping())
         assert out.at["Marcos Senesi Barón", "Fixture_Finished"]

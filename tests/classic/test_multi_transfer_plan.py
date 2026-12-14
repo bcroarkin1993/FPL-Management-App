@@ -9,7 +9,7 @@ club taken to four players.
 import pandas as pd
 import pytest
 
-from scripts.classic.transfers import _blended_proj, _build_multi_transfer_plan
+from scripts.classic.transfers_service import _blended_proj, _build_multi_transfer_plan
 
 
 def _outlay(plan):

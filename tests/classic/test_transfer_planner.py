@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from scripts.classic.transfers import (
+from scripts.classic.transfers_service import (
     _annotate_suggestions_against_plan,
     _build_multi_transfer_plan,
     _plan_leg_rationale,

@@ -188,7 +188,8 @@ class TestInjuriesPage:
         with patch("scripts.fpl.injuries.get_fpl_availability_df",
                    return_value=_populated_avail()), \
              patch("scripts.common.scraping.get_pl_injuries", return_value=_pl_injuries()):
-            from scripts.fpl.injuries import _attach_pl_injuries, render_injuries_tab
+            from scripts.fpl.injuries import render_injuries_tab
+            from scripts.fpl.availability_service import _attach_pl_injuries
             merged = _attach_pl_injuries(_populated_avail())
             assert "PL_Injury" in merged.columns
             assert merged.loc[merged["Player_ID"] == 1, "PL_Injury"].iloc[0] == "Adductor"
@@ -204,7 +205,8 @@ class TestInjuriesPage:
                    return_value=_populated_avail()), \
              patch("scripts.common.scraping.get_pl_injuries",
                    side_effect=RuntimeError("PL API down")):
-            from scripts.fpl.injuries import _attach_pl_injuries, render_injuries_tab
+            from scripts.fpl.injuries import render_injuries_tab
+            from scripts.fpl.availability_service import _attach_pl_injuries
             merged = _attach_pl_injuries(_populated_avail())
             assert "PL_Injury" not in merged.columns
             assert len(merged) == 2
@@ -435,7 +437,7 @@ class TestHorizonTab:
 
     def test_the_search_ignores_accents(self, mock_all_utils):
         """Nobody types the ã in "Guimarães"."""
-        from scripts.fpl.player_projections import _name_filter
+        from scripts.fpl.projections_service import _name_filter
         frame = pd.DataFrame({"Player": ["Bruno Guimarães", "Erling Haaland"]})
         assert list(_name_filter(frame, "Guimaraes")) == [True, False]
         assert list(_name_filter(frame, "guimarães")) == [True, False]
@@ -476,7 +478,7 @@ class TestHorizonTab:
     def test_a_blank_gameweek_renders_as_a_blank_not_an_empty_cell(self):
         """A missing fixture must read as "the club is not playing", not as
         missing data — that is the most important thing a horizon can say."""
-        from scripts.fpl.player_projections import _horizon_fixture_cell
+        from scripts.fpl.projections_service import _horizon_fixture_cell
         assert _horizon_fixture_cell([], 0) == "—"
         assert _horizon_fixture_cell([], 1) == "—"
         assert _horizon_fixture_cell(["IPS (H)"], 1) == "IPS (H)"
@@ -487,7 +489,7 @@ class TestHorizonTab:
     def test_the_difficulty_is_printed_not_only_coloured(self):
         """render_styled_table colours text, so FDR as colour alone carries
         nothing for a colour-blind reader. The number is the data."""
-        from scripts.fpl.player_projections import _horizon_fixture_cell
+        from scripts.fpl.projections_service import _horizon_fixture_cell
         assert _horizon_fixture_cell(["IPS (H)"], 1, 1) == "IPS (H)  1"
         assert _horizon_fixture_cell(["ARS (a)"], 1, 5) == "ARS (a)  5"
         # A double gameweek averages to a fraction; it must not read as "3".
@@ -638,7 +640,9 @@ class TestArchiveReplacedLeagues:
     dropped the first time a new one is saved over it."""
 
     def test_draft_archives_previously_env_sourced_id(self):
-        from scripts.fpl.league_setup import _archive_replaced_draft_league
+        from scripts.fpl.league_setup_service import (
+            archive_replaced_draft_league as _archive_replaced_draft_league,
+        )
         old_draft = {"history": [], "team_id": 17077, "team_name": "Old Team"}
         with patch("scripts.fpl.league_setup_service.config.FPL_DRAFT_LEAGUE_ID", 11347):
             _archive_replaced_draft_league(old_draft, new_league_id=99999, season_label="2025/26")
@@ -648,21 +652,27 @@ class TestArchiveReplacedLeagues:
         }]
 
     def test_draft_noop_when_id_unchanged(self):
-        from scripts.fpl.league_setup import _archive_replaced_draft_league
+        from scripts.fpl.league_setup_service import (
+            archive_replaced_draft_league as _archive_replaced_draft_league,
+        )
         old_draft = {"history": []}
         with patch("scripts.fpl.league_setup_service.config.FPL_DRAFT_LEAGUE_ID", 11347):
             _archive_replaced_draft_league(old_draft, new_league_id=11347, season_label="2025/26")
         assert old_draft["history"] == []
 
     def test_draft_noop_when_nothing_previously_effective(self):
-        from scripts.fpl.league_setup import _archive_replaced_draft_league
+        from scripts.fpl.league_setup_service import (
+            archive_replaced_draft_league as _archive_replaced_draft_league,
+        )
         old_draft = {"history": []}
         with patch("scripts.fpl.league_setup_service.config.FPL_DRAFT_LEAGUE_ID", 0):
             _archive_replaced_draft_league(old_draft, new_league_id=99999, season_label="2025/26")
         assert old_draft["history"] == []
 
     def test_draft_idempotent_when_already_archived(self):
-        from scripts.fpl.league_setup import _archive_replaced_draft_league
+        from scripts.fpl.league_setup_service import (
+            archive_replaced_draft_league as _archive_replaced_draft_league,
+        )
         old_draft = {"history": [
             {"season": "2025/26", "league_id": 11347, "team_id": 17077, "team_name": "Old Team",
              "manual_stats": None},
@@ -674,7 +684,9 @@ class TestArchiveReplacedLeagues:
     def test_classic_archives_previously_env_sourced_league(self):
         """The user's real bug: 1161877 only ever lived in FPL_CLASSIC_LEAGUE_IDS
         (never locked in JSON), so saving 668226 over it must not lose it."""
-        from scripts.fpl.league_setup import _archive_replaced_classic_leagues
+        from scripts.fpl.league_setup_service import (
+            archive_replaced_classic_leagues as _archive_replaced_classic_leagues,
+        )
         old_classic = {"league_history": []}
         env_leagues = [{"id": 1161877, "name": "Super League DMV Starboys"}]
         with patch("scripts.fpl.league_setup_service.config.FPL_CLASSIC_LEAGUE_IDS", env_leagues):
@@ -685,7 +697,9 @@ class TestArchiveReplacedLeagues:
         }]
 
     def test_classic_keeps_leagues_still_present(self):
-        from scripts.fpl.league_setup import _archive_replaced_classic_leagues
+        from scripts.fpl.league_setup_service import (
+            archive_replaced_classic_leagues as _archive_replaced_classic_leagues,
+        )
         old_classic = {"league_history": []}
         env_leagues = [{"id": 1555691, "name": "FAFO FPL"}, {"id": 1161877, "name": "Starboys"}]
         with patch("scripts.fpl.league_setup_service.config.FPL_CLASSIC_LEAGUE_IDS", env_leagues):
@@ -697,7 +711,9 @@ class TestArchiveReplacedLeagues:
         assert old_classic["league_history"][0]["league_id"] == 1161877
 
     def test_classic_idempotent_when_already_archived(self):
-        from scripts.fpl.league_setup import _archive_replaced_classic_leagues
+        from scripts.fpl.league_setup_service import (
+            archive_replaced_classic_leagues as _archive_replaced_classic_leagues,
+        )
         old_classic = {"league_history": [
             {"season": "2025/26", "league_id": 1161877, "league_name": "Starboys", "manual_stats": None},
         ]}
@@ -713,7 +729,9 @@ class TestUpsertClassicHistoryEntryPctFinish:
     per-league placement entry, so the manual-entry form can save both at once."""
 
     def test_pct_finish_persisted_to_season_notes(self):
-        from scripts.fpl.league_setup import _upsert_classic_history_entry
+        from scripts.fpl.league_setup_service import (
+            upsert_classic_history as _upsert_classic_history_entry,
+        )
         settings = {"classic": {"league_history": [], "season_notes": {}}}
         with patch("scripts.fpl.league_setup_service.load_settings", return_value=settings), \
              patch("scripts.fpl.league_setup_service.save_settings", return_value=True) as mock_save, \
@@ -733,7 +751,9 @@ class TestUpsertClassicHistoryEntryPctFinish:
         assert saved_settings["classic"]["league_history"][0]["league_id"] == 1161877
 
     def test_pct_finish_none_leaves_season_notes_untouched(self):
-        from scripts.fpl.league_setup import _upsert_classic_history_entry
+        from scripts.fpl.league_setup_service import (
+            upsert_classic_history as _upsert_classic_history_entry,
+        )
         settings = {"classic": {"league_history": [], "season_notes": {"2025/26": {"pct_finish": 8.0}}}}
         with patch("scripts.fpl.league_setup_service.load_settings", return_value=settings), \
              patch("scripts.fpl.league_setup_service.save_settings", return_value=True) as mock_save, \
@@ -787,14 +807,14 @@ class TestHorizonBlendedColumn:
         })
 
     def test_the_current_gameweek_column_comes_from_the_blend(self):
-        from scripts.fpl.player_projections import _horizon_frames
+        from scripts.fpl.projections_service import _horizon_frames
         points, _fixtures, _fdr, _counts = _horizon_frames(
             self._horizon(), self._blended(), current_gw=7)
         assert points[7].tolist() == [9.99, 8.88, 7.77]
 
     def test_later_gameweeks_are_untouched_by_the_blend(self):
         """The blend prices one gameweek; it must not leak into the others."""
-        from scripts.fpl.player_projections import _horizon_frames
+        from scripts.fpl.projections_service import _horizon_frames
         horizon = self._horizon()
         ffp = horizon.df
         expected = {
@@ -808,7 +828,7 @@ class TestHorizonBlendedColumn:
     def test_a_player_the_blend_does_not_price_keeps_ffps_number(self):
         """combine_first, not an overwrite: the blend covers the FPL pool, and a
         player missing from it must not have his gameweek blanked."""
-        from scripts.fpl.player_projections import _horizon_frames
+        from scripts.fpl.projections_service import _horizon_frames
         horizon = self._horizon()
         partial = self._blended().iloc[:1]           # only Player_ID 1
         ffp_gw7 = horizon.df[horizon.df["FFP_GW"] == 7].set_index("Player_ID")
@@ -817,7 +837,7 @@ class TestHorizonBlendedColumn:
         assert points.at[2, 7] == pytest.approx(ffp_gw7.at[2, "Predicted"])
 
     def test_no_blend_at_all_still_renders_ffps_own_forecasts(self):
-        from scripts.fpl.player_projections import _horizon_frames
+        from scripts.fpl.projections_service import _horizon_frames
         horizon = self._horizon()
         points, _f, _d, _c = _horizon_frames(horizon, pd.DataFrame(), current_gw=7)
         assert points.shape == (3, 3)

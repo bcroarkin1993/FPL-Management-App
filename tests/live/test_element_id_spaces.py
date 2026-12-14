@@ -194,7 +194,7 @@ def test_the_availability_frame_is_self_consistent():
     affected players carried news, so the Availability and Injuries pages were
     attributing ten injuries to the wrong player.
     """
-    from scripts.fpl.injuries import get_fpl_availability_df
+    from scripts.fpl.availability_service import get_fpl_availability_df
     pool = skip_if_unreachable(get_fpl_availability_df, "FPL availability")
     if pool is None or pool.empty:
         pytest.skip("no availability frame")

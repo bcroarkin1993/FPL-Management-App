@@ -86,7 +86,7 @@ class TestEnrichWithStats:
 
     def test_no_division_by_zero_with_zero_minutes_player(self):
         """Regression test: player with 0 minutes must not cause ZeroDivisionError."""
-        from scripts.draft.trade_analyzer import _enrich_with_stats
+        from scripts.draft.trade_service import _enrich_with_stats
 
         rosters = _make_rosters()
         stats_df = _make_stats_df()
@@ -113,7 +113,7 @@ class TestEnrichWithStats:
 class TestComputePositionalNeeds:
     def test_basic_needs(self):
         """Teams with different point totals get different need scores."""
-        from scripts.draft.trade_analyzer import _compute_positional_needs
+        from scripts.draft.trade_service import _compute_positional_needs
 
         team_pos_pts = {
             1: {"GK": 0, "DEF": 50, "MID": 200, "FWD": 0},
@@ -129,7 +129,7 @@ class TestComputePositionalNeeds:
 class TestComputeTradeValues:
     def test_all_zero_weights(self):
         """All-zero weights should not crash (denom protected by 1e-9)."""
-        from scripts.draft.trade_analyzer import _compute_trade_values
+        from scripts.draft.trade_service import _compute_trade_values
 
         rosters = {
             1: {"team_name": "T", "players": [
@@ -188,27 +188,27 @@ class TestTradeLegality:
     """
 
     def test_rejects_unequal_counts(self):
-        from scripts.draft.trade_analyzer import _is_legal_trade
+        from scripts.draft.trade_service import _is_legal_trade
 
         send = [{"position": "MID"}]
         recv = [{"position": "MID"}, {"position": "FWD"}]
         assert not _is_legal_trade(send, recv)
 
     def test_rejects_cross_position_one_for_one(self):
-        from scripts.draft.trade_analyzer import _is_legal_trade
+        from scripts.draft.trade_service import _is_legal_trade
 
         assert not _is_legal_trade([{"position": "MID"}], [{"position": "FWD"}])
 
     def test_rejects_same_count_different_composition(self):
         """FPL's own example: 1 MID + 2 FWD may not become 2 MID + 1 FWD."""
-        from scripts.draft.trade_analyzer import _is_legal_trade
+        from scripts.draft.trade_service import _is_legal_trade
 
         send = [{"position": "MID"}, {"position": "FWD"}, {"position": "FWD"}]
         recv = [{"position": "MID"}, {"position": "MID"}, {"position": "FWD"}]
         assert not _is_legal_trade(send, recv)
 
     def test_accepts_matching_composition(self):
-        from scripts.draft.trade_analyzer import _is_legal_trade
+        from scripts.draft.trade_service import _is_legal_trade
 
         assert _is_legal_trade([{"position": "MID"}], [{"position": "MID"}])
         send = [{"position": "MID"}, {"position": "FWD"}]
@@ -217,7 +217,7 @@ class TestTradeLegality:
 
     def test_score_proposal_refuses_an_illegal_shape(self):
         """The guard sits in _score_proposal so no finder can bypass it."""
-        from scripts.draft.trade_analyzer import _score_proposal
+        from scripts.draft.trade_service import _score_proposal
 
         rosters = _make_full_rosters()
         needs = _needs_for(rosters)
@@ -228,7 +228,7 @@ class TestTradeLegality:
 
     def test_every_discovered_trade_is_legal(self):
         """The real assertion: whatever the finders produce must be proposable."""
-        from scripts.draft.trade_analyzer import (
+        from scripts.draft.trade_service import (
             _find_1_for_1_trades,
             _find_2_for_2_trades,
         )
@@ -245,7 +245,7 @@ class TestTradeLegality:
 
     def test_two_for_one_discovery_is_gone(self):
         """2-for-1 is an unequal shape and cannot be proposed in FPL at all."""
-        import scripts.draft.trade_analyzer as ta
+        import scripts.draft.trade_service as ta
 
         assert not hasattr(ta, "_find_2_for_1_trades")
 
@@ -260,14 +260,14 @@ class TestTradeShapesBeyondTwo:
     """
 
     def test_three_for_three_is_legal(self):
-        from scripts.draft.trade_analyzer import _is_legal_trade
+        from scripts.draft.trade_service import _is_legal_trade
 
         send = [{"position": "MID"}, {"position": "FWD"}, {"position": "FWD"}]
         recv = [{"position": "FWD"}, {"position": "MID"}, {"position": "FWD"}]
         assert _is_legal_trade(send, recv)
 
     def test_three_for_three_is_discoverable(self):
-        from scripts.draft.trade_analyzer import _find_3_for_3_trades
+        from scripts.draft.trade_service import _find_3_for_3_trades
 
         rosters = _make_full_rosters()
         proposals = _find_3_for_3_trades(1, rosters, _needs_for(rosters), num_teams=2)
@@ -283,7 +283,7 @@ class TestTradeShapesBeyondTwo:
         _find_2_for_2_trades was replaced by a wrapper over the n-slot search. If the
         generalisation drifted, the shape users already rely on changes silently.
         """
-        from scripts.draft.trade_analyzer import (
+        from scripts.draft.trade_service import (
             _find_2_for_2_trades,
             _find_upgrade_sweetener_trades,
         )
@@ -314,7 +314,7 @@ class TestTradeShapesBeyondTwo:
         advertised a shape the search could not find — the same fault, in the same
         module, that this whole feature exists to correct.
         """
-        from scripts.draft.trade_analyzer import _upgrade_sweetener_shapes
+        from scripts.draft.trade_service import _upgrade_sweetener_shapes
 
         reachable = {
             tuple(sorted(list(u) + list(s)))
@@ -330,7 +330,7 @@ class TestTradeShapesBeyondTwo:
         A product over k independent slots would offer the same player twice and
         offer each real pair twice more, in both orders.
         """
-        from scripts.draft.trade_analyzer import _find_3_for_3_trades
+        from scripts.draft.trade_service import _find_3_for_3_trades
 
         rosters = _make_full_rosters()
         proposals = _find_3_for_3_trades(1, rosters, _needs_for(rosters), num_teams=2)
@@ -352,7 +352,7 @@ class TestTradeShapesBeyondTwo:
         position while receiving their best and worst — legal, but not a coherent
         proposal.
         """
-        from scripts.draft.trade_analyzer import _upgrade_sweetener_shapes
+        from scripts.draft.trade_service import _upgrade_sweetener_shapes
 
         for n in (2, 3):
             shapes = list(_upgrade_sweetener_shapes(n))
@@ -373,7 +373,7 @@ class TestPendingTradeExclusion:
     """
 
     def test_pending_ids_read_the_flag(self):
-        from scripts.draft.trade_analyzer import _pending_trade_ids
+        from scripts.draft.trade_service import _pending_trade_ids
 
         states = {
             101: {"status": "o", "owner": 1, "in_accepted_trade": True},
@@ -388,7 +388,10 @@ class TestPendingTradeExclusion:
         The endpoint failing must leave the page exactly as it was before this
         existed — never shrink a squad on the strength of data we do not have.
         """
-        from scripts.draft.trade_analyzer import _pending_trade_ids, _strip_pending_players
+        from scripts.draft.trade_service import (
+            _pending_trade_ids,
+            _strip_pending_players,
+        )
 
         rosters = _make_full_rosters()
         assert _pending_trade_ids({}) == set()
@@ -399,7 +402,7 @@ class TestPendingTradeExclusion:
         assert trimmed is rosters
 
     def test_pending_players_leave_every_roster(self):
-        from scripts.draft.trade_analyzer import _strip_pending_players
+        from scripts.draft.trade_service import _strip_pending_players
 
         rosters = _make_full_rosters()
         victim = rosters[1]["players"][0]
@@ -412,7 +415,7 @@ class TestPendingTradeExclusion:
         assert len(trimmed[2]["players"]) == len(rosters[2]["players"])
 
     def test_excluded_players_never_reach_a_proposal(self):
-        from scripts.draft.trade_analyzer import (
+        from scripts.draft.trade_service import (
             _find_1_for_1_trades,
             _strip_pending_players,
         )
@@ -439,7 +442,7 @@ class TestVetoRisk:
     """
 
     def _proposal(self, veto_exposure):
-        from scripts.draft.trade_analyzer import _score_proposal
+        from scripts.draft.trade_service import _score_proposal
 
         rosters = _make_full_rosters()
         needs = _needs_for(rosters)
@@ -453,7 +456,7 @@ class TestVetoRisk:
         Discounting a trade on a code we cannot interpret invents a penalty out of
         our own ignorance — and a league set to 'all trades' has no veto at all.
         """
-        from scripts.draft.trade_analyzer import veto_exposure_for
+        from scripts.draft.trade_service import veto_exposure_for
 
         assert veto_exposure_for(None) == 0.0
         assert veto_exposure_for("zzz") == 0.0
@@ -489,7 +492,7 @@ class TestTradeDeadline:
 
     def test_approval_pulls_the_deadline_forward(self):
         from datetime import datetime, timedelta
-        from scripts.draft.trade_analyzer import trade_deadline_from
+        from scripts.draft.trade_service import trade_deadline_from
 
         waiver = datetime(2026, 9, 26, 8, 30)
         assert trade_deadline_from(waiver, False) == waiver
@@ -497,7 +500,7 @@ class TestTradeDeadline:
 
     def test_no_waiver_deadline_yields_none(self):
         """A page that cannot resolve a deadline omits the line, never guesses one."""
-        from scripts.draft.trade_analyzer import trade_deadline_from
+        from scripts.draft.trade_service import trade_deadline_from
 
         assert trade_deadline_from(None, True) is None
         assert trade_deadline_from(None, False) is None

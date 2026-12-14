@@ -25,19 +25,17 @@ from scripts.common.scraping import ffp_status_message
 from scripts.draft import waiver_service as svc
 from scripts.draft.waiver_core import (
     BOARD_NO_PROJECTIONS,
-    POSITION_LABEL_TO_CODE,
-    build_waiver_board,
-    search_board,
-)
-from scripts.draft.waiver_wire import (
     HOLD_DEFAULT,
     HOLD_KEEP,
     HOLD_OPTIONS,
     HOLD_RENT,
+    POSITION_LABEL_TO_CODE,
     SUGGESTION_VIEW_BEST_PER_POS,
     SUGGESTION_VIEW_DEFAULT,
     SUGGESTION_VIEW_LIMITS,
     SUGGESTION_VIEW_OPTIONS,
+    build_waiver_board,
+    search_board,
 )
 
 router = APIRouter(prefix="/api/draft/waivers", tags=["waivers"])

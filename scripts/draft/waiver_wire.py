@@ -117,6 +117,16 @@ from scripts.common.return_watch import (
 )
 from scripts.draft import waiver_service as svc
 from scripts.draft.waiver_core import (
+    HOLD_BOTH,
+    HOLD_DEFAULT,
+    HOLD_KEEP,
+    HOLD_OPTIONS,
+    HOLD_RENT,
+    SUGGESTION_VIEW_BEST_PER_POS,
+    SUGGESTION_VIEW_DEFAULT,
+    SUGGESTION_VIEW_LIMITS,
+    SUGGESTION_VIEW_OPTIONS,
+    _filter_by_position,
     BOARD_NO_PROJECTIONS,
     WaiverDataUnavailable,
     best_claim,
@@ -176,68 +186,7 @@ from scripts.draft.waiver_core import (
 
 
 
-def _filter_by_position(df, labels):
-    """Rows at the selected positions. Empty selection means empty board.
 
-    Frames on this page carry either the short codes analytics groups on
-    (``G/D/M/F``) or the long ones the Draft API publishes (``GK/DEF/MID/FWD``),
-    depending on which merge produced them, so both are accepted. Matching only
-    one silently drops every row -- the same mismatch that once had every team
-    in the Power Rankings scoring exactly 50.
-    """
-    if df is None or df.empty or "Position" not in df.columns:
-        return df
-    wanted = {POSITION_LABEL_TO_CODE[l] for l in (labels or []) if l in POSITION_LABEL_TO_CODE}
-    if not wanted:
-        return df.iloc[0:0]
-    if len(wanted) == len(POSITION_LABEL_TO_CODE):
-        return df
-    pos = df["Position"].astype(str).str.upper().str.strip()
-    pos = pos.map(lambda p: POSITION_LABEL_TO_CODE.get(p, p))
-    return df[pos.isin(wanted)]
-
-# "Best per position" is the compact view the page shipped with: the single
-# strongest move at each position. The rest scan the whole roster against the
-# whole available pool.
-#
-# **It is no longer the default, because it hides moves worth making.** It tries
-# only the 2 weakest roster players against the 5 best available at each
-# position and then emits *one* move per position, so a second good move at a
-# position someone has already claimed simply disappears -- and disappears
-# silently, since a player who was never evaluated produces no debug row and so
-# reads exactly like one that was evaluated and rejected. Measured on the live
-# GW9 pool it showed 2 moves where the full scan found 5, dropping ones worth
-# +0.92, +0.79 and +0.17 points per gameweek.
-#
-# The default is "Top 10": the full roster against the full pool, ordered by
-# expected points gained, capped so the list stays readable. The cap is a
-# display limit, not a search limit -- `total_found` reports what the scan
-# actually found, so a truncated list says so.
-SUGGESTION_VIEW_BEST_PER_POS = "Best per position"
-SUGGESTION_VIEW_DEFAULT = "Top 10"
-SUGGESTION_VIEW_OPTIONS = [
-    SUGGESTION_VIEW_BEST_PER_POS,
-    "Top 5",
-    SUGGESTION_VIEW_DEFAULT,
-    "All improvements",
-]
-SUGGESTION_VIEW_LIMITS = {"Top 5": 5, "Top 10": 10}
-
-# How long you intend to hold the player you claim. **This is the control the
-# page never had, and its absence was the bug.** `Transfer Score` is
-# `alpha * 1GW + (1 - alpha) * ROS`, which is a fixed, hidden choice of horizon
-# applied to every move -- and therefore optimal for neither of the two
-# transactions a manager actually makes.
-#
-# Measured live at GW10, ranking the same available midfielders on points over
-# an explicit horizon: 1GW gives Madueke, Estevao, Guimaraes; 6GW gives Ayari,
-# Bobb, Madueke. `Transfer Score` behaved like the 6GW end, which is why the
-# highest-projected available player in the game was suggested nowhere.
-HOLD_RENT = "Just this week"
-HOLD_BOTH = "Both"
-HOLD_KEEP = "Rest of season"
-HOLD_OPTIONS = [HOLD_BOTH, HOLD_RENT, HOLD_KEEP]
-HOLD_DEFAULT = HOLD_BOTH
 
 
 # ---------------------------

@@ -92,7 +92,7 @@ class TestTheWaiverFloorIsReal:
     @classmethod
     def live(cls, pool):
         from scripts.common.fpl_draft_api import get_league_waiver_order
-        import scripts.draft.waiver_wire as ww
+        import scripts.draft.waiver_core as ww
         lid, me = config.FPL_DRAFT_LEAGUE_ID, config.FPL_DRAFT_TEAM_ID
         if not lid or not me:
             pytest.skip("no Draft league configured")
@@ -145,7 +145,7 @@ class TestTheRosTermsCarryInformation:
         one model over: a weighted term with no spread ranks nobody, and that is
         what a reference pool missing its column looks like."""
         import scripts.common.analytics as an
-        import scripts.draft.waiver_wire as ww
+        import scripts.draft.waiver_core as ww
         from scripts.common.fpl_draft_api import pull_fpl_player_stats
         from scripts.common.player_matching import normalize_fpl_players_to_rotowire_schema
 

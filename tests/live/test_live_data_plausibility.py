@@ -650,7 +650,7 @@ class TestDraftWinProbabilityInputs:
     def test_score_spread_is_usable(self, draft_league_id):
         """sigma == 0 is the preseason failure that produced 85%/15% on a
         1.1-point gap. The estimator must return the league prior instead."""
-        from scripts.draft.fixture_projections import _estimate_score_std
+        from scripts.draft.fixture_service import _estimate_score_std
 
         sigma, n_hist = _estimate_score_std(draft_league_id)
         raise_on_error(check_score_std(sigma, n_hist), context="Draft score spread")
@@ -665,7 +665,7 @@ class TestDraftFixtureProjections:
     @pytest.fixture(scope="class")
     def analysed_fixtures(self, draft_league_id, current_gw, rotowire_projections, ffp_projections):
         from scripts.common.utils import get_gameweek_fixtures
-        from scripts.draft.fixture_projections import analyze_fixture_projections
+        from scripts.draft.fixture_service import analyze_fixture_projections
 
         fixtures = get_gameweek_fixtures(draft_league_id, current_gw)
         if not fixtures:
@@ -700,7 +700,7 @@ class TestDraftFixtureProjections:
     def test_every_win_probability_matches_its_scoreline(self, analysed_fixtures, draft_league_id):
         """The reported bug, asserted across every fixture rather than the one
         the user happened to look at."""
-        from scripts.draft.fixture_projections import (
+        from scripts.draft.fixture_service import (
             _estimate_score_std,
             _normal_cdf,
             _winprob_denom,

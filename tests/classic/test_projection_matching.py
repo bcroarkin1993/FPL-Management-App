@@ -15,7 +15,7 @@ Every value on screen was plausible, which is why it went unnoticed -- and
 
 import pandas as pd
 
-from scripts.classic.transfers import _add_projections
+from scripts.classic.transfers_service import _add_projections
 
 
 def _pool(rows):

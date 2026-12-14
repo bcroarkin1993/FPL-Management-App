@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.fpl.player_projections import is_rotowire_url_stale
+from scripts.fpl.projections_service import is_rotowire_url_stale
 
 
 class TestIsRotowireUrlStale:
@@ -35,7 +35,7 @@ class TestGwList:
     state is informative rather than just blank."""
 
     def test_reads_as_a_sentence(self):
-        from scripts.fpl.player_projections import _gw_list
+        from scripts.fpl.projections_service import gw_list as _gw_list
         assert _gw_list([]) == "none"
         assert _gw_list([3]) == "GW3"
         assert _gw_list([1, 2]) == "GW1 and GW2"
@@ -85,7 +85,7 @@ class TestPositionalRank:
         })
 
     def test_ranks_within_position_not_overall(self):
-        from scripts.fpl.player_projections import _positional_rank
+        from scripts.fpl.projections_service import _positional_rank
         rank = _positional_rank(self._frame(), "Proj")
         # The best forward is 1 despite out-scoring every midfielder, and the
         # lone goalkeeper is 1 despite the 3.0 being near the bottom overall.
@@ -93,7 +93,7 @@ class TestPositionalRank:
 
     def test_ties_share_a_rank_and_the_next_player_skips_one(self):
         """Matching analytics.positional_rank()'s "strictly better, plus one"."""
-        from scripts.fpl.player_projections import _positional_rank
+        from scripts.fpl.projections_service import _positional_rank
         rank = _positional_rank(self._frame(), "Proj")
         assert rank.iloc[1] == rank.iloc[2] == 2.0
         assert rank.iloc[3] == 4.0
@@ -101,7 +101,7 @@ class TestPositionalRank:
     def test_no_value_ranks_nowhere(self):
         """NaN renders as an empty cell, never as a confident last place."""
         import pandas as pd
-        from scripts.fpl.player_projections import _positional_rank
+        from scripts.fpl.projections_service import _positional_rank
         df = pd.DataFrame({"Pos": ["M", "M"], "Proj": [5.0, float("nan")]})
         rank = _positional_rank(df, "Proj")
         assert rank.iloc[0] == 1.0
@@ -109,14 +109,14 @@ class TestPositionalRank:
 
     def test_a_missing_column_is_not_a_crash(self):
         import pandas as pd
-        from scripts.fpl.player_projections import _positional_rank
+        from scripts.fpl.projections_service import _positional_rank
         df = pd.DataFrame({"Pos": ["M"]})
         assert _positional_rank(df, "Proj").isna().all()
 
     def test_keeps_the_frames_index(self):
         """Callers insert this straight back into the frame it came from."""
         import pandas as pd
-        from scripts.fpl.player_projections import _positional_rank
+        from scripts.fpl.projections_service import _positional_rank
         df = self._frame().set_index(pd.Index(list("abcdefg")))
         assert list(_positional_rank(df, "Proj").index) == list("abcdefg")
 

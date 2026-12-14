@@ -11,6 +11,32 @@ web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
     --> scripts/classic/home_service.py, week_service.py  <-- scripts/classic/home.py (Streamlit)
 ```
 
+**Removal prep (Dec 2026).** Phase A makes the deletion mechanical:
+
+- **The golden gate is re-based onto the API.** `api.*` figures freeze every
+  page as React receives it (see testing.md).
+- **Nothing that survives imports a legacy page.**
+  `tests/common/test_no_legacy_page_imports.py` parses every module under
+  `api/` and `scripts/` outside the `show_*_page` set, lazy imports included.
+  It first caught two real dependencies:
+  - `api/routers/waivers.py` read the hold and view options from
+    `draft.waiver_wire`. They now live in `waiver_core`, with
+    `_filter_by_position`.
+  - `common/season_odds.py`, `draft/trade_service.py` and
+    `draft/pdf_export.py` imported functions the pages merely re-exported.
+- **Re-exported names are repointed everywhere.** 95 names that legacy modules
+  re-exported from services now import from the service, in tests too, so
+  logic tests survive the deletion even where they sit in page-test files.
+
+**Still to do before Phase B deletes the page tests:** some test classes check
+logic that exists only in a legacy page module, while the API computes its own
+version. Examples: the Hub's insight tiles, source-health strip and sparklines
+(`test_player_projections.py`), the hit-verdict row, the XI-split badge, the
+price watchlist and the waiver outlook pill. Port each to its service
+equivalent, or confirm that the service equivalent already has a test, before
+deleting it.
+
+
 - **A page's logic lives in a `<page>_service.py`** that neither imports
   Streamlit nor renders (`tests/classic/test_home_services_are_renderless.py`).
   The Streamlit page and the API both call it, so the two frontends cannot

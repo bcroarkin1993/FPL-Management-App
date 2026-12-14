@@ -172,7 +172,7 @@ class TestIdentitySurvives:
         """`_prepare_proj_for_merge` returned exactly the six columns the merge
         wants, so the ids resolved at the fetch boundary were discarded and the
         page went back to name matching."""
-        from scripts.draft.waiver_wire import _prepare_proj_for_merge
+        from scripts.draft.waiver_core import _prepare_proj_for_merge
         df = self.PROJ.copy()
         df["Player_ID"] = 17
         df["Player_Code"] = 141746

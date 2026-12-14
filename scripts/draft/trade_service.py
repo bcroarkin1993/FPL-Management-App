@@ -11,8 +11,8 @@ Every proposal must be one FPL would accept: both sides move the *same number*
 of players in *identical positions*. That bounds the shape, not the size -- see
 `_upgrade_sweetener_shapes` for what this module searches.
 
-Streamlit-free in its own body; ``fpl.player_statistics`` (advanced stats) still
-imports Streamlit until its own wave.
+Streamlit-free, and imports no legacy page (advanced stats come from
+``fpl.player_stats_service``).
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ from scripts.draft.waiver_core import (
     _min_max_norm,
     _next_waiver_deadline,
 )
-from scripts.fpl.player_statistics import prepare_advanced_stats_df
+from scripts.fpl.player_stats_service import prepare_advanced_stats_df
 
 _logger = get_logger("fpl_app.draft.trade_analyzer")
 

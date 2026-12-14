@@ -8,7 +8,8 @@ making the transfer costs three points.
 
 import re
 
-from scripts.classic.transfers import _build_hit_verdict_row, _compute_hit_verdict
+from scripts.classic.transfers import _build_hit_verdict_row
+from scripts.classic.transfers_service import _compute_hit_verdict
 
 
 def _row_text(ep_delta, is_hit, ep_add=1.0, ep_drop=4.0):

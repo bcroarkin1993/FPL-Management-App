@@ -10,7 +10,7 @@ denominator of 1.0, and a 1.1-point projection edge (55.8 vs 54.7) rendered as a
 import numpy as np
 import pandas as pd
 
-from scripts.draft.fixture_projections import (
+from scripts.draft.fixture_service import (
     _DEFAULT_SCORE_STD,
     _estimate_score_std,
     _normal_cdf,

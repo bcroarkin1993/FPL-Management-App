@@ -14,8 +14,8 @@ import pandas as pd
 import pytest
 
 from scripts.common import claim_value as cv
-import scripts.draft.waiver_wire as ww
-from scripts.draft.waiver_wire import _compute_transfer_suggestions
+import scripts.draft.waiver_core as ww
+from scripts.draft.waiver_core import _compute_transfer_suggestions
 from scripts.draft.waiver_core import (
     LANE_HOLD,
     LANE_RENT,

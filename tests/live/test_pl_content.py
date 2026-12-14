@@ -12,7 +12,7 @@ import pytest
 import config
 from scripts.common import pl_content
 from scripts.common.data_validation import check_pl_content, raise_on_error
-from scripts.fpl.injuries import get_fpl_availability_df
+from scripts.fpl.availability_service import get_fpl_availability_df
 
 from .conftest import skip_if_unreachable
 
