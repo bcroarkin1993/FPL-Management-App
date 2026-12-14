@@ -228,7 +228,8 @@ right.
   eleven starters resolve; an unmapped club fails closed.
 - **Any change to start-model logic bumps `START_MODEL_REVISION`** (now 5) and
   keeps `start_model_constants()` in sync with `blend_aligned`'s overrides, or the
-  fitter replays against a model nothing runs.
+  fitter replays against a model nothing runs. A new stage also records itself
+  in `Start_Why` (the player drill-down reads that record; it never re-derives).
 - **Gameweek gates live inside the functions and default themselves**
   (`expected_gw` on the FFP merges, `rotowire_article_matches_gameweek`). Prove a
   gameweek by voting ordered `(home, away)` pairs against the real fixture list,
@@ -380,7 +381,7 @@ right.
 ## Golden numbers
 
 `scripts/golden/` replays recorded HTTP (`Cassette`, patched below `requests`)
-with a pinned clock and a sandboxed cache/archive, and diffs ~196,000 figures keyed
+with a pinned clock and a sandboxed cache/archive, and diffs ~197,000 figures keyed
 on ids (never names). **Run `--check` before and after every refactor that should
 move no number**; before porting a page, add its figures and re-freeze on the
 unchanged code. The `api.*` sections (`scripts/golden/api_figures.py`) freeze
@@ -471,6 +472,8 @@ Full tables, including everything completed: `docs/ROADMAP.md`.
   on a missing pre-file 12h out. The external `workflow_dispatch` trigger
   (cron-job.org) is set up by hand; see `projection-accuracy.md`.
 - **ROS season quality on rates, not totals**: blocked on a retrospective ROS scorer.
-- **Projections Hub drill-down (Option C)**: not started.
+- **Projections Hub drill-down**: built as `/projections/player/<code>`. Still
+  unbuilt from the same review: start-% histogram, club × GW heatmap,
+  points-per-pound frontier, per-GW accuracy trend.
 - **Transfer risk**: remaining wiring is Initial Squad `ExpPts`, the ROS discount
   and roster-only Discord alerts.

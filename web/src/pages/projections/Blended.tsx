@@ -5,6 +5,7 @@
  * never reports him as #1.
  */
 import { useMemo, useState } from "react";
+import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { Data } from "plotly.js";
 import { get, type AgreementChart, type Blended, type Row, type StripChart, type Tile } from "../../lib/api";
@@ -171,9 +172,16 @@ function Board({ d }: { d: Extract<Blended, { status: "ok" }> }) {
                 FFP: (v) => v.toFixed(2),
                 Spread: (v) => v.toFixed(2),
               },
-              cell: hasSparks
-                ? { "Next 6": (_v, row) => <Sparkline values={sp.series![String(row._pid)] ?? []} lo={sp.lo!} hi={sp.hi!} /> }
-                : undefined,
+              cell: {
+                // The name opens his drill-down, keyed on Player_Code.
+                Player: (v, row) =>
+                  row._code != null ? (
+                    <Link to={`/projections/player/${row._code}`} className="hover:text-accent hover:underline">{String(v)}</Link>
+                  ) : String(v),
+                ...(hasSparks
+                  ? { "Next 6": (_v: unknown, row: Row) => <Sparkline values={sp.series![String(row._pid)] ?? []} lo={sp.lo!} hi={sp.hi!} /> }
+                  : {}),
+              },
             }}
           />
           <Caption>

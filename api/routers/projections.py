@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import os
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 import config
 from api.serialize import jsonable, table
@@ -55,6 +55,19 @@ def blended() -> dict:
         "charts": {"agreement": svc.agreement_chart(board),
                    "strips": svc.strip_chart(board, owned)},
     })
+
+
+@router.get("/player/{code}")
+def player(code: int) -> dict:
+    """One player in detail, keyed on `Player_Code`. A code not on this
+    gameweek's board is a 404; a board that could not be built is a 503 --
+    neither is an empty page."""
+    d = svc.player_view(code, _gw(), config.ROTOWIRE_URL)
+    if not d.get("ok"):
+        reason = d.get("reason") or "Not available."
+        status = 404 if "No player with that code" in reason else 503
+        raise HTTPException(status, reason)
+    return jsonable(d)
 
 
 @router.get("/rotowire")

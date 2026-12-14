@@ -179,8 +179,21 @@ def _draft_home(a: _Api) -> None:
 
 
 def _hub(a: _Api) -> None:
+    blended = None
     for name in ("blended", "rotowire", "ffp", "accuracy"):
-        a(name, f"/api/projections/{name}")
+        got = a(name, f"/api/projections/{name}")
+        if name == "blended":
+            blended = got
+    # The player drill-down, for the board's top five and every 40th row
+    # after: board order is deterministic, and the spread reaches players
+    # whose start probability every stage of the engine set (FFP, FPL,
+    # listing floor, omission, status, availability). Keyed on the code.
+    rows = _get(_get(blended, "board"), "rows", default=[]) or []
+    picks = [r for i, r in enumerate(rows) if i < 5 or i % 40 == 0]
+    for r in picks:
+        code = r.get("_code") if isinstance(r, dict) else None
+        if code is not None:
+            a(f"player.{int(code)}", f"/api/projections/player/{int(code)}")
     a("horizon", "/api/projections/horizon")
     a("horizon_6", "/api/projections/horizon", weeks=6)
     a("goals", "/api/projections/odds/goals")

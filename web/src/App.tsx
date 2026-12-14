@@ -28,6 +28,7 @@ import LeagueSetup from "./pages/fpl/LeagueSetup";
 import AppHome from "./pages/fpl/AppHome";
 import Wrapped from "./pages/draft/Wrapped";
 import ProjectionsHub from "./pages/projections/Hub";
+import PlayerPage from "./pages/projections/Player";
 
 export default function App() {
   return (
@@ -62,6 +63,7 @@ export default function App() {
         <Route path="/fpl" element={<AppHome />} />
         <Route path="/draft/wrapped" element={<Wrapped />} />
         <Route path="/projections" element={<ProjectionsHub />} />
+        <Route path="/projections/player/:code" element={<PlayerPage />} />
         <Route path="*" element={<Navigate to="/fpl" replace />} />
       </Route>
     </Routes>

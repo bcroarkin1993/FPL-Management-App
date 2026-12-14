@@ -318,3 +318,26 @@ export interface MatchGroup {
   matches: { home: string; away: string; kickoff_text: string; home_pct: number; draw_pct: number; away_pct: number }[];
 }
 export type MatchOdds = { status: "no_key" } | { status: "failed"; message: string } | { status: "ok"; groups: MatchGroup[] };
+
+/** /api/projections/player/<code>: one player's projection explained. */
+export interface PlayerDetail {
+  ok: true;
+  gameweek: number;
+  player: { code: number; name: string; full_name: string; team: string | null; pos: string | null; status: string | null; news: string | null };
+  projection: { proj: number | null; proj_start: number | null; start_pct: number | null; proj_next3: number | null; src: string | null; spread: number | null };
+  sources: { key: string; label: string; value: number | null; weight: number; share: number | null }[];
+  start: {
+    pct: number | null;
+    decided: string | null;
+    steps: { stage: string; value: number | null; text: string }[];
+    xis: { key: string; label: string; vote: "in" | "out" | null }[];
+  };
+  run: { ok: boolean; reason: string | null; weeks?: { gw: number; points: number | null; fixtures: string[]; difficulty: number | null }[] };
+  season:
+    | { ok: false; reason: string }
+    | {
+        ok: true; points: number | null; minutes: number | null; starts: number | null; form: number | null; ppg: number | null;
+        pp90: number | null; goals: number | null; assists: number | null; clean_sheets: number | null; xgi: number | null;
+        owned_pct: number | null; price: number | null; fpl_xp: number | null;
+      };
+}

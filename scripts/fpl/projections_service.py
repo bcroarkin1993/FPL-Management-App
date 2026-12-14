@@ -1637,3 +1637,217 @@ def weight_fit() -> Dict[str, Any]:
                                            for k, v in recommended.items() if v > 0),
             "band_size": len(fit.get("tie_band") or []),
             "marginals": marginal_table}
+
+
+# =============================================================================
+# One player in detail -- /projections/player/<code>
+# =============================================================================
+#
+# Everything here reads columns the engine already wrote; nothing re-derives a
+# number. The start explanation is the engine's own record (`Start_Why*`) of
+# which stage set his probability, and the source shares are checked against
+# `Proj_Start` by the tests, so the page cannot tell a story the blend did not.
+
+_BLEND_SOURCES = ("rotowire", "ffp", "fpl_ep")
+_STATUS_TEXT = {"i": "injured", "s": "suspended", "u": "unavailable (left the club or on loan)",
+                "d": "doubtful", "n": "not in the squad"}
+_XI_LABELS = {"rotowire": "Rotowire's projected XI", "sportsgambler": "Sportsgambler's projected XI"}
+
+
+def _pct(v) -> str:
+    return "%.0f%%" % (v * 100)
+
+
+def _source_rows_for(row, weights) -> List[Dict[str, Any]]:
+    """Each blended source's 'if he starts' number and its share of his blend.
+
+    A source shares in proportion to its weight among the sources that priced
+    him (above zero), which is the engine's own rule; one that did not price
+    him is listed with ``value`` None rather than left off, so "not priced"
+    reads as an answer and not as a missing bar.
+    """
+    rows = []
+    for key in _BLEND_SOURCES:
+        v = _num(row.get("Proj_Start__%s" % key))
+        rows.append({"key": key, "label": SOURCE_LABELS.get(key, key),
+                     "value": v if (v is not None and v > 0) else None,
+                     "weight": float(weights.get(key, 0.0))})
+    priced = [r for r in rows if r["value"] is not None and r["weight"] > 0]
+    total = sum(r["weight"] for r in priced)
+    for r in rows:
+        r["share"] = (r["weight"] / total) if (total > 0 and r in priced) else None
+    if not priced:
+        # The engine's fallback: no weighted source priced him, so FPL's own
+        # number (if any) stood in whole.
+        fb = next((r for r in rows if r["key"] == "fpl_ep" and r["value"] is not None), None)
+        if fb is not None:
+            fb["share"] = 1.0
+    return rows
+
+
+def _start_steps(row) -> List[Dict[str, Any]]:
+    """How his start probability was reached, stage by stage, from the
+    engine's `Start_Why*` record. Plain text; ``**bold**`` only."""
+    steps = []
+    origin = row.get("Start_Why_From")
+    opinion = _num(row.get("Start_Why_Opinion"))
+    before_cap = _num(row.get("Start_Why_Before_Cap"))
+    final = _num(row.get("Start_Pct"))
+    decided = row.get("Start_Why")
+    pos = row.get("Position") or row.get("Pos")
+    if opinion is None or final is None:
+        return [{"stage": "unknown", "value": None,
+                 "text": "The engine recorded no start reasoning for him."}]
+
+    if origin == "ffp":
+        text = "Fantasy Football Pundit's start model rates him **%s** to start." % _pct(opinion)
+    elif origin == "fpl_ep":
+        text = ("No start model priced him, so FPL's own chance of playing, "
+                "**%s**, is the opinion." % _pct(opinion))
+    elif origin == "listed":
+        text = ("No start model priced him, but a projected XI names him, which "
+                "is worth his position's floor of **%s**." % _pct(opinion))
+    elif origin == "split":
+        text = ("No start model priced him and the two projected XIs disagree, "
+                "so he sits at the even-money **%s**." % _pct(opinion))
+    else:
+        text = ("Nothing priced him or listed him, so he is assumed to start "
+                "(**%s**) -- with no projection, that costs nothing." % _pct(opinion))
+    steps.append({"stage": origin or "default", "value": opinion, "text": text})
+
+    if before_cap is not None and abs(before_cap - opinion) > 1e-9:
+        if before_cap > opinion:
+            steps.append({"stage": "listed_floor", "value": before_cap, "text": (
+                "Rotowire lists him as a starter, which raises him to the %s floor "
+                "of **%s**." % (pos or "position", _pct(before_cap)))})
+        else:
+            implied = _num(row.get("Start_Pct__rotowire"))
+            steps.append({"stage": "omitted", "value": before_cap, "text": (
+                "He is not among the expected starters at a club Rotowire covers%s, "
+                "which pulls him down to **%s**." % (
+                    (" (that omission alone implies %s)" % _pct(implied)) if implied is not None else "",
+                    _pct(before_cap)))})
+
+    if before_cap is not None and abs(final - before_cap) > 1e-9:
+        if decided == "status":
+            status = str(row.get("status") or "")
+            steps.append({"stage": "status", "value": final, "text": (
+                "FPL lists him as **%s**, so he cannot start: **0%%**."
+                % _STATUS_TEXT.get(status, "out"))})
+        else:
+            chance = _num(row.get("chance_of_playing_next_round"))
+            steps.append({"stage": "availability", "value": final, "text": (
+                "FPL gives him a %s chance of playing, which caps him at **%s**."
+                % (_pct(chance / 100.0) if chance is not None else "reduced", _pct(final)))})
+    return steps
+
+
+def _xi_votes(row) -> List[Dict[str, Any]]:
+    out = []
+    for key, label in _XI_LABELS.items():
+        v = _num(row.get("Start_XI__%s" % key))
+        out.append({"key": key, "label": label,
+                    "vote": None if v is None else ("in" if v > 0 else "out")})
+    return out
+
+
+def _fixture_run(row, horizon, blended, current_gw) -> Dict[str, Any]:
+    """His next gameweeks from the Horizon grid (FFP's per-gameweek forecast,
+    current gameweek replaced by the engine's `Proj`), with FFP's difficulty."""
+    pid = _num(row.get("Player_ID"))
+    if horizon is None or not getattr(horizon, "ok", False) or pid is None:
+        return {"ok": False, "reason": "Fantasy Football Pundit's six-week forecast is not available."}
+    try:
+        points, fixtures, fdr, _counts = _horizon_frames(horizon, blended, current_gw)
+    except Exception:
+        _logger.warning("Player detail: the horizon grid could not be built", exc_info=True)
+        return {"ok": False, "reason": "The six-week forecast could not be read."}
+    pid = int(pid)
+    if points is None or pid not in points.index:
+        return {"ok": False, "reason": "Fantasy Football Pundit has no forecast for him."}
+    gws = [g for g in horizon.gameweeks() if g in points.columns]
+    weeks = []
+    for g in gws:
+        fx = fixtures.loc[pid, g] if (fixtures is not None and pid in fixtures.index
+                                      and g in fixtures.columns) else None
+        weeks.append({"gw": int(g), "points": _num(points.loc[pid, g]),
+                      "fixtures": fx if isinstance(fx, list) else [],
+                      "difficulty": _num(fdr.loc[pid, g]) if (fdr is not None and pid in fdr.index
+                                                             and g in fdr.columns) else None})
+    return {"ok": bool(weeks), "weeks": weeks,
+            "reason": None if weeks else "Fantasy Football Pundit has no forecast for him."}
+
+
+def _season(row, bootstrap) -> Dict[str, Any]:
+    """His season so far, from FPL's bootstrap joined on `code`. Each field is
+    None when FPL did not say, never 0."""
+    el = None
+    code = _num(row.get("Player_Code"))
+    for e in ((bootstrap or {}).get("elements") or []):
+        if code is not None and e.get("code") == int(code):
+            el = e
+            break
+    if el is None:
+        return {"ok": False, "reason": "FPL's player list could not be read."}
+    minutes = _num(el.get("minutes"))
+    points = _num(el.get("total_points"))
+    return {"ok": True, "points": points, "minutes": minutes, "starts": _num(el.get("starts")),
+            "form": _num(el.get("form")), "ppg": _num(el.get("points_per_game")),
+            "pp90": (points * 90.0 / minutes) if (points is not None and minutes) else None,
+            "goals": _num(el.get("goals_scored")), "assists": _num(el.get("assists")),
+            "clean_sheets": _num(el.get("clean_sheets")),
+            "xgi": _num(el.get("expected_goal_involvements")),
+            "owned_pct": _num(el.get("selected_by_percent")),
+            "price": (_num(el.get("now_cost")) / 10.0) if _num(el.get("now_cost")) is not None else None,
+            "fpl_xp": _num(el.get("ep_next"))}
+
+
+def player_detail(blended, code, current_gw, horizon=None, weights=None,
+                  bootstrap=None) -> Dict[str, Any]:
+    """One player's projection explained: sources, start probability, the
+    next six gameweeks and his season so far. Keyed on `Player_Code`.
+
+    ``ok`` False with a ``reason`` when the code is not on the board.
+    """
+    from scripts.common.display_names import display_of
+    if blended is None or blended.empty or "Player_Code" not in blended.columns:
+        return {"ok": False, "reason": "The projection board could not be built."}
+    codes = pd.to_numeric(blended["Player_Code"], errors="coerce")
+    match = blended[codes == code]
+    if match.empty:
+        return {"ok": False, "reason": "No player with that code is on this gameweek's board."}
+    row = match.iloc[0]
+    weights = dict(weights if weights is not None else getattr(config, "PROJECTION_SOURCE_WEIGHTS", {}))
+    return {
+        "ok": True, "gameweek": int(current_gw),
+        "player": {"code": int(code), "name": display_of(row), "full_name": str(row.get("Player", "")),
+                   "team": row.get("Team"), "pos": row.get("Position"),
+                   "status": row.get("status"), "news": row.get("news") or None},
+        "projection": {"proj": _num(row.get("Proj")), "proj_start": _num(row.get("Proj_Start")),
+                       "start_pct": _num(row.get("Start_Pct")), "proj_next3": _num(row.get("Proj_Next3")),
+                       "src": row.get("Proj_Src") or None, "spread": _num(row.get("Proj_Spread"))},
+        "sources": _source_rows_for(row, weights),
+        "start": {"pct": _num(row.get("Start_Pct")), "decided": row.get("Start_Why"),
+                  "steps": _start_steps(row), "xis": _xi_votes(row)},
+        "run": _fixture_run(row, horizon, blended, current_gw),
+        "season": _season(row, bootstrap),
+    }
+
+
+def player_view(code, current_gw, rotowire_url) -> Dict[str, Any]:
+    """`player_detail` on this gameweek's board, fetched the way the Blended
+    tab fetches it."""
+    data = blended_board(current_gw, rotowire_url)
+    if data["status"] != "ok":
+        return {"ok": False, "reason": data["message"]}
+    try:
+        horizon = get_ffp_horizon()
+    except Exception:
+        _logger.warning("Player detail: the FFP horizon could not be read", exc_info=True)
+        horizon = None
+    try:
+        bootstrap = get_classic_bootstrap_static()
+    except Exception:
+        _logger.warning("Player detail: the FPL bootstrap could not be read", exc_info=True)
+        bootstrap = None
+    return player_detail(data["blended"], code, current_gw, horizon, bootstrap=bootstrap)

@@ -317,3 +317,43 @@ costs the sparkline column and nothing else, an unreadable archive makes the
 trust tile say so, and a source that cannot be paired drops the scatter for a
 caption rather than the page.
 
+
+### Player drill-down (`/projections/player/<code>`, Dec 2026)
+
+Every name on the Blended board links to its own page, keyed on `Player_Code`
+(the `_code` the board already carries). It is a page and not a panel under
+the board: the explanation needs the width, and a link can be shared.
+`projections_service.player_detail` builds it from the board's own frame, so
+it reads exactly the numbers the board shows; `player_view` fetches the board
+the way the Blended tab does (warm, it is free).
+
+- **Source bars.** Each source's `Proj_Start__<src>` and its share, which is
+  its weight over the sources that priced him (above zero), the engine's own
+  renormalisation. A test asserts `Σ value × share == Proj_Start`, so the bars
+  cannot add up to a different number than the board. An unpriced source is
+  listed as *not priced* rather than left off. Where no weighted source priced
+  him, FPL's number is the fallback and takes the whole share.
+- **Start explainer.** `blend_aligned` records which stage set each player's
+  start probability: `Start_Why_From` (the source of the opinion: `ffp`,
+  `fpl_ep`, `listed`, `split`, `default`), `Start_Why_Opinion`,
+  `Start_Why_Before_Cap` (after the listing floor and the omission prior) and
+  `Start_Why`, the stage that last moved it (`listed_floor`, `omitted`,
+  `status`, `availability`, or the origin). The record only observes. Golden
+  did not move when it was added. The page turns it into numbered steps that
+  end on the board's `Start_Pct` (tested), plus each projected XI's vote. The
+  columns are deliberately not `Start_Pct__*`: two loops
+  (`projection_snapshot`, `data_validation`) treat that prefix as a start
+  model.
+- **Fixture run.** From `_horizon_frames`, the same grid the Horizon tab
+  draws, so the current gameweek is the engine's `Proj` and later weeks are
+  FFP's expected points. Fixtures are coloured with `components/fdr`.
+- **Season.** From FPL's bootstrap, joined on `code`: points, minutes,
+  starts, points per 90, form, goals, assists, clean sheets, xGI, price,
+  ownership. The board frame's `Points` and `Season_PP90` are mostly empty
+  (only Rotowire-matched rows carry them), so they are not used.
+
+Absent states: no forecast, no bootstrap and no priced source each say so.
+Over HTTP an unknown code is a 404 and an unbuildable board a 503. Golden
+freezes the top five board rows and every 40th row after
+(`api.hub.player.<code>`), which reaches the FFP, FPL, floor and omission
+stages.

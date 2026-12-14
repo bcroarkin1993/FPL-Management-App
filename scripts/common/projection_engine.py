@@ -925,13 +925,26 @@ def blend_aligned(
     # the front door. That is why this is keyed on the source, not on which
     # argument the number arrived in.
     start_pct = pd.Series(np.nan, index=index, dtype="float64")
+    # `why` records which stage set each player's number -- an observation of
+    # this function's own decisions, never an input to them, so the drill-down
+    # can explain a start probability without a second copy of this logic.
+    why = pd.Series(None, index=index, dtype="object")
+
+    def _mark(label, before, after):
+        nonlocal why
+        why = why.where(~(before.isna() & after.notna()) | why.notna(), label)
+
     for name in START_MODEL_SOURCES:
         if name in per_source_startpct:
+            _before = start_pct
             start_pct = start_pct.fillna(
                 _start_opinion(name, per_source_startpct[name], index))
+            _mark(name, _before, start_pct)
     if chance_of_playing is not None:
         chance = pd.to_numeric(chance_of_playing.reindex(index), errors="coerce") / 100.0
+        _before = start_pct
         start_pct = start_pct.fillna(_start_opinion("fpl_ep", chance, index))
+        _mark("fpl_ep", _before, start_pct)
 
     # Where no start model priced the player at all, a starters-only source
     # *listing* him is the only opinion there is, and the positional floor is
@@ -980,16 +993,25 @@ def blend_aligned(
                                   combined_override) & ~split
             listed_floor = listed_floor.fillna(
                 positions.map(floors).astype("float64").where(listed))
+        _before = start_pct
         start_pct = start_pct.fillna(listed_floor)
+        _mark("listed", _before, start_pct)
 
     # Two XIs disagreeing and no start model to settle it: neither "he starts"
     # nor "he does not" is the honest answer. See `config.LINEUP_SPLIT_START`.
+    why = why.where(~(split & start_pct.isna()), "split")
     start_pct = start_pct.where(~(split & start_pct.isna()), split_start)
 
     # "No news means he plays" -- the last resort, and not a start model. It now
     # only reaches players no source listed or priced, whose projection the
     # engine zeroes anyway.
+    why = why.where(start_pct.notna(), "default")
     start_pct = start_pct.fillna(1.0).clip(0, 1)
+    out["Start_Why_From"] = why
+    out["Start_Why_Opinion"] = start_pct.copy()
+    # The stage that last moved the number; refined below as floors, the
+    # omission prior and the availability ceiling act.
+    decided = why.copy()
 
     # Rotowire's presence as a confidence signal: it lists only expected
     # starters, so a player it prices gets a positional floor on start
@@ -1030,6 +1052,8 @@ def blend_aligned(
                               combined_override) & ~split
         for pos_code, floor_val in floors.items():
             mask = listed & (positions == pos_code)
+            raised = mask & (start_pct < floor_val)
+            decided = decided.where(~raised, "listed_floor")
             start_pct[mask] = start_pct[mask].clip(lower=floor_val)
 
         # Club coverage, not the fixture list: a club this source listed nobody
@@ -1108,6 +1132,8 @@ def blend_aligned(
         eff_share = pd.Series(share, index=index).where(has_other, 1.0)
 
         blended = eff_share * implied + (1.0 - eff_share) * start_pct
+        lowered = target & (blended < start_pct)
+        decided = decided.where(~lowered, "omitted")
         start_pct = start_pct.where(~target, np.minimum(start_pct, blended))
 
         # Record what this source implied, so the accuracy harness can score the
@@ -1167,15 +1193,20 @@ def blend_aligned(
     # the stated-duration cap further down, which is the part that knows how many
     # of those weeks he actually misses.
     start_pct_window = start_pct.copy()
+    out["Start_Why_Before_Cap"] = start_pct_window
 
     if status is not None:
         out_of_squad = status.reindex(index).isin(["i", "s", "u"]).fillna(False)
+        decided = decided.where(~(out_of_squad & (start_pct > 0)), "status")
         start_pct = start_pct.where(~out_of_squad, 0.0)
     if chance_of_playing is not None:
         ceiling = pd.to_numeric(
             chance_of_playing.reindex(index), errors="coerce") / 100.0
+        capped = ceiling.notna() & (ceiling.clip(0, 1) < start_pct)
+        decided = decided.where(~capped, "availability")
         start_pct = start_pct.where(ceiling.isna(),
                                     np.minimum(start_pct, ceiling.clip(0, 1)))
+    out["Start_Why"] = decided
 
     out["Start_Pct"] = start_pct
 
