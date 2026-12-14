@@ -57,8 +57,8 @@ class TestPullFplPlayerStatsCarriesBothNames:
 
 class TestThePageRendersTheDisplayName:
     """The page reads `player` everywhere, so the display name is written into
-    it. Asserted through the page function, because the defect was in the
-    wiring rather than in `to_display_name`."""
+    it. Asserted through `player_frame()`, the wiring both frontends read,
+    because the defect was in the wiring rather than in `to_display_name`."""
 
     @staticmethod
     def _stats():
@@ -75,29 +75,14 @@ class TestThePageRendersTheDisplayName:
         })
 
     def _render(self, stats):
+        """`player_frame()` -- the frame both the API and the legacy page
+        read every name from."""
         from unittest.mock import patch
-        import scripts.fpl.player_statistics as ps
-
-        seen = {}
-
-        def _capture(df, *a, **k):
-            seen["df"] = df.copy()
-
         from scripts.fpl import player_stats_service as pss
-        with patch.object(pss, "pull_fpl_player_stats", return_value=stats), \
-             patch.object(pss, "get_fixture_difficulty_grid",
-                          return_value=(pd.DataFrame(), pd.DataFrame(), pd.Series(dtype=float))), \
-             patch.object(ps, "display_advanced_stats_table", side_effect=_capture), \
-             patch.object(ps, "display_top_goal_scorers"), \
-             patch.object(ps, "display_top_assisters"), \
-             patch.object(ps, "display_top_clean_sheets"), \
-             patch.object(ps, "display_expected_vs_actual_goals"), \
-             patch.object(ps, "display_boxplot_point_distribution"), \
-             patch.object(ps, "display_set_piece_takers"):
-            ps.show_player_stats_page()
-        return seen.get("df")
+        with patch.object(pss, "pull_fpl_player_stats", return_value=stats):
+            return pss.player_frame()
 
-    def test_joao_pedro_renders_under_his_own_name(self, mock_streamlit):
+    def test_joao_pedro_renders_under_his_own_name(self):
         rendered = self._render(self._stats())
         assert rendered is not None, "the advanced table was never rendered"
         names = rendered["player"].tolist()
@@ -106,18 +91,18 @@ class TestThePageRendersTheDisplayName:
             "the reported bug: João Pedro rendered as Maxim De Cuyper, and "
             "that name was applied to eleven different players")
 
-    def test_no_two_players_render_under_one_name(self, mock_streamlit):
+    def test_no_two_players_render_under_one_name(self):
         rendered = self._render(self._stats())
         assert not rendered["player"].duplicated().any()
 
-    def test_a_frame_with_no_display_name_still_renders(self, mock_streamlit):
+    def test_a_frame_with_no_display_name_still_renders(self):
         """The column is new; a cached or hand-built frame may predate it."""
         stats = self._stats().drop(columns=["display_name"])
         rendered = self._render(stats)
         assert rendered["player"].tolist() == [
             "João Pedro Junqueira de Jesus", "Maxim De Cuyper"]
 
-    def test_a_blank_display_name_falls_back_to_the_legal_name(self, mock_streamlit):
+    def test_a_blank_display_name_falls_back_to_the_legal_name(self):
         """Never render an empty cell where a name belongs."""
         stats = self._stats()
         stats.loc[0, "display_name"] = ""
@@ -126,9 +111,9 @@ class TestThePageRendersTheDisplayName:
 
     def test_the_page_no_longer_reads_a_projection_source_at_all(self):
         """It fetched Rotowire solely to rename players against it."""
-        import scripts.fpl.player_statistics as ps
-        assert not hasattr(ps, "clean_fpl_player_names")
-        assert not hasattr(ps, "get_rotowire_player_projections")
+        import scripts.fpl.player_stats_service as pss
+        assert not hasattr(pss, "clean_fpl_player_names")
+        assert not hasattr(pss, "get_rotowire_player_projections")
 
 
 class TestTheBrokenHelpersStayDeleted:

@@ -9,9 +9,9 @@ modelling. Measured on 2026-11-06, all five were populated for all 670 players.
 import pandas as pd
 import pytest
 
-from scripts.fpl.price_changes import _watchlist_html
 from scripts.common.price_signals import change_state as _change_state
 from scripts.fpl.price_changes_service import (
+    watch_rows,
     format_change as _format_change,
     format_momentum as _format_momentum,
     format_price as _format_price,
@@ -65,9 +65,8 @@ class TestMomentum:
         """Deliberately a rate, not an ETA. Converting it needs the threshold
         expressed in transfers, which FPL does not publish -- so a countdown
         would rest on an assumption this page cannot check."""
-        import inspect
-        from scripts.fpl import price_changes as pc
-        assert "_eta" not in dir(pc), (
+        from scripts.fpl import price_changes_service as pc
+        assert not [n for n in dir(pc) if "eta" in n.lower().split("_")], (
             "an ETA was removed on purpose; reinstating it needs a published "
             "transfers-to-threshold figure")
 
@@ -85,7 +84,7 @@ class TestProgressWidth:
         assert _progress_width(float("nan")) == 0.0
 
 
-class TestWatchlistHtml:
+class TestWatchRows:
     def _rows(self):
         return pd.DataFrame([
             {"Display_Name": "Gabriel", "Player": "Gabriel", "Team": "ARS",
@@ -96,19 +95,17 @@ class TestWatchlistHtml:
              "cost_change_event": 0},
         ])
 
-    def test_it_is_balanced_and_inline(self):
-        html = _watchlist_html(self._rows())
-        assert html.count("<div") == html.count("</div>")
-        assert html.count("<span") == html.count("</span>")
+    def test_a_rise_and_a_fall_are_told_apart(self):
+        got = watch_rows(self._rows())
+        assert [r["rising"] for r in got] == [True, False]
 
-    def test_a_rise_and_a_fall_are_styled_apart(self):
-        html = _watchlist_html(self._rows())
-        assert "pc-fill-rise" in html and "pc-fill-fall" in html
-
-    def test_it_prints_the_real_percentage(self):
-        html = _watchlist_html(self._rows())
-        assert "+106%" in html or "+105%" in html
-        assert "-140%" in html or "-139%" in html
+    def test_it_prints_the_real_percentage_and_clamps_only_the_bar(self):
+        gab, wissa = watch_rows(self._rows())
+        assert gab["pct_text"] in ("+106%", "+105%")
+        assert wissa["pct_text"] in ("-140%", "-139%")
+        assert wissa["width"] == 100.0
+        assert gab["name"] == "Gabriel" and gab["price"] == "£8.0m"
+        assert gab["momentum"] == "+7.8k/h"
 
     def test_a_player_who_already_moved_says_so(self):
         """Evanilson read +160% having already risen 0.1 this gameweek. A second
@@ -116,15 +113,28 @@ class TestWatchlistHtml:
         said nothing about it."""
         rows = self._rows()
         rows.loc[0, "cost_change_event"] = 1
-        html = _watchlist_html(rows)
-        assert "TODAY" in html and "+£0.1m" in html
+        flag = watch_rows(rows)[0]["flag"]
+        assert flag["text"] == "+£0.1m TODAY"
+        assert "later day" in flag["title"]
+
+    def test_an_unmoved_player_carries_no_flag(self):
+        assert [r["flag"] for r in watch_rows(self._rows())] == [None, None]
 
     def test_locked_and_calibrating_are_flagged(self):
         rows = self._rows()
         rows.loc[0, "Locked_Until"] = "2026-11-11T21:00:09Z"
         rows.loc[1, "Calibrating"] = True
-        html = _watchlist_html(rows)
-        assert "LOCKED" in html and "CALIBRATING" in html
+        got = watch_rows(rows)
+        assert [r["flag"]["text"] for r in got] == ["LOCKED", "CALIBRATING"]
+        assert [r["state"] for r in got] == ["locked", "calibrating"]
+
+    def test_the_legacy_html_is_balanced(self):
+        """Deleted with the legacy page after GW17."""
+        from scripts.fpl.price_changes import _watchlist_html
+        html = _watchlist_html(self._rows())
+        assert html.count("<div") == html.count("</div>")
+        assert html.count("<span") == html.count("</span>")
+        assert "pc-fill-rise" in html and "pc-fill-fall" in html
 
 
 class TestFormatting:

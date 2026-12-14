@@ -496,17 +496,25 @@ class TestClaimReachabilityIsStampedInsideTheSearch:
     def test_no_waiver_context_leaves_the_band_blank_rather_than_neutral(self):
         """The order or the power rankings being unavailable is not a finding.
 
-        A grey "Unknown" badge on every card is noise; the pill renders nothing.
+        A grey "Unknown" badge on every card is noise: the card the API ships
+        carries no outlook at all, so neither frontend draws a pill.
         """
-        from scripts.draft.waiver_wire import _outlook_pill
+        from scripts.common.waiver_priority import BAND_LONG_SHOT
         from scripts.draft.waiver_core import _compute_transfer_suggestions
+        from scripts.draft.waiver_service import suggestion_card
 
         suggestions, _ = _compute_transfer_suggestions(
             self._avail_pair(), _roster(ROSTER), top_n=3,
         )
         assert suggestions
         assert all(s["outlook_band"] == "" for s in suggestions)
-        assert _outlook_pill("") == ""
+        assert all(suggestion_card(s, "3GW")["outlook"] is None for s in suggestions)
+        unknown = dict(suggestions[0], outlook_band="unknown")
+        assert suggestion_card(unknown, "3GW")["outlook"] is None
+        # ...and a real band does reach the card, so the None above is a decision.
+        known = dict(suggestions[0], outlook_band=BAND_LONG_SHOT)
+        assert suggestion_card(known, "3GW")["outlook"] == {
+            "band": BAND_LONG_SHOT, "label": "Long shot"}
 
     def test_ranks_come_from_the_ordering_the_search_itself_walks(self):
         """The outlook must not disagree with the list it annotates.
@@ -710,7 +718,7 @@ class TestWaiverContextDegradesQuietly:
     def test_the_first_pick_needs_no_power_rankings(self):
         """Nothing ahead of you can take anyone, so no network call is warranted."""
         from unittest.mock import patch
-        import scripts.draft.waiver_wire as ww
+        from scripts.draft import waiver_core as ww
         import scripts.draft.waiver_core as wc
 
         order = [{"pick": 1, "entry_id": 56094, "league_entry_id": 56190,
@@ -731,7 +739,7 @@ class TestWaiverContextDegradesQuietly:
         all key off it.
         """
         from unittest.mock import patch
-        import scripts.draft.waiver_wire as ww
+        from scripts.draft import waiver_core as ww
         import scripts.draft.waiver_core as wc
 
         order = [{"pick": 1, "entry_id": 56094, "league_entry_id": 56190,
@@ -752,7 +760,7 @@ class TestWaiverContextDegradesQuietly:
         `/league/{id}/details` failing leaves `mode` None, and suppressing on
         that would silently delete the feature for the duration.
         """
-        import scripts.draft.waiver_wire as ww
+        from scripts.draft import waiver_core as ww
         import scripts.draft.waiver_core as wc
 
         order = [{"pick": 1, "entry_id": 56094, "league_entry_id": 56190,
@@ -1062,16 +1070,16 @@ class TestTheDefaultViewDoesNotHideMoves:
 
 class TestTheDefaultView:
     def test_the_default_is_not_the_compact_view(self):
-        from scripts.draft import waiver_wire as ww
+        from scripts.draft import waiver_core as ww
         assert ww.SUGGESTION_VIEW_DEFAULT != ww.SUGGESTION_VIEW_BEST_PER_POS
 
     def test_the_default_is_a_real_option(self):
-        from scripts.draft import waiver_wire as ww
+        from scripts.draft import waiver_core as ww
         assert ww.SUGGESTION_VIEW_DEFAULT in ww.SUGGESTION_VIEW_OPTIONS
 
     def test_the_default_is_capped_so_the_list_stays_readable(self):
         """A full scan can return one move per droppable roster player."""
-        from scripts.draft import waiver_wire as ww
+        from scripts.draft import waiver_core as ww
         assert ww.SUGGESTION_VIEW_LIMITS.get(ww.SUGGESTION_VIEW_DEFAULT) == 10
 
     def test_the_selectbox_defaults_to_it_rather_than_to_index_zero(self):
@@ -1100,7 +1108,7 @@ class TestWaiverDisplayNamesUseTheRightSpace:
 
     def test_the_page_delegates_to_the_shared_resolver(self):
         from scripts.common import display_names as dn
-        from scripts.draft import waiver_wire as ww
+        from scripts.draft import waiver_core as ww
         assert ww._attach_display_names is dn.attach_display_names
         assert ww._display_of is dn.display_of
         assert ww._display_names is dn.display_series
@@ -1230,7 +1238,7 @@ class TestOwnedPlayersAreExcludedByCode:
 
     def _run(self, ownership, states):
         from unittest.mock import patch
-        from scripts.draft import waiver_wire as W
+        from scripts.draft import waiver_core as W
         from scripts.draft import waiver_core as wc
         with patch.object(wc, "get_fpl_player_mapping", return_value=self.PMAP):
             return W._available_from_projections(
@@ -1256,7 +1264,7 @@ class TestOwnedPlayersAreExcludedByCode:
         """The union is what makes this safe: if the code cannot be resolved,
         the answer must be no worse than it was, never worse."""
         from unittest.mock import patch
-        from scripts.draft import waiver_wire as W
+        from scripts.draft import waiver_core as W
         from scripts.draft import waiver_core as wc
         proj = self.PROJ.drop(columns=["Player_Code"])
         with patch.object(wc, "get_fpl_player_mapping", return_value=self.PMAP):
@@ -1274,7 +1282,7 @@ class TestCodesInState:
         map carries each one's code, so this crosses to the join key with no
         name matching and no element-id translation."""
         from unittest.mock import patch
-        from scripts.draft import waiver_wire as W
+        from scripts.draft import waiver_core as W
         from scripts.draft import waiver_core as wc
         pmap = {295: {"Player_Code": 169432}, 57: {"Player_Code": 457569}}
         states = {295: {"status": "o"}, 57: {"status": "l"}, 1: {"status": "a"}}
@@ -1284,13 +1292,13 @@ class TestCodesInState:
 
     def test_an_element_the_map_does_not_know_is_skipped(self):
         from unittest.mock import patch
-        from scripts.draft import waiver_wire as W
+        from scripts.draft import waiver_core as W
         from scripts.draft import waiver_core as wc
         with patch.object(wc, "get_fpl_player_mapping", return_value={}):
             assert W._codes_in_state({1: {"status": "o"}}, "o") == set()
 
     def test_no_states_is_not_an_error(self):
-        from scripts.draft import waiver_wire as W
+        from scripts.draft import waiver_core as W
         from scripts.draft import waiver_core as wc
         assert W._codes_in_state(None, "o") == set()
         assert W._codes_in_state({}, "o") == set()

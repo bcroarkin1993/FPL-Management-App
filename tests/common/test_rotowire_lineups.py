@@ -313,17 +313,19 @@ class TestTheTwoPagesShareOneResolver:
 
     def test_the_page_resolves_through_the_shared_function(self):
         import inspect
-        from scripts.fpl import projected_lineups as pl
-        src = inspect.getsource(pl.PlayerIndex.lookup)
+        from scripts.fpl import lineups_service as ls
+        src = inspect.getsource(ls.PlayerIndex.lookup)
         assert "resolve_lineup_name" in src
         # And it is the same object, not a second copy under the same name.
-        assert pl.resolve_lineup_name is rl.resolve_lineup_name
+        assert ls.resolve_lineup_name is rl.resolve_lineup_name
 
     def test_the_page_does_not_reimplement_the_scraper(self):
-        from scripts.fpl import projected_lineups as pl
-        for name in ("scrape_lineups", "extract_players", "LINEUP_COLUMNS",
-                     "ROTOWIRE_TACTICAL_TO_POSITION"):
-            assert getattr(pl, name) is getattr(rl, name), (
+        from scripts.fpl import lineups_service as ls
+        held = [n for n in ("scrape_lineups", "extract_players", "LINEUP_COLUMNS",
+                            "ROTOWIRE_TACTICAL_TO_POSITION") if hasattr(ls, n)]
+        assert "scrape_lineups" in held      # the service really does scrape
+        for name in held:
+            assert getattr(ls, name) is getattr(rl, name), (
                 "%s must be the shared implementation, not a copy" % name)
 
 

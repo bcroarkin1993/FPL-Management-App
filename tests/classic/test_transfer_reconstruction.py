@@ -15,7 +15,7 @@ Key facts from the user's live session:
 """
 
 import pytest
-from scripts.classic.transfers import (
+from scripts.classic.transfers_service import (
     _add_pending_local,
     _get_pending_local,
     _remove_pending_local,

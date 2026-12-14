@@ -282,18 +282,21 @@ class TestNavigationTargets:
     into a no-op. Same guard as the Classic checklist's."""
 
     def test_every_draft_item_points_at_a_real_page(self):
-        import main
+        """Resolved the way React resolves it (`routeFor` in pages.ts)."""
+        from tests.react_pages import route_for
+        linked = 0
         for item in TestTheDraftChecklistItself()._clean():
             if not item.page:
                 continue
-            assert item.section in main.SECTIONS, (item.key, item.section)
-            assert item.page in main.SECTIONS[item.section], (item.key, item.page)
+            assert route_for(item.section, item.page), (item.key, item.section, item.page)
+            linked += 1
+        assert linked >= 3, "the guard checked almost nothing"
 
     def test_every_row_in_the_order_is_covered_by_this_guard(self):
         covered = {i.key for i in TestTheDraftChecklistItself()._clean()}
         assert covered == set(W.DRAFT_ITEM_ORDER), (
             "a row was added to DRAFT_ITEM_ORDER without a navigation check")
 
-    def test_the_draft_section_label_matches_main(self):
-        import main
-        assert W.SECTION_DRAFT in main.SECTIONS
+    def test_the_draft_section_label_matches_the_react_page_table(self):
+        from tests.react_pages import react_sections
+        assert " ".join(W.SECTION_DRAFT.split()) in react_sections()

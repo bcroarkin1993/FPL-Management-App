@@ -19,7 +19,7 @@ def _row_text(ep_delta, is_hit, ep_add=1.0, ep_drop=4.0):
         "add_player": "Mitchell", "drop_player": "Ajayi",
     })
     text = re.sub(r"<[^>]+>", " ", row)
-    text = text.replace("&minus;", "-").replace("&rarr;", "->").replace("&nbsp;", " ")
+    text = text.replace("&minus;", "-").replace("\u2212", "-").replace("&rarr;", "->").replace("&nbsp;", " ")
     return " ".join(text.split())
 
 
@@ -86,3 +86,23 @@ class TestColour:
 class TestAbsent:
     def test_no_verdict_renders_nothing(self):
         assert _build_hit_verdict_row({"hit_verdict": None}) == ""
+
+
+class TestTheVerdictIsPlainText:
+    """The API ships `hit_verdict` to React, which prints it as text.
+
+    `display_str` was built with `&minus;`, so a losing hit read
+    "&minus;3.0 xPts after the &minus;4 hit" in the new app. Services emit
+    plain text; markup is the legacy page's business.
+    """
+
+    def test_no_html_entity_in_any_verdict(self):
+        for delta in (-3.0, 0.0, 1.0, 4.5, 6.5):
+            for hit in (True, False):
+                v = _compute_hit_verdict(delta, hit)
+                for key in ("verdict", "display_str"):
+                    assert not re.search(r"&\w+;|<", v[key]), (key, v[key])
+
+    def test_a_losing_hit_reads_with_a_real_minus_sign(self):
+        assert _compute_hit_verdict(1.0, True)["display_str"] == \
+            "\u22123.0 xPts after the \u22124 hit"

@@ -607,7 +607,7 @@ class TestInsightTiles:
         """
         import pandas as pd
         from unittest.mock import patch
-        from scripts.fpl import player_projections as pp
+        from scripts.fpl import projections_service as pp
         from scripts.common import projection_accuracy
 
         scored = pd.DataFrame({"source": ["blend"], "scope": ["start"],
@@ -632,7 +632,7 @@ class TestInsightTiles:
         62%, and both numbers look entirely plausible.
         """
         from unittest.mock import patch
-        from scripts.fpl import player_projections as pp
+        from scripts.fpl import projections_service as pp
         from scripts.common import projection_accuracy
         seen = {}
 
@@ -650,7 +650,7 @@ class TestInsightTiles:
 
     def test_an_unreadable_archive_is_unknown_rather_than_a_crash(self):
         from unittest.mock import patch
-        from scripts.fpl import player_projections as pp
+        from scripts.fpl import projections_service as pp
         from scripts.common import projection_accuracy
         with patch.object(projection_accuracy, "score_archive",
                           side_effect=OSError("no archive")):
@@ -1041,7 +1041,7 @@ class TestBoardCharts:
         )
 
     def test_the_filter_reads_the_start_column_not_the_projection(self):
-        from scripts.fpl import player_projections as pp
+        from scripts.fpl import projections_service as pp
         board = self._board()
         kept = pp._expected_to_start(board)
         assert set(kept["Start %"]) == {90.0}
@@ -1051,7 +1051,7 @@ class TestBoardCharts:
         """A gate keyed on a column some frames do not carry is the failure
         this codebase has recorded five times, and it is always silent."""
         import logging
-        from scripts.fpl import player_projections as pp
+        from scripts.fpl import projections_service as pp
         board = self._board().drop(columns=["Start %"])
         with caplog.at_level(logging.WARNING):
             kept = pp._expected_to_start(board)
@@ -1240,7 +1240,7 @@ class TestOwnedOverlay:
     def test_the_two_series_do_not_reuse_the_pages_other_colours(self):
         """Green already means "your filter" and amber "the sources disagree",
         a few hundred pixels away on the same row."""
-        from scripts.fpl import player_projections as pp
+        from scripts.fpl import projections_service as pp
         from scripts.common import cards
         taken = {cards.ACCENT.lower(), cards.ACCENT_ALT.lower(),
                  cards.WARN.lower()}
