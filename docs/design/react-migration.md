@@ -44,13 +44,32 @@ web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
   Projected Lineups. Writing it caught `waiver_core` re-exporting
   `render_styled_table` and `render_ffp_status`, which it never called.
 
-**Still to do before Phase B deletes the page tests:** some test classes check
-logic that exists only in a legacy page module, while the API computes its own
-version. Examples: the Hub's insight tiles, source-health strip and sparklines
-(`test_player_projections.py`), the hit-verdict row, the XI-split badge, the
-price watchlist and the waiver outlook pill. Port each to its service
-equivalent, or confirm that the service equivalent already has a test, before
-deleting it.
+**Legacy-only logic tests are ported** (14 Dec). Every test that reached
+logic only through a legacy page now tests the service React reads:
+- Lineups, waiver context and the outlook pill.
+- Pending transfers, the XI split and the price watch rows.
+- The Hub: tiles, source health, sparkline series, board and FFP ranks, and
+  `_expected_to_start` (`tests/fpl/test_projections_hub_service.py`).
+- My Leagues cards and Wrapped auto-archive
+  (`tests/draft/test_wrapped_auto_archive.py`).
+- Player Statistics names.
+- Week-check navigation targets, now resolved against `web/src/lib/pages.ts`
+  through `tests/react_pages.py`, the Python mirror of `routeFor`.
+
+A test that still names a legacy module is a render or smoke test, and Phase B
+deletes it. Some such classes keep one legacy-HTML test, marked "deleted with
+the legacy page".
+
+The port found two bugs:
+- The hit verdict's `display_str` carried `&minus;`, which React printed
+  literally.
+- A log line printed `'Start %%'`.
+
+**One gap remains:** the Hub's chart selection is now TypeScript in
+`Blended.tsx`, and the web app has no test runner. That covers who appears on
+the strips and the scatter, the seeded jitter, and the owned-player overlay
+joined on `Player_Code`. Its only tests are the legacy chart tests. Before
+Phase B, either add vitest or move the selection into the service.
 
 
 - **A page's logic lives in a `<page>_service.py`** that neither imports

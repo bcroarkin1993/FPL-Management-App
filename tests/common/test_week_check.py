@@ -407,9 +407,9 @@ class TestTheChecklistItself:
 class TestNavigationTargets:
     """Every row's Open button has to land somewhere real.
 
-    The strip drives `main.py`'s `_pending_nav_section` / `_pending_nav_page`,
-    which are plain label lookups into `SECTIONS` -- so a renamed page does not
-    raise, it turns the button into a no-op. The labels carry two spaces after
+    React turns a row's `section` / `page` labels into a link with `routeFor`
+    (web/src/lib/pages.ts), a plain label lookup -- so a renamed page does not
+    raise, it silently drops the link. The labels carry two spaces after
     the emoji, which is exactly the sort of thing a rename gets wrong.
     """
 
@@ -431,12 +431,15 @@ class TestNavigationTargets:
         ]
 
     def test_every_item_points_at_a_real_page(self):
-        import main
+        """Resolved the way React resolves it (`routeFor` in pages.ts)."""
+        from tests.react_pages import route_for
+        linked = 0
         for item in self._items():
             if not item.page:
                 continue
-            assert item.section in main.SECTIONS, item.key
-            assert item.page in main.SECTIONS[item.section], (item.key, item.page)
+            assert route_for(item.section, item.page), (item.key, item.section, item.page)
+            linked += 1
+        assert linked >= 5, "the guard checked almost nothing"
 
     def test_the_deadline_row_does_not_link_to_the_page_it_is_on(self):
         """The strip lives on Classic Home, so "open Home" is a button to here."""

@@ -692,8 +692,11 @@ def _compute_hit_verdict(ep_delta: float, is_hit: bool) -> dict:
         verdict_color = "#f87171"
 
     if is_hit:
-        sign = "+" if net_gain >= 0 else "&minus;"
-        display_str = f"{sign}{abs(net_gain):.1f} xPts after the &minus;4 hit"
+        # Plain text (U+2212), not `&minus;`: React prints this string as text,
+        # so an entity reached the screen literally. The legacy card is HTML
+        # and renders the character just the same.
+        sign = "+" if net_gain >= 0 else "\u2212"
+        display_str = f"{sign}{abs(net_gain):.1f} xPts after the \u22124 hit"
     else:
         display_str = ""
 

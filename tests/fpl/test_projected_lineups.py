@@ -13,15 +13,15 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 import pytest
 
+import config
+
 from scripts.common.text_helpers import TEAM_FULL_TO_SHORT
 from scripts.common import rotowire_lineups as rl
-from scripts.fpl import projected_lineups as pl
 from scripts.fpl import lineups_service as ls
 
-# The scraper moved to `scripts.common.rotowire_lineups` so the projection
-# engine can read the same XIs without importing Streamlit. `pl` re-exports it,
-# so these tests still drive the page's own entry points -- but the seams have
-# to be patched where the implementation now resolves them.
+# The scraper lives in `scripts.common.rotowire_lineups` (the projection engine
+# reads the same XIs), and the page's own logic in `scripts.fpl.lineups_service`,
+# which the API serves. Seams are patched where those modules resolve them.
 
 
 GW4_PAIRS = {("BOU", "BRE"), ("CHE", "HUL"), ("LIV", "FUL")}
@@ -29,24 +29,24 @@ GW4_PAIRS = {("BOU", "BRE"), ("CHE", "HUL"), ("LIV", "FUL")}
 
 class TestMatchupIsInGameweek:
     def test_a_fixture_from_this_gameweek_is_kept(self):
-        assert pl._matchup_is_in_gameweek("AFC Bournemouth", "Brentford", GW4_PAIRS)
+        assert rl._matchup_is_in_gameweek("AFC Bournemouth", "Brentford", GW4_PAIRS)
 
     def test_a_fixture_from_a_later_gameweek_is_dropped(self):
         """The reported bug, exactly: Brentford host Chelsea in GW5."""
-        assert not pl._matchup_is_in_gameweek("Brentford", "Chelsea", GW4_PAIRS)
+        assert not rl._matchup_is_in_gameweek("Brentford", "Chelsea", GW4_PAIRS)
 
     def test_reversed_home_and_away_is_a_different_fixture(self):
         """Chelsea host Hull in GW4; Hull hosting Chelsea is another week."""
-        assert not pl._matchup_is_in_gameweek("Hull City", "Chelsea", GW4_PAIRS)
+        assert not rl._matchup_is_in_gameweek("Hull City", "Chelsea", GW4_PAIRS)
 
     def test_an_unmapped_club_label_keeps_the_matchup(self):
         """Fails open on purpose. Showing one extra match is an annoyance;
         silently dropping a real one is a functional loss, and club spellings
         are exactly what goes stale when a source changes."""
-        assert pl._matchup_is_in_gameweek("Some New Club FC", "Brentford", GW4_PAIRS)
+        assert rl._matchup_is_in_gameweek("Some New Club FC", "Brentford", GW4_PAIRS)
 
     def test_an_unreadable_fixture_list_disables_the_filter(self):
-        assert pl._matchup_is_in_gameweek("Brentford", "Chelsea", set())
+        assert rl._matchup_is_in_gameweek("Brentford", "Chelsea", set())
 
 
 class TestRotowireLineupLabelsResolve:
@@ -91,7 +91,7 @@ class TestScrapeFiltersByGameweek:
         with patch.object(rl.requests, "get", return_value=resp), \
              patch.object(rl, "_gameweek_fixture_pairs", return_value=GW4_PAIRS), \
              patch.object(rl, "extract_players", side_effect=_extract):
-            return pl.scrape_rotowire_lineups("https://example.com/lineups", gameweek=4)
+            return rl.scrape_rotowire_lineups("https://example.com/lineups", gameweek=4)
 
     def test_the_later_gameweeks_matchup_is_excluded(self):
         df = self._scrape()
@@ -111,7 +111,7 @@ class TestScrapeFiltersByGameweek:
             return [(team, "M", f"{team} player", idx)]
         with patch.object(rl.requests, "get", return_value=resp), \
              patch.object(rl, "extract_players", side_effect=_extract):
-            df = pl.scrape_rotowire_lineups("https://example.com/lineups", gameweek=0)
+            df = rl.scrape_rotowire_lineups("https://example.com/lineups", gameweek=0)
         assert sorted(df["MatchupIndex"].unique()) == [0, 1, 2]
 
 
@@ -164,7 +164,7 @@ class TestMatchupsShareTheIndexSpace:
         with patch.object(rl.requests, "get", return_value=resp) as get, \
              patch.object(rl, "_gameweek_fixture_pairs", return_value=GW4_PAIRS), \
              patch.object(rl, "extract_players", side_effect=_extract):
-            return pl.scrape_lineups("https://example.com/lineups", gameweek), get
+            return rl.scrape_lineups("https://example.com/lineups", gameweek), get
 
     def test_matchups_exclude_the_later_gameweek(self):
         scrape, _ = self._scrape()
@@ -201,7 +201,7 @@ class TestMatchupsShareTheIndexSpace:
         with patch.object(rl.requests, "get", return_value=resp), \
              patch.object(rl, "_gameweek_fixture_pairs", return_value=GW4_PAIRS), \
              patch.object(rl, "extract_players", side_effect=lambda *a: []):
-            matchups = pl.scrape_matchups("https://example.com/lineups", gameweek=4)
+            matchups = rl.scrape_matchups("https://example.com/lineups", gameweek=4)
         assert [(h, a) for h, a, _ in matchups] == [
             ("Chelsea", "Hull City"), ("Liverpool", "Fulham")]
 
@@ -216,16 +216,16 @@ class TestMatchupsShareTheIndexSpace:
         with patch.object(rl.requests, "get", return_value=resp), \
              patch.object(rl, "_gameweek_fixture_pairs", return_value=GW4_PAIRS), \
              patch.object(rl, "extract_players", side_effect=_extract):
-            df = pl.scrape_rotowire_lineups("https://example.com/lineups", gameweek=4)
-            matchups = pl.scrape_matchups("https://example.com/lineups", gameweek=4)
+            df = rl.scrape_rotowire_lineups("https://example.com/lineups", gameweek=4)
+            matchups = rl.scrape_matchups("https://example.com/lineups", gameweek=4)
         assert df.equals(scrape.players)
         assert matchups == scrape.matchups
 
     def test_a_failed_fetch_returns_both_halves_empty(self):
         with patch.object(rl.requests, "get", side_effect=RuntimeError("down")):
-            scrape = pl.scrape_lineups("https://example.com/lineups", gameweek=4)
+            scrape = rl.scrape_lineups("https://example.com/lineups", gameweek=4)
         assert scrape.players.empty
-        assert list(scrape.players.columns) == pl.LINEUP_COLUMNS
+        assert list(scrape.players.columns) == rl.LINEUP_COLUMNS
         assert scrape.matchups == []
 
 
@@ -288,7 +288,7 @@ def index():
     with patch.object(ls, "get_classic_bootstrap_static", return_value=_BOOTSTRAP), \
          patch.object(ls, "get_fpl_availability_df", return_value=_AVAIL), \
          patch.object(ls, "_attach_engine_start_pct", return_value=None):
-        return pl.build_player_index()
+        return ls.build_player_index()
 
 
 class TestPlayerIndexLookup:
@@ -368,15 +368,15 @@ class TestPlayerIndexLookup:
 class TestPlayerIndexDegradation:
     def test_an_empty_bootstrap_yields_the_empty_index(self):
         with patch.object(ls, "get_classic_bootstrap_static", return_value={}):
-            assert pl.build_player_index() is pl.EMPTY_PLAYER_INDEX
+            assert ls.build_player_index() is ls.EMPTY_PLAYER_INDEX
 
     def test_a_failing_bootstrap_does_not_raise(self):
         with patch.object(ls, "get_classic_bootstrap_static",
                           side_effect=RuntimeError("FPL down")):
-            assert pl.build_player_index() is pl.EMPTY_PLAYER_INDEX
+            assert ls.build_player_index() is ls.EMPTY_PLAYER_INDEX
 
     def test_the_empty_index_looks_up_to_nothing(self):
-        assert pl.EMPTY_PLAYER_INDEX.lookup("Cole Palmer", "Chelsea", "AMC") == {}
+        assert ls.EMPTY_PLAYER_INDEX.lookup("Cole Palmer", "Chelsea", "AMC") == {}
 
     def test_missing_availability_still_builds_the_index(self):
         """Availability is an enhancement; losing it must not lose the stats."""
@@ -384,7 +384,7 @@ class TestPlayerIndexDegradation:
              patch.object(ls, "_attach_engine_start_pct", return_value=None), \
              patch.object(ls, "get_fpl_availability_df",
                           side_effect=RuntimeError("bootstrap down")):
-            idx = pl.build_player_index()
+            idx = ls.build_player_index()
         assert idx.lookup("Palmer", "Chelsea", "AMC")["total_points"] == 26
 
 
@@ -395,11 +395,11 @@ class TestTacticalPositionMap:
         for it."""
         drawn = set(ls.POSITION_XY)
         assert drawn, "the pitch has no slots"
-        missing = drawn - set(pl.ROTOWIRE_TACTICAL_TO_POSITION)
+        missing = drawn - set(rl.ROTOWIRE_TACTICAL_TO_POSITION)
         assert not missing, "unmapped tactical codes: %s" % sorted(missing)
 
     def test_codes_map_to_the_apps_position_scheme(self):
-        assert set(pl.ROTOWIRE_TACTICAL_TO_POSITION.values()) <= {"G", "D", "M", "F"}
+        assert set(rl.ROTOWIRE_TACTICAL_TO_POSITION.values()) <= {"G", "D", "M", "F"}
 
 
 class TestStartLikelihood:
@@ -415,29 +415,29 @@ class TestStartLikelihood:
     def test_the_engine_value_wins(self):
         pdata = {"start_pct_engine": 95.0, "chance_of_playing": 75,
                  "status_bucket": "Likely", "starts": 4}
-        assert pl.start_likelihood_pct(pdata) == 95.0
+        assert ls.start_likelihood_pct(pdata) == 95.0
 
     def test_a_nailed_on_keeper_lands_in_the_very_likely_band(self):
         """The reported symptom: 80 is "likely", 90+ is "very likely"."""
-        assert pl.start_likelihood_pct({"start_pct_engine": 95.0}) >= 90
+        assert ls.start_likelihood_pct({"start_pct_engine": 95.0}) >= 90
 
     def test_without_the_engine_it_falls_back_to_chance_of_playing(self):
-        assert pl.start_likelihood_pct(
+        assert ls.start_likelihood_pct(
             {"chance_of_playing": 50, "status_bucket": "Available"}) == 50
 
     def test_status_buckets_are_the_next_fallback(self):
         for bucket, expected in (("Out", 0), ("Doubtful", 25),
                                  ("Questionable", 50), ("Likely", 75)):
-            assert pl.start_likelihood_pct({"status_bucket": bucket}) == expected
+            assert ls.start_likelihood_pct({"status_bucket": bucket}) == expected
 
     def test_the_historical_rate_uses_gameweeks_played_not_a_constant(self):
         """`starts / 22` made an ever-present player look like a rotation risk
         in September and a certainty in February, on identical evidence."""
         pdata = {"status_bucket": "Available", "starts": 4}
-        with patch.object(pl.config, "CURRENT_GAMEWEEK", 5):
-            early = pl.start_likelihood_pct(pdata)
-        with patch.object(pl.config, "CURRENT_GAMEWEEK", 23):
-            late = pl.start_likelihood_pct({"status_bucket": "Available", "starts": 22})
+        with patch.object(config, "CURRENT_GAMEWEEK", 5):
+            early = ls.start_likelihood_pct(pdata)
+        with patch.object(config, "CURRENT_GAMEWEEK", 23):
+            late = ls.start_likelihood_pct({"status_bucket": "Available", "starts": 22})
         assert early == 100.0, "4 starts from 4 played is an ever-present"
         assert late == 100.0
         assert early == late, "the same evidence must not move with the calendar"
@@ -445,16 +445,16 @@ class TestStartLikelihood:
     def test_a_rotation_player_is_not_flattered_by_the_floor(self):
         """2 starts in 10 is a rotation risk, but the 80 floor is deliberate --
         Rotowire has named him in this XI, which outweighs his history."""
-        with patch.object(pl.config, "CURRENT_GAMEWEEK", 11):
-            assert pl.start_likelihood_pct(
+        with patch.object(config, "CURRENT_GAMEWEEK", 11):
+            assert ls.start_likelihood_pct(
                 {"status_bucket": "Available", "starts": 2}) == 80.0
 
     def test_a_player_with_no_starts_gets_the_floor(self):
-        assert pl.start_likelihood_pct({"status_bucket": "Available", "starts": 0}) == 80.0
+        assert ls.start_likelihood_pct({"status_bucket": "Available", "starts": 0}) == 80.0
 
     def test_an_engine_value_of_zero_is_honoured(self):
         """0.0 is a real answer -- falsy, so easy to lose to a truthiness test."""
-        assert pl.start_likelihood_pct({"start_pct_engine": 0.0, "starts": 10}) == 0.0
+        assert ls.start_likelihood_pct({"start_pct_engine": 0.0, "starts": 10}) == 0.0
 
 
 class TestEngineStartPctAttachment:
@@ -468,9 +468,9 @@ class TestEngineStartPctAttachment:
                    side_effect=RuntimeError("feeds down")), \
              patch("scripts.common.scraping.get_ffp_feed",
                    side_effect=RuntimeError("feeds down")):
-            pl._attach_engine_start_pct(pool, stats)
+            ls._attach_engine_start_pct(pool, stats)
         assert "start_pct_engine" not in stats[0]
-        assert pl.start_likelihood_pct(stats[0]) > 0
+        assert ls.start_likelihood_pct(stats[0]) > 0
 
 
 class TestRoundAndColours:

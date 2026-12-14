@@ -468,7 +468,7 @@ def _expected_to_start(board):
         return board
     if "Start %" not in board.columns:
         _logger.warning(
-            "Position strips: no 'Start %%' column, so the field falls back to "
+            "Position strips: no 'Start %' column, so the field falls back to "
             "Proj > 0 -- which keeps players with a small chance of starting.")
         return board[pd.to_numeric(board["Proj"], errors="coerce").fillna(0) > 0]
     start = pd.to_numeric(board["Start %"], errors="coerce").fillna(0)
