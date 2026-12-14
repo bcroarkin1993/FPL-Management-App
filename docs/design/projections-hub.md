@@ -9,6 +9,12 @@ tiles, `_sparkline_column`, `_agreement_chart` / `_position_strip_chart`
 (`player_projections.py`), `scripts/common/charts.py`, `styled_tables.value_rgb`,
 `text_helpers.relative_age`.
 
+> **Since 14 Dec 2026** the chart selection described below lives in
+> `projections_service.agreement_chart` / `strip_chart`, served as `charts` by
+> `/api/projections/blended`; the React page only draws it and rings its
+> filter by `code`. The legacy `_agreement_chart` / `_position_strip_chart`
+> are deleted with the Streamlit app after GW17.
+
 **The one number the whole app scores on was below its own footnotes.** The
 Blended view opened with a five-row `Data Sources` table and about a hundred
 words on weight renormalisation, and only then the board — roughly 320px of

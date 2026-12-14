@@ -65,11 +65,15 @@ The port found two bugs:
   literally.
 - A log line printed `'Start %%'`.
 
-**One gap remains:** the Hub's chart selection is now TypeScript in
-`Blended.tsx`, and the web app has no test runner. That covers who appears on
-the strips and the scatter, the seeded jitter, and the owned-player overlay
-joined on `Player_Code`. Its only tests are the legacy chart tests. Before
-Phase B, either add vitest or move the selection into the service.
+**The Hub's charts are selected in the service** (14 Dec).
+`projections_service.agreement_chart` and `strip_chart` decide who is drawn
+and where: the whole board, the start-probability field, lane sizes and
+medians, the seeded jitter, the far split and the owned overlay joined on
+`Player_Code`. `/api/projections/blended` ships them as `charts`, and
+`Blended.tsx` only draws them and rings the rows its filter keeps, by `code`.
+The rules are tested in `tests/fpl/test_projections_hub_service.py`. Before
+this the selection was TypeScript with no test runner, and its only tests
+were the legacy chart tests that Phase B deletes.
 
 
 - **A page's logic lives in a `<page>_service.py`** that neither imports

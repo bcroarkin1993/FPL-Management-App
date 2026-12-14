@@ -363,3 +363,154 @@ class TestExpectedToStart:
             got = svc._expected_to_start(board)
         assert got["Player"].tolist() == ["A"]
         assert "no 'Start %' column" in caplog.text
+
+
+def _chart_board(n=40):
+    """Every fifth player is not expected to start -- coprime with the four
+    positions, so the benched spread across every lane. Every seventh is
+    2.5 points apart between the sources."""
+    return pd.DataFrame({
+        "Player": ["P%d" % i for i in range(n)],
+        "_code": [1000 + i for i in range(n)],
+        "Pos": (["G", "D", "M", "F"] * 10)[:n],
+        "Proj": [0.2 * i for i in range(n)],
+        "Start %": [12.0 if i % 5 == 4 else 90.0 for i in range(n)],
+        "Rotowire": [0.2 * i + 0.1 for i in range(n)],
+        "FFP": [0.2 * i - 0.1 if i % 7 else 0.2 * i + 2.4 for i in range(n)],
+    })
+
+
+class TestAgreementChart:
+    """Rotowire against FFP. Selected here, so the rules are tested; React
+    draws the points and rings its filter."""
+
+    def test_it_plots_the_whole_board(self):
+        board = _chart_board()
+        assert len(svc.agreement_chart(board)["points"]) == len(board)
+
+    def test_the_far_players_are_the_ones_the_sources_disagree_about(self):
+        board = _chart_board()
+        far = {p["player"] for p in svc.agreement_chart(board)["points"] if p["far"]}
+        assert far == {"P%d" % i for i in range(40) if i % 7 == 0}
+
+    def test_the_diagonal_spans_both_axes(self):
+        c = svc.agreement_chart(_chart_board())
+        lo, hi = c["diagonal"]
+        assert lo <= min(c["x_range"][0], c["y_range"][0])
+        assert hi >= max(c["x_range"][1], c["y_range"][1])
+
+    def test_it_scales_to_its_data_not_to_the_origin(self):
+        """Reported as "too wide an x-axis to see the relevant details"."""
+        board = _chart_board()
+        board["Rotowire"] = board["Rotowire"] + 20
+        board["FFP"] = board["FFP"] + 20
+        assert svc.agreement_chart(board)["x_range"][0] > 15
+
+    def test_neither_axis_is_anchored_to_the_other(self):
+        """Each axis is its own data plus a 5% pad."""
+        board = _chart_board()
+        c = svc.agreement_chart(board)
+        for col, rng in (("Rotowire", c["x_range"]), ("FFP", c["y_range"])):
+            lo, hi = board[col].min(), board[col].max()
+            pad = (hi - lo) * 0.05
+            assert rng == pytest.approx([lo - pad, hi + pad])
+
+    def test_too_few_paired_players_says_so_instead_of_drawing(self):
+        board = _chart_board().head(svc.AGREEMENT_MIN_PAIRS - 1)
+        c = svc.agreement_chart(board)
+        assert c["ok"] is False and "Too few" in c["reason"]
+
+    def test_a_player_one_source_did_not_price_is_left_out(self):
+        board = _chart_board()
+        board.loc[3, "FFP"] = float("nan")
+        players = {p["player"] for p in svc.agreement_chart(board)["points"]}
+        assert "P3" not in players and len(players) == 39
+
+    def test_points_carry_the_code_react_rings_by(self):
+        assert svc.agreement_chart(_chart_board())["points"][0]["code"] == 1000
+
+
+class TestStripChart:
+    def test_every_position_gets_a_lane_top_down_g_d_m_f(self):
+        lanes = svc.strip_chart(_chart_board())["lanes"]
+        assert [l["pos"] for l in lanes] == ["G", "D", "M", "F"]
+        assert [l["y"] for l in lanes] == [4.0, 3.0, 2.0, 1.0]
+
+    def test_each_lane_is_labelled_with_its_own_size(self):
+        """The counts are the point: the four pools are not comparable."""
+        board = _chart_board()
+        starters = board[board["Start %"] >= 50]
+        lanes = svc.strip_chart(board)["lanes"]
+        for lane in lanes:
+            n = int((starters["Pos"] == lane["pos"]).sum())
+            assert lane["n"] == n == len(lane["points"])
+            assert lane["label"] == "%s · %d" % (lane["pos"], n)
+
+    def test_the_median_is_each_lanes_own(self):
+        board = _chart_board()
+        starters = board[board["Start %"] >= 50]
+        for lane in svc.strip_chart(board)["lanes"]:
+            assert lane["median"] == pytest.approx(
+                starters.loc[starters["Pos"] == lane["pos"], "Proj"].median())
+
+    def test_a_low_start_player_is_excluded_however_big_his_projection(self):
+        """Luca Gunter: 2% to start, and through a `Proj > 0` filter."""
+        board = _chart_board()
+        board.loc[len(board)] = ["Luca Gunter", 9999, "M", 9.0, 2.0, 9.0, 9.0]
+        names = {p["player"] for l in svc.strip_chart(board)["lanes"] for p in l["points"]}
+        assert "Luca Gunter" not in names
+
+    def test_declared_non_starters_are_left_off(self):
+        board = _chart_board()
+        plotted = sum(l["n"] for l in svc.strip_chart(board)["lanes"])
+        assert plotted == int((board["Start %"] >= 50).sum()) < len(board)
+
+    def test_a_board_of_only_non_starters_draws_nothing(self):
+        board = _chart_board()
+        board["Start %"] = 5.0
+        assert svc.strip_chart(board) is None
+
+    def test_the_jitter_is_seeded_and_stays_inside_the_band(self):
+        a, b = svc.strip_chart(_chart_board()), svc.strip_chart(_chart_board())
+        assert a == b, "a rerun reshuffled the cloud"
+        for lane in a["lanes"]:
+            assert all(abs(p["y"] - lane["y"]) <= svc.STRIP_JITTER for p in lane["points"])
+
+    def test_the_lane_range_spans_its_points(self):
+        for lane in svc.strip_chart(_chart_board())["lanes"]:
+            projs = [p["proj"] for p in lane["points"]]
+            assert (lane["lo"], lane["hi"]) == (min(projs), max(projs))
+
+
+class TestOwnedOverlay:
+    """Your own players, joined on `Player_Code`, above their lane."""
+
+    def test_both_formats_get_their_own_series(self):
+        owned = svc.strip_chart(_chart_board(), {"draft": [1000, 1001], "classic": [1002]})["owned"]
+        assert [(o["key"], len(o["points"])) for o in owned] == [("draft", 2), ("classic", 1)]
+        assert owned[0]["label"] == "Your Draft roster"
+
+    def test_only_a_configured_format_is_drawn(self):
+        owned = svc.strip_chart(_chart_board(), {"classic": [1002]})["owned"]
+        assert [o["key"] for o in owned] == ["classic"]
+
+    def test_no_ownership_draws_no_overlay(self):
+        assert svc.strip_chart(_chart_board(), {})["owned"] == []
+        assert svc.strip_chart(_chart_board())["owned"] == []
+
+    def test_the_join_is_on_the_player_code(self):
+        """Codes, not element ids: the two FPL APIs number 64 players apart.
+        A code that is nobody's draws nothing."""
+        owned = svc.strip_chart(_chart_board(), {"draft": [5, 6, 7]})["owned"]
+        assert owned == []
+
+    def test_owned_markers_sit_clear_of_the_jitter_band(self):
+        chart = svc.strip_chart(_chart_board(), {"draft": [1000]})
+        mark = chart["owned"][0]["points"][0]
+        lane = chart["lane_y"]["G"]
+        assert mark["y"] - lane > svc.STRIP_JITTER
+
+    def test_a_player_outside_the_field_is_not_drawn(self):
+        """P4 is not expected to start, so he has no lane position to sit over."""
+        owned = svc.strip_chart(_chart_board(), {"draft": [1004]})["owned"]
+        assert owned == []

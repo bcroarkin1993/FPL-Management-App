@@ -31,8 +31,9 @@ def _gw() -> int:
 
 @router.get("/blended")
 def blended() -> dict:
-    """The board, its three tiles, the source audit, sparklines and the
-    ownership overlay for the charts."""
+    """The board, its three tiles, the source audit, sparklines and the two
+    charts (who is drawn is decided in the service; React only rings its
+    filter)."""
     gw = _gw()
     data = svc.blended_board(gw, config.ROTOWIRE_URL)
     if data["status"] != "ok":
@@ -51,10 +52,8 @@ def blended() -> dict:
         "health": svc.source_health(rows),
         "sources": table(svc.source_detail_rows(rows)),
         "sparklines": svc.sparkline_series(blended, gw),
-        "owned": [{"key": key, "label": label, "colour": colour,
-                   "codes": owned.get(key) or []}
-                  for key, label, colour in svc.OWNED_SERIES],
-        "expected_to_start_pct": svc.EXPECTED_TO_START_PCT,
+        "charts": {"agreement": svc.agreement_chart(board),
+                   "strips": svc.strip_chart(board, owned)},
     })
 
 

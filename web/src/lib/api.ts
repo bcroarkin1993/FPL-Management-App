@@ -238,9 +238,29 @@ export type Blended =
       health: { tone: "bad" | "warn" | "ok"; verdict: string; segments: HealthSegment[] } | null;
       sources: Table;
       sparklines: { gws?: number[]; lo?: number; hi?: number; series?: Record<string, (number | null)[]> };
-      owned: { key: string; label: string; colour: string; codes: number[] }[];
-      expected_to_start_pct: number;
+      charts: { agreement: AgreementChart; strips: StripChart | null };
     };
+/** The board's charts, selected in `projections_service`: React only draws
+ * them and rings the rows its filter keeps, by `code`. */
+export type AgreementChart =
+  | { ok: false; reason: string }
+  | {
+      ok: true;
+      points: { code: number | null; player: string; rotowire: number; ffp: number; far: boolean }[];
+      x_range: [number, number];
+      y_range: [number, number];
+      diagonal: [number, number];
+      dtick: number;
+      label_at: number;
+      far_threshold: number;
+    };
+export interface StripPoint { code: number | null; player: string; proj: number; y: number }
+export interface StripChart {
+  lanes: { pos: string; y: number; n: number; label: string; median: number; lo: number; hi: number; points: StripPoint[] }[];
+  owned: { key: string; label: string; colour: string; points: StripPoint[] }[];
+  lane_y: Record<string, number>;
+  start_pct: number;
+}
 export interface GateMessage {
   kind: "info" | "warning" | "success";
   text: string;

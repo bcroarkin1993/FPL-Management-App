@@ -553,6 +553,118 @@ def _owned_player_codes(current_gw: int) -> dict:
 # GW Projections -- the blended board
 # =============================================================================
 
+# =============================================================================
+# The board's two charts -- who is drawn, where, and against what
+# =============================================================================
+#
+# Both are drawn from the **whole board**: a scatter of one club against itself
+# has no diagonal worth reading, and a field re-derived from a selection grades
+# that selection against itself. React only rings the rows its filter keeps,
+# by `code`; every decision about who appears is made here, where it is tested.
+
+#: Fewer players priced by both sources than this is not a comparison.
+AGREEMENT_MIN_PAIRS = 10
+#: Points apart (if he starts) at which the blend is doing real work.
+AGREEMENT_FAR = 1.5
+#: Half-height of a strip lane's jitter band; owned markers sit above it.
+STRIP_JITTER = 0.2
+STRIP_OWNED_OFFSET = 0.3
+_STRIP_ORDER = ("G", "D", "M", "F")
+
+
+def _code_of(row) -> Optional[int]:
+    v = _num(row.get("_code"))
+    return int(v) if v is not None else None
+
+
+def agreement_chart(board) -> Dict[str, Any]:
+    """Rotowire against FFP, one point per player both priced.
+
+    ``ok`` False with a ``reason`` below `AGREEMENT_MIN_PAIRS`. Each axis is
+    scaled to its own data plus a 5% pad -- never to the origin, and never
+    anchored to the other axis, which is what once drew a -3 to 12 axis around
+    a cloud between 2 and 8. The diagonal spans both ranges.
+    """
+    reason = ("Too few players are priced by both sources to compare them "
+              "this gameweek.")
+    if board is None or board.empty or not {"Rotowire", "FFP"} <= set(board.columns):
+        return {"ok": False, "reason": reason}
+    rw = pd.to_numeric(board["Rotowire"], errors="coerce")
+    ffp = pd.to_numeric(board["FFP"], errors="coerce")
+    both = board[rw.notna() & ffp.notna() & np.isfinite(rw) & np.isfinite(ffp)]
+    if len(both) < AGREEMENT_MIN_PAIRS:
+        return {"ok": False, "reason": reason}
+    xs = pd.to_numeric(both["Rotowire"]).astype(float)
+    ys = pd.to_numeric(both["FFP"]).astype(float)
+
+    def _range(v):
+        pad = (v.max() - v.min()) * 0.05 or 0.5
+        return [float(v.min() - pad), float(v.max() + pad)]
+
+    x_range, y_range = _range(xs), _range(ys)
+    lo, hi = min(x_range[0], y_range[0]), max(x_range[1], y_range[1])
+    span = hi - lo
+    points = [{"code": _code_of(r), "player": str(r.get("Player", "")),
+               "rotowire": float(x), "ffp": float(y),
+               "far": bool(abs(x - y) >= AGREEMENT_FAR)}
+              for (_, r), x, y in zip(both.iterrows(), xs, ys)]
+    return {"ok": True, "points": points, "x_range": x_range, "y_range": y_range,
+            "diagonal": [lo, hi], "dtick": 1 if span <= 8 else 2,
+            "label_at": min(x_range[1], y_range[1]) - span * 0.06,
+            "far_threshold": AGREEMENT_FAR}
+
+
+def strip_chart(board, owned_codes: Optional[dict] = None) -> Optional[Dict[str, Any]]:
+    """Every expected starter by position, the field a number is read against.
+
+    The field is `_expected_to_start` (the start probability, not `Proj > 0`).
+    Lanes run G, D, M, F from the top, each labelled with its own size and
+    carrying its median; the jitter is seeded, so a rerun draws the same
+    cloud. Your own players (`owned_codes`, ``{format: [codes]}``, joined on
+    `Player_Code`) sit above their lane's jitter band, and only if they are in
+    the field. None when nobody is.
+    """
+    field = _expected_to_start(board)
+    if field is None or field.empty or "Pos" not in field.columns:
+        return None
+    proj = pd.to_numeric(field["Proj"], errors="coerce")
+    field = field[proj.notna()].assign(_proj=proj[proj.notna()].astype(float))
+    order = [p for p in _STRIP_ORDER if (field["Pos"] == p).any()]
+    if not order:
+        return None
+    lane_y = {p: float(len(order) - i) for i, p in enumerate(order)}
+    rng = np.random.default_rng(0)
+    lanes = []
+    for pos in order:
+        rows = field[field["Pos"] == pos]
+        vals = rows["_proj"]
+        y0 = lane_y[pos]
+        jitter = rng.uniform(-STRIP_JITTER, STRIP_JITTER, len(rows))
+        lanes.append({
+            "pos": pos, "y": y0, "n": int(len(rows)),
+            "label": "%s · %d" % (pos, len(rows)),
+            "median": float(vals.median()), "lo": float(vals.min()), "hi": float(vals.max()),
+            "points": [{"code": _code_of(r), "player": str(r.get("Player", "")),
+                        "proj": float(v), "y": float(y0 + j)}
+                       for (_, r), v, j in zip(rows.iterrows(), vals, jitter)],
+        })
+    owned = []
+    codes_col = field.apply(_code_of, axis=1) if "_code" in field.columns else None
+    for key, label, colour in OWNED_SERIES:
+        codes = set((owned_codes or {}).get(key) or [])
+        if not codes or codes_col is None:
+            continue
+        mine = field[codes_col.isin(codes)]
+        if mine.empty:
+            continue
+        owned.append({"key": key, "label": label, "colour": colour, "points": [
+            {"code": _code_of(r), "player": str(r.get("Player", "")),
+             "proj": float(r["_proj"]), "y": lane_y[r["Pos"]] + STRIP_OWNED_OFFSET}
+            for _, r in mine.iterrows()]})
+    return {"lanes": lanes, "owned": owned, "lane_y": lane_y,
+            "start_pct": EXPECTED_TO_START_PCT}
+
+
 def blended_board(current_gw, rotowire_url) -> Dict[str, Any]:
     """The board every other page scores on, with both ranks already taken.
 

@@ -7,7 +7,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Data } from "plotly.js";
-import { get, type Blended, type Row, type Tile } from "../../lib/api";
+import { get, type AgreementChart, type Blended, type Row, type StripChart, type Tile } from "../../lib/api";
 import { nameMatches, uniqueSorted } from "../../lib/search";
 import StyledTable from "../../components/StyledTable";
 import Sparkline from "../../components/Sparkline";
@@ -189,7 +189,7 @@ function Board({ d }: { d: Extract<Blended, { status: "ok" }> }) {
         </>
       )}
 
-      <BoardCharts board={board} shown={shown} owned={d.owned} startPct={d.expected_to_start_pct} />
+      <BoardCharts charts={d.charts} boardSize={board.length} shown={shown} />
     </div>
   );
 }
@@ -225,8 +225,14 @@ const COMPACT = {
   showlegend: false,
 };
 
-function BoardCharts({ board, shown, owned, startPct }: { board: Row[]; shown: Row[]; owned: Extract<Blended, { status: "ok" }>["owned"]; startPct: number }) {
-  const filtered = shown.length > 0 && shown.length < board.length;
+function BoardCharts({ charts, boardSize, shown }: { charts: Extract<Blended, { status: "ok" }>["charts"]; boardSize: number; shown: Row[] }) {
+  // The filter is the only thing React decides: which drawn points to ring.
+  const filtered = shown.length > 0 && shown.length < boardSize;
+  const ringed = useMemo(
+    () => new Set(filtered ? shown.map((r) => Number(r._code)).filter((c) => Number.isFinite(c)) : []),
+    [filtered, shown],
+  );
+  const strips = charts.strips;
   return (
     <section>
       <h5 className="mb-2 mt-4 font-semibold">What the table cannot say</h5>
@@ -236,24 +242,28 @@ function BoardCharts({ board, shown, owned, startPct }: { board: Row[]; shown: R
           <Caption>
             <Md text="One dot per player, on the *if he starts* basis. On the dashed line they agree; **amber** is 1.5+ points apart, which is where the blend is doing real work." />
           </Caption>
-          <Agreement board={board} shown={filtered ? shown : []} />
+          <Agreement chart={charts.agreement} ringed={ringed} />
         </div>
         <div>
           <div className="font-semibold">Is 4.4 good? It depends on the slot</div>
-          <Caption>
-            <Md
-              text={`Every player **at ${startPct.toFixed(0)}%+ to start**, by position, with the **median** marked. The four pools differ in size and in range, so the same number sits differently in each.${owned.some((o) => o.codes.length) ? " Your own players sit on their own row above each lane." : ""}`}
-            />
-          </Caption>
-          <Strips board={board} shown={filtered ? shown : []} owned={owned} startPct={startPct} />
-          <div className="mt-1 flex gap-4 text-[0.8em] text-muted">
-            {owned.filter((o) => o.codes.length).map((o) => (
-              <span key={o.key} className="whitespace-nowrap">
-                <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full" style={{ background: o.colour }} />
-                {o.label}
-              </span>
-            ))}
-          </div>
+          {strips && (
+            <>
+              <Caption>
+                <Md
+                  text={`Every player **at ${strips.start_pct.toFixed(0)}%+ to start**, by position, with the **median** marked. The four pools differ in size and in range, so the same number sits differently in each.${strips.owned.length ? " Your own players sit on their own row above each lane." : ""}`}
+                />
+              </Caption>
+              <Strips chart={strips} ringed={ringed} />
+              <div className="mt-1 flex gap-4 text-[0.8em] text-muted">
+                {strips.owned.map((o) => (
+                  <span key={o.key} className="whitespace-nowrap">
+                    <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full" style={{ background: o.colour }} />
+                    {o.label}
+                  </span>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </div>
       <Caption>
@@ -263,108 +273,67 @@ function BoardCharts({ board, shown, owned, startPct }: { board: Row[]; shown: R
   );
 }
 
-const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-
-function Agreement({ board, shown }: { board: Row[]; shown: Row[] }) {
+function Agreement({ chart, ringed }: { chart: AgreementChart; ringed: Set<number> }) {
   const fig = useMemo(() => {
-    const both = board.filter((r) => num(r.Rotowire) != null && num(r.FFP) != null);
-    if (both.length < 10) return null;
-    const xs = both.map((r) => r.Rotowire as number);
-    const ys = both.map((r) => r.FFP as number);
-    const pad = (a: number[]) => (Math.max(...a) - Math.min(...a)) * 0.05 || 0.5;
-    const [xlo, xhi] = [Math.min(...xs) - pad(xs), Math.max(...xs) + pad(xs)];
-    const [ylo, yhi] = [Math.min(...ys) - pad(ys), Math.max(...ys) + pad(ys)];
-    const [dlo, dhi] = [Math.min(xlo, ylo), Math.max(xhi, yhi)];
-    const far = both.filter((r) => Math.abs((r.Rotowire as number) - (r.FFP as number)) >= 1.5);
-    const near = both.filter((r) => Math.abs((r.Rotowire as number) - (r.FFP as number)) < 1.5);
+    if (!chart.ok) return null;
     const hover = "%{text}<br>Rotowire %{x:.2f} · FFP %{y:.2f}<extra></extra>";
-    const pts = (rows: Row[], size: number, color: string): Data => ({
-      type: "scatter", mode: "markers", x: rows.map((r) => r.Rotowire as number), y: rows.map((r) => r.FFP as number),
-      text: rows.map((r) => String(r.Player)), hovertemplate: hover, marker: { size, color },
+    const pts = (rows: typeof chart.points, size: number, color: string): Data => ({
+      type: "scatter", mode: "markers", x: rows.map((r) => r.rotowire), y: rows.map((r) => r.ffp),
+      text: rows.map((r) => r.player), hovertemplate: hover, marker: { size, color },
     });
+    const [dlo, dhi] = chart.diagonal;
+    const far = chart.points.filter((p) => p.far);
     const data: Data[] = [
       { type: "scatter", mode: "lines", x: [dlo, dhi], y: [dlo, dhi], hoverinfo: "skip", line: { color: ACCENT_ALT, width: 1.4, dash: "dash" } },
-      pts(near, 5.5, "#5d5a7a"),
+      pts(chart.points.filter((p) => !p.far), 5.5, "#5d5a7a"),
     ];
     if (far.length) data.push(pts(far, 8.5, WARN));
-    const ring = shown.filter((r) => num(r.Rotowire) != null && num(r.FFP) != null);
+    const ring = chart.points.filter((p) => p.code != null && ringed.has(p.code));
     if (ring.length && ring.length <= 60)
       data.push({
-        type: "scatter", mode: "markers", x: ring.map((r) => r.Rotowire as number), y: ring.map((r) => r.FFP as number),
-        text: ring.map((r) => String(r.Player)), hovertemplate: "%{text}<extra></extra>",
+        type: "scatter", mode: "markers", x: ring.map((r) => r.rotowire), y: ring.map((r) => r.ffp),
+        text: ring.map((r) => r.player), hovertemplate: "%{text}<extra></extra>",
         marker: { size: 12, color: "rgba(0,0,0,0)", line: { width: 2, color: ACCENT } },
       });
-    const span = dhi - dlo;
-    const step = span <= 8 ? 1 : 2;
-    const at = Math.min(xhi, yhi) - span * 0.06;
     return {
       data,
       layout: {
         ...COMPACT,
-        xaxis: { range: [xlo, xhi] as [number, number], dtick: step, gridcolor: "#2a2a3e", title: { text: "Rotowire — points if he starts", font: { size: 11, color: "#9ca3af" } } },
-        yaxis: { range: [ylo, yhi] as [number, number], dtick: step, gridcolor: "#2a2a3e", title: { text: "FFP — points if he starts", font: { size: 11, color: "#9ca3af" } } },
-        annotations: [{ x: at, y: at, text: "they agree", showarrow: false, yshift: 6, font: { color: ACCENT_ALT, size: 10 } }],
+        xaxis: { range: chart.x_range, dtick: chart.dtick, gridcolor: "#2a2a3e", title: { text: "Rotowire — points if he starts", font: { size: 11, color: "#9ca3af" } } },
+        yaxis: { range: chart.y_range, dtick: chart.dtick, gridcolor: "#2a2a3e", title: { text: "FFP — points if he starts", font: { size: 11, color: "#9ca3af" } } },
+        annotations: [{ x: chart.label_at, y: chart.label_at, text: "they agree", showarrow: false, yshift: 6, font: { color: ACCENT_ALT, size: 10 } }],
       },
     };
-  }, [board, shown]);
-  if (!fig) return <Caption>Too few players are priced by both sources to compare them this gameweek.</Caption>;
+  }, [chart, ringed]);
+  if (!fig) return <Caption>{chart.ok ? "" : chart.reason}</Caption>;
   return <Chart data={fig.data} layout={fig.layout} height={330} />;
 }
 
-/** Seeded jitter, so the cloud does not reshuffle on every keystroke. */
-function seeded(seed: number) {
-  let s = seed;
-  return () => {
-    s = (s * 1664525 + 1013904223) % 4294967296;
-    return s / 4294967296;
-  };
-}
-
-function Strips({ board, shown, owned, startPct }: { board: Row[]; shown: Row[]; owned: Extract<Blended, { status: "ok" }>["owned"]; startPct: number }) {
+function Strips({ chart, ringed }: { chart: StripChart; ringed: Set<number> }) {
   const fig = useMemo(() => {
-    // The field a number is read against: players at 50%+ to start. `Proj > 0`
-    // is the wrong test -- a 2% starter off a 4.0 projection scores 0.08.
-    const field = board.filter((r) => Number(r["Start %"] ?? 0) >= startPct);
-    const order = ["G", "D", "M", "F"].filter((p) => field.some((r) => r.Pos === p));
-    if (!order.length) return null;
-    const lane = Object.fromEntries(order.map((p, i) => [p, order.length - i]));
-    const rnd = seeded(0);
     const data: Data[] = [];
     const shapes: Partial<Plotly.Shape>[] = [];
-    const ticks: number[] = [];
-    const labels: string[] = [];
-    for (const pos of order) {
-      const rows = field.filter((r) => r.Pos === pos && num(r.Proj) != null);
-      if (!rows.length) continue;
-      const vals = rows.map((r) => r.Proj as number);
-      const y0 = lane[pos]!;
-      const sorted = [...vals].sort((a, b) => a - b);
-      const mid = sorted.length % 2 ? sorted[(sorted.length - 1) / 2]! : (sorted[sorted.length / 2 - 1]! + sorted[sorted.length / 2]!) / 2;
-      shapes.push({ type: "line", x0: Math.min(...vals), x1: Math.max(...vals), y0, y1: y0, layer: "below", line: { color: "#302c48", width: 7 } });
-      shapes.push({ type: "line", x0: mid, x1: mid, y0: y0 - 0.26, y1: y0 + 0.26, line: { color: ACCENT_ALT, width: 2 } });
+    for (const lane of chart.lanes) {
+      shapes.push({ type: "line", x0: lane.lo, x1: lane.hi, y0: lane.y, y1: lane.y, layer: "below", line: { color: "#302c48", width: 7 } });
+      shapes.push({ type: "line", x0: lane.median, x1: lane.median, y0: lane.y - 0.26, y1: lane.y + 0.26, line: { color: ACCENT_ALT, width: 2 } });
       data.push({
-        type: "scatter", mode: "markers", x: vals, y: vals.map(() => y0 + (rnd() * 0.4 - 0.2)),
-        text: rows.map((r) => String(r.Player)), hovertemplate: `%{text}<br>${pos} · %{x:.2f}<extra></extra>`,
+        type: "scatter", mode: "markers", x: lane.points.map((p) => p.proj), y: lane.points.map((p) => p.y),
+        text: lane.points.map((p) => p.player), hovertemplate: `%{text}<br>${lane.pos} · %{x:.2f}<extra></extra>`,
         marker: { size: 4, color: "#6f6b90", opacity: 0.55 },
       });
-      ticks.push(y0);
-      labels.push(`${pos} · ${vals.length}`);
     }
-    for (const o of owned) {
-      const codes = new Set(o.codes);
-      const mine = field.filter((r) => codes.has(Number(r._code)) && lane[String(r.Pos)] != null);
-      if (!mine.length) continue;
+    for (const o of chart.owned)
       data.push({
-        type: "scatter", mode: "markers", x: mine.map((r) => r.Proj as number), y: mine.map((r) => lane[String(r.Pos)]! + 0.3),
-        text: mine.map((r) => String(r.Player)), hovertemplate: `%{text}<br>${o.label} · %{x:.2f}<extra></extra>`,
+        type: "scatter", mode: "markers", x: o.points.map((p) => p.proj), y: o.points.map((p) => p.y),
+        text: o.points.map((p) => p.player), hovertemplate: `%{text}<br>${o.label} · %{x:.2f}<extra></extra>`,
         marker: { size: 9, color: o.colour, line: { width: 1, color: "#12101e" } },
       });
-    }
-    const ring = shown.filter((r) => num(r.Proj) != null && lane[String(r.Pos)] != null);
+    const ring = chart.lanes.flatMap((lane) =>
+      lane.points.filter((p) => p.code != null && ringed.has(p.code)).map((p) => ({ ...p, y: lane.y })));
     if (ring.length && ring.length <= 25)
       data.push({
-        type: "scatter", mode: "markers", x: ring.map((r) => r.Proj as number), y: ring.map((r) => lane[String(r.Pos)]!),
-        text: ring.map((r) => String(r.Player)), hovertemplate: "%{text}<br>%{x:.2f}<extra></extra>",
+        type: "scatter", mode: "markers", x: ring.map((r) => r.proj), y: ring.map((r) => r.y),
+        text: ring.map((r) => r.player), hovertemplate: "%{text}<br>%{x:.2f}<extra></extra>",
         marker: { size: 11, symbol: "diamond", color: ACCENT, line: { width: 1, color: "#06220f" } },
       });
     return {
@@ -373,11 +342,10 @@ function Strips({ board, shown, owned, startPct }: { board: Row[]; shown: Row[];
         ...COMPACT,
         margin: { l: 52, r: 16, t: 16, b: 52 },
         shapes,
-        yaxis: { tickvals: ticks, ticktext: labels, showgrid: false, range: [0.45, order.length + 0.55] as [number, number], tickfont: { color: "#e0e0e0", size: 11 } },
+        yaxis: { tickvals: chart.lanes.map((l) => l.y), ticktext: chart.lanes.map((l) => l.label), showgrid: false, range: [0.45, chart.lanes.length + 0.55] as [number, number], tickfont: { color: "#e0e0e0", size: 11 } },
         xaxis: { rangemode: "tozero" as const, gridcolor: "#2a2a3e", title: { text: "Proj — expected points this gameweek", font: { size: 11, color: "#9ca3af" } } },
       },
     };
-  }, [board, shown, owned, startPct]);
-  if (!fig) return null;
+  }, [chart, ringed]);
   return <Chart data={fig.data} layout={fig.layout} height={330} />;
 }
