@@ -184,6 +184,7 @@ def _hub(a: _Api) -> None:
         got = a(name, f"/api/projections/{name}")
         if name == "blended":
             blended = got
+    a("players", "/api/projections/players")
     # The player drill-down, for the board's top five and every 40th row
     # after: board order is deterministic, and the spread reaches players
     # whose start probability every stage of the engine set (FFP, FPL,

@@ -57,6 +57,15 @@ def blended() -> dict:
     })
 
 
+@router.get("/players")
+def players() -> dict:
+    """The searchable index of this gameweek's board, for the player picker."""
+    d = svc.player_index(_gw(), config.ROTOWIRE_URL)
+    if not d.get("ok"):
+        raise HTTPException(503, d.get("reason") or "Not available.")
+    return jsonable(d)
+
+
 @router.get("/player/{code}")
 def player(code: int) -> dict:
     """One player in detail, keyed on `Player_Code`. A code not on this

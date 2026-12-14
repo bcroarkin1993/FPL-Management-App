@@ -2262,3 +2262,24 @@ def player_leagues(code, current_gw) -> Dict[str, Any]:
     mini-league, each independently fallible."""
     return {"draft": _draft_league_block(code),
             "classic": _classic_league_block(code, current_gw)}
+
+
+def player_index(current_gw, rotowire_url) -> Dict[str, Any]:
+    """Every player on this gameweek's board, small enough to search in the
+    browser: code, rendered and legal name, club, position, the board's
+    projection and rank. In the board's own order."""
+    data = blended_board(current_gw, rotowire_url)
+    if data["status"] != "ok":
+        return {"ok": False, "reason": data["message"], "players": []}
+    board = data["board"]
+    players = []
+    for _, r in board.iterrows():
+        code = _num(r.get("_code"))
+        if code is None:
+            continue
+        players.append({"code": int(code), "name": str(r.get("Player") or ""),
+                        "full_name": str(r.get("_search_name") or ""),
+                        "team": r.get("Team"), "pos": r.get("Pos"),
+                        "proj": _num(r.get("Proj")), "start_pct": _num(r.get("Start %")),
+                        "rank": _num(r.get("#")), "pos_rank": _num(r.get("Pos RK"))})
+    return {"ok": True, "gameweek": int(current_gw), "players": players}

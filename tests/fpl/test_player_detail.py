@@ -421,3 +421,27 @@ class TestLeagues:
                                                               "classic": {"configured": False}}):
             r = TestClient(app).get("/api/projections/player/101/leagues")
         assert r.status_code == 200 and r.json()["draft"] == {"configured": False}
+
+
+class TestPlayerIndex:
+    """The picker's index: the board, in its order, keyed on the code."""
+
+    def _board(self):
+        return pd.DataFrame({"#": [1, 2, 3], "Player": ["Haaland", "Ødegaard", "No Code"],
+                             "_search_name": ["Erling Haaland", "Martin Ødegaard", "X"],
+                             "Team": ["MCI", "ARS", "LIV"], "Pos": ["F", "M", "D"],
+                             "Pos RK": [1, 1, 1], "Proj": [6.5, 4.6, 1.0],
+                             "Start %": [90.0, 86.0, 50.0], "_code": [223094, 184029, None]})
+
+    def test_in_board_order_and_keyed_on_the_code(self):
+        with patch.object(svc, "blended_board", return_value={"status": "ok", "board": self._board()}):
+            d = svc.player_index(15, None)
+        assert [p["code"] for p in d["players"]] == [223094, 184029]
+        assert d["players"][1]["full_name"] == "Martin Ødegaard"
+
+    def test_an_unbuildable_board_is_a_503(self):
+        from fastapi.testclient import TestClient
+        from api.app import app
+        with patch.object(svc, "blended_board", return_value={"status": "no_pool", "message": "pool down"}):
+            r = TestClient(app).get("/api/projections/players")
+        assert r.status_code == 503 and "pool down" in r.text

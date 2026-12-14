@@ -408,3 +408,12 @@ and all were built. Each one's decisions:
 
 Golden freezes `api.hub.player.<code>` for the sampled rows and
 `.leagues` for the top five.
+- **Player search** (`components/PlayerSearch.tsx`, `/api/projections/players`):
+  a type-ahead on the player page and the Hub header, so a player is never
+  reached by stepping through the board. The index is the board's rows only
+  (~110 KB), searched in the browser by `lib/search.searchPlayers`: every
+  typed word must match the rendered name, the legal name or the club code,
+  scored by its weakest word (name-word start, then substring, then legal
+  name, then club), ties to board order. `fold` now also maps letters NFD
+  does not decompose (ø, æ, ß, ł, đ…), so "odegaard" finds Ødegaard on the
+  board's own search too. "/" focuses it; ↑/↓, Enter, Esc.

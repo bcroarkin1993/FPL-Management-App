@@ -19,6 +19,7 @@ import {
 } from "../../lib/api";
 import { Caption, Md, QueryState } from "../../components/ui";
 import { fdrColours } from "../../components/fdr";
+import PlayerSearch from "../../components/PlayerSearch";
 import { CLUB_COLOURS, POS_NAMES } from "../../lib/clubs";
 import { ACCENT_FFP, ACCENT_ROTOWIRE } from "./Sources";
 
@@ -128,9 +129,10 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 function NavBar({ d }: { d: PlayerDetail }) {
   const { prev, next, rank, of } = d.nav;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+    <div className="flex flex-wrap items-center gap-3 text-sm">
       <Link to="/projections" className="text-accent hover:underline">← Projections Hub</Link>
-      <div className="flex items-center gap-2 text-muted">
+      <PlayerSearch className="order-last w-full sm:order-none sm:w-auto sm:min-w-[18rem] sm:flex-1 lg:max-w-md" />
+      <div className="ml-auto flex items-center gap-2 text-muted">
         {prev && (
           <Link to={`/projections/player/${prev.code}`} className="rounded-lg border border-rule px-3 py-1.5 hover:border-accent" title="Previous on the board (←)">
             ‹ {prev.name}
@@ -411,7 +413,7 @@ function Run({ d }: { d: PlayerDetail }) {
               <div className="text-sm font-semibold">{fmt(w.points)}</div>
               <div
                 className="relative my-1 h-36 overflow-hidden rounded-lg border-b-4"
-                style={{ background: fdr ? tint(fdr.background, 0.16) : "#22223a", borderColor: fdr?.background ?? "#2a2a3e" }}
+                style={{ background: fdr ? tint(fdr.background, 0.1) : "#22223a", borderColor: fdr?.background ?? "#2a2a3e" }}
               >
                 {w.if_starts != null && (
                   <div

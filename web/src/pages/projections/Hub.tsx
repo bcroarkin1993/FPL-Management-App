@@ -4,6 +4,7 @@
  * mounted, so only its queries run: the laziness the legacy radio bought.
  */
 import { useSearchParams } from "react-router";
+import PlayerSearch from "../../components/PlayerSearch";
 import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { Segmented } from "../../components/ui";
@@ -34,12 +35,15 @@ export default function ProjectionsHub() {
           <h1 className="text-3xl font-bold">Projections Hub</h1>
           <p className="text-sm text-muted">What every player is worth this week, and how much to believe it.</p>
         </div>
+        <div className="flex items-center gap-2">
+        <PlayerSearch className="w-72" />
         <button
           onClick={() => qc.invalidateQueries({ queryKey: ["hub"] })}
           className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm text-muted hover:text-text"
         >
           <RefreshCw size={14} /> Refresh
         </button>
+        </div>
       </div>
       <Segmented options={SECTIONS} value={section as (typeof SECTIONS)[number]} onChange={(s) => go(s)} />
       {subs && (
