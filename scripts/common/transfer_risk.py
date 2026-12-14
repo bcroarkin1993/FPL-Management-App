@@ -590,10 +590,30 @@ def parse_destination(text, pl_teams, exclude_team=None):
         if needle and re.search(r"\b" + re.escape(needle) + r"\b", n):
             return club.title(), WEIGHT_LEAVES_PL
 
+    clubs = _pl_clubs_named(n, pl_teams, exclude_team)
+    if clubs:
+        return clubs[0], WEIGHT_INTRA_PL
+    return None, WEIGHT_UNKNOWN
+
+
+def _pl_clubs_named(n, pl_teams, exclude_team=None):
+    """Every Premier League club a normalised headline names, in order of
+    first mention, one entry per club.
+
+    **Order-free by construction.** This used to return the first match while
+    walking the aliases longest-first, and aliases of equal length came out of
+    a set -- so "Chelsea and Arsenal chase Alex Scott" ("chelsea" and
+    "arsenal" are both seven letters) went to whichever the process's hash
+    seed yielded first, and the destination flipped between restarts. Here
+    every alias is matched, a match nested inside a longer one is dropped (so
+    "manchester united" is not also "united"), aliases of one club merge on
+    its code, and the clubs are ordered by where they first appear.
+    """
     names, _codes = pl_aliases(pl_teams)
     excluded_code = team_code(exclude_team)
     excluded = _norm(exclude_team)
-    for alias in sorted(names, key=len, reverse=True):
+    hits = []
+    for alias in names:
         if not alias:
             continue
         alias_code = _ALIAS_TO_CODE.get(alias)
@@ -601,10 +621,47 @@ def parse_destination(text, pl_teams, exclude_team=None):
             continue
         if not excluded_code and excluded and (alias == excluded or alias in excluded or excluded in alias):
             continue
-        if re.search(r"\b" + re.escape(alias) + r"\b", n):
-            return alias.title(), WEIGHT_INTRA_PL
+        for m in re.finditer(r"\b" + re.escape(alias) + r"\b", n):
+            hits.append((m.start(), m.end(), alias, alias_code or alias))
+    # Longest first, then earliest, then alphabetical: a total order, so the
+    # nested-match pruning below cannot depend on the set's order either.
+    hits.sort(key=lambda h: (-(h[1] - h[0]), h[0], h[2]))
+    kept = []
+    for start, end, alias, key in hits:
+        if any(start < e and s < end for s, e, _a, _k in kept):
+            continue
+        kept.append((start, end, alias, key))
+    # One label per club: the bootstrap's own spelling ("Man Utd"), so
+    # "Man United" and "Manchester United" in other headlines vote for the
+    # same destination rather than splitting it three ways.
+    official = {}
+    for team in pl_teams or []:
+        code = team_code(team)
+        if code:
+            official.setdefault(code, str(team).strip())
+    first = {}
+    for start, _end, alias, key in sorted(kept):
+        first.setdefault(key, (start, official.get(key) or alias.title()))
+    return [label for _start, label in sorted(first.values())]
 
-    return None, WEIGHT_UNKNOWN
+
+def parse_destinations(text, pl_teams, exclude_team=None):
+    """Every destination a headline names, as ``[(club, weight), ...]``.
+
+    One club for the decisive shapes (a completed move, a Saudi or foreign
+    club, a free agent), exactly as `parse_destination` reads them; every
+    Premier League club it names otherwise, in order of mention. "Arsenal,
+    Chelsea and Liverpool chase Alex Scott" is evidence for all three, and
+    `score_headlines` splits the headline's weight between them.
+    """
+    club, weight = parse_destination(text, pl_teams, exclude_team=exclude_team)
+    if club is None or weight != WEIGHT_INTRA_PL:
+        return [(club, weight)] if club else []
+    raw = "" if text is None else str(text)
+    if _JOINED_RE.search(raw):
+        return [(club, weight)]
+    clubs = _pl_clubs_named(_norm(raw), pl_teams, exclude_team)
+    return [(c, WEIGHT_INTRA_PL) for c in clubs] or [(club, weight)]
 
 
 class HeadlineScore(NamedTuple):
@@ -683,10 +740,11 @@ def score_headlines(headlines, player_name, team=None, pl_teams=None, today=None
         if tier >= TIER_B and source:
             outlets.add(_norm(source))
 
-        club, weight = parse_destination(title, pl_teams, exclude_team=team)
-        if club:
+        named = parse_destinations(title, pl_teams, exclude_team=team)
+        for club, weight in named:
+            # One headline, one vote, shared between the clubs it names.
             key = (club, weight)
-            dest_votes[key] = dest_votes.get(key, 0.0) + decayed
+            dest_votes[key] = dest_votes.get(key, 0.0) + decayed / len(named)
 
         fee = parse_fee_for_player(title, player_name, other_surnames)
         if fee is not None and (best_fee is None or fee > best_fee):
@@ -706,7 +764,9 @@ def score_headlines(headlines, player_name, team=None, pl_teams=None, today=None
     raw_risk = best * corroboration
 
     if dest_votes:
-        (destination, weight), _ = max(dest_votes.items(), key=lambda kv: kv[1])
+        # Highest vote; a tie goes alphabetically, never to dict order.
+        (destination, weight), _ = min(dest_votes.items(),
+                                       key=lambda kv: (-kv[1], str(kv[0][0])))
     else:
         destination, weight = None, WEIGHT_UNKNOWN
 
@@ -724,7 +784,7 @@ def score_headlines(headlines, player_name, team=None, pl_teams=None, today=None
          "Share": round(votes / total_votes, 4),
          "Intra_PL": dest_weight == WEIGHT_INTRA_PL}
         for (club, dest_weight), votes in
-        sorted(dest_votes.items(), key=lambda kv: kv[1], reverse=True)
+        sorted(dest_votes.items(), key=lambda kv: (-kv[1], str(kv[0][0])))
     ]
     return HeadlineScore(risk, destination, weight, n_outlets, evidence[:10],
                          best_fee, destinations)
