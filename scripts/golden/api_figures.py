@@ -194,6 +194,12 @@ def _hub(a: _Api) -> None:
         code = r.get("_code") if isinstance(r, dict) else None
         if code is not None:
             a(f"player.{int(code)}", f"/api/projections/player/{int(code)}")
+    # Their place in the configured leagues, for the top five only: it reads
+    # every rival's squad, the same reads the Classic league section records.
+    for r in picks[:5]:
+        code = r.get("_code") if isinstance(r, dict) else None
+        if code is not None:
+            a(f"player.{int(code)}.leagues", f"/api/projections/player/{int(code)}/leagues")
     a("horizon", "/api/projections/horizon")
     a("horizon_6", "/api/projections/horizon", weeks=6)
     a("goals", "/api/projections/odds/goals")

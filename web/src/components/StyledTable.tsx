@@ -33,6 +33,8 @@ export interface TableOptions {
   maxHeight?: number;
   /** What a column means, shown on hovering its heading (dotted underline). */
   help?: Record<string, string>;
+  /** Mark one row (the player you came back from), scrolled into view. */
+  highlight?: (row: Row) => boolean;
 }
 
 /** "{:.1f}" / "{:.0f}%" / "{:+.2f}" -- the legacy col_formats, as functions. */
@@ -131,7 +133,11 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
         </thead>
         <tbody>
           {t.getRowModel().rows.slice(0, opts.limit ?? Infinity).map((r, i) => (
-            <tr key={r.id} className={i % 2 ? "bg-panel/60" : "bg-panel"}>
+            <tr
+              key={r.id}
+              ref={opts.highlight?.(r.original) ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+              className={opts.highlight?.(r.original) ? "bg-accent/15 outline outline-1 -outline-offset-1 outline-accent/60" : i % 2 ? "bg-panel/60" : "bg-panel"}
+            >
               {r.getVisibleCells().map((cell) => (
                 <td
                   key={cell.id}

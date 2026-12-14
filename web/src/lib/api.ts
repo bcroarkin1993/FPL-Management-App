@@ -320,24 +320,47 @@ export interface MatchGroup {
 export type MatchOdds = { status: "no_key" } | { status: "failed"; message: string } | { status: "ok"; groups: MatchGroup[] };
 
 /** /api/projections/player/<code>: one player's projection explained. */
+export interface PlayerStep { stage: string; value: number | null; text: string }
+export interface PlayerSource { key: string; label: string; value: number | null; weight: number; share: number | null }
+export interface PlayerWeek { gw: number; points: number | null; if_starts: number | null; fixtures: string[]; difficulty: number | null }
+export interface SeasonStrip { key: string; label: string; value: number; display: string; pct: number; median: number; median_display: string; n: number }
+export interface HistoryWeek { gw: number; proj: number | null; start_pct: number | null; points: number | null; minutes: number | null; started: boolean | null; snapshot: boolean }
+export interface AltRow { code: number; name: string; team: string | null; price: number | null; start_pct: number | null; proj: number | null; next3: number | null; me: boolean; rank: number }
+export interface NavPlayer { code: number; name: string }
 export interface PlayerDetail {
   ok: true;
   gameweek: number;
-  player: { code: number; name: string; full_name: string; team: string | null; pos: string | null; status: string | null; news: string | null };
+  player: { code: number; name: string; full_name: string; team: string | null; pos: string | null; status: string | null; news: string | null; chance: number | null };
+  verdict: string;
   projection: { proj: number | null; proj_start: number | null; start_pct: number | null; proj_next3: number | null; src: string | null; spread: number | null };
-  sources: { key: string; label: string; value: number | null; weight: number; share: number | null }[];
+  sources: PlayerSource[];
   start: {
-    pct: number | null;
-    decided: string | null;
-    steps: { stage: string; value: number | null; text: string }[];
+    pct: number | null; decided: string | null; origin: string | null; opinion: number | null; before_cap: number | null;
+    implied_omission: number | null; ceiling: number | null;
+    steps: PlayerStep[];
     xis: { key: string; label: string; vote: "in" | "out" | null }[];
   };
-  run: { ok: boolean; reason: string | null; weeks?: { gw: number; points: number | null; fixtures: string[]; difficulty: number | null }[] };
+  run: { ok: boolean; reason: string | null; weeks?: PlayerWeek[]; next3?: number | null; next6?: number | null; board_next3?: number | null };
   season:
     | { ok: false; reason: string }
     | {
         ok: true; points: number | null; minutes: number | null; starts: number | null; form: number | null; ppg: number | null;
         pp90: number | null; goals: number | null; assists: number | null; clean_sheets: number | null; xgi: number | null;
         owned_pct: number | null; price: number | null; fpl_xp: number | null;
+        field: string; field_min_minutes: number; strips: SeasonStrip[];
       };
+  history: { ok: boolean; reason: string | null; weeks: HistoryWeek[]; missing: number[];
+             summary: { n: number; mean_proj: number; mean_points: number; bias: number } | null };
+  alternatives: { ok: boolean; reason?: string; rows: AltRow[]; band?: number; of?: number; price?: number; pos?: string };
+  nav: { rank?: number | null; pos_rank?: number | null; of?: number; pos_of?: number; prev?: NavPlayer | null; next?: NavPlayer | null };
+}
+
+/** /api/projections/player/<code>/leagues */
+export interface LeagueLink { to: string; label: string }
+export interface PlayerLeagues {
+  draft: { configured: false } | { configured: true; ok: false; reason: string }
+    | { configured: true; ok: true; status: string; status_text: string; mine: boolean; owner: string | null; in_trade: boolean; headline: string; link: LeagueLink };
+  classic: { configured: false } | { configured: true; ok: false; reason: string }
+    | { configured: true; ok: true; mine: boolean; stale: boolean; headline: string; link: LeagueLink;
+        mini_league?: { ok: true; name: string | null; owners: number; of: number } | { ok: false; name: string | null; reason: string } };
 }

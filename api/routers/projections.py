@@ -70,6 +70,14 @@ def player(code: int) -> dict:
     return jsonable(d)
 
 
+@router.get("/player/{code}/leagues")
+def player_leagues(code: int) -> dict:
+    """His place in the configured Draft league, Classic squad and first
+    mini-league. Its own call: rival squads are slow cold. Each block carries
+    its own `ok` / `reason`; an unreadable league is never "not owned"."""
+    return jsonable(svc.player_leagues(code, _gw()))
+
+
 @router.get("/rotowire")
 def rotowire() -> dict:
     """Rotowire's own table, or why it is not shown (no URL, a stale article,

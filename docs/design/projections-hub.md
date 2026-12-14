@@ -357,3 +357,54 @@ Over HTTP an unknown code is a 404 and an unbuildable board a 503. Golden
 freezes the top five board rows and every 40th row after
 (`api.hub.player.<code>`), which reaches the FFP, FPL, floor and omission
 stages.
+
+#### The design pass (14 Dec 2026)
+
+The first version was correct but read like a form: three equal tiles, one
+green for everything, the start story told in text. A review
+(https://claude.ai/artifact/4sehTnrqFFZM1TKbKpACRe) proposed eight changes
+and all were built. Each one's decisions:
+
+- **Verdict** (`_verdict`): one sentence, built from the same `Start_Why`
+  record as the steps. Under 50% to start it leads with that and names why
+  (which XI left him out, an FPL cap); otherwise it gives his positional rank
+  on the board and the next three weeks' difficulty. Out (`i/s/u/n`) beats
+  everything. The header carries the club's colours (`web/src/lib/clubs.ts`,
+  keyed on FPL `short_name`; an unknown club falls back to the panel colour).
+- **Start track**: a 0–100% line with the opinion, the post-floor/omission
+  value, what the omission alone implies (`implied_omission`, only where it
+  acted) and the FPL ceiling as a wall only when it is below 100%.
+- **Blend**: a stacked bar of `value × share` (sums to `Proj_Start`) and a
+  one-scale dot strip of each source's number. The Hub's source colours
+  (`ACCENT_ROTOWIRE`, `ACCENT_FFP`), FPL in violet.
+- **Fixture run**: each week adds `if_starts`, FFP's conditional
+  `StartingPredicted` (the current week is the engine's `Proj_Start`), drawn
+  as a dashed outline behind expected points. A blank week has none. The
+  totals are FFP's; the board's blended `Proj_Next3` is shown beside them,
+  labelled, because the two legitimately differ.
+- **Season strips** (`_season_strips`): percentile among his position with
+  `SEASON_FIELD_MIN_MINUTES` (270)+, ties counted half, against the field's
+  median. Minutes are **per finished gameweek**, not a share of 90 × GWs:
+  a double gameweek read Haaland at 106%.
+- **Leagues** (`player_leagues`, `/api/projections/player/<code>/leagues`):
+  its own query because resolving rival squads takes ~9s cold. Draft reads
+  element-status via `code_to_draft_id` (owned / mine / locked / available,
+  each with a link to the page that acts on it); Classic resolves your squad
+  and counts owners across the first configured mini-league. Every block has
+  `ok` / `reason`; unreadable is never "not owned".
+- **Track record** (`_track_record`): every gameweek to now. Snapshots from
+  GW10 carry `player_code`; older ones only the Classic `player_id`, which is
+  joined on and **checked against position**. Actuals join on `player_id`
+  and sum (double gameweeks). No snapshot is a hatched gap, never a zero;
+  the summary uses only weeks with both.
+- **Alternatives** (`_alternatives`): his position within £0.5m by the
+  board's `Proj_Next3`, him always listed with his rank. Where that holds no
+  more than `ALT_COUNT` players (the most expensive), the nearest 15 by price
+  instead, and the caption gives the width it reached.
+- **Polish**: ←/→ step through the board in its order (`_board_nav`), the tab
+  is titled with his name, news is styled by status, and the Blended board
+  marks and scrolls to the row you came back from (`StyledTable.highlight`,
+  via sessionStorage).
+
+Golden freezes `api.hub.player.<code>` for the sampled rows and
+`.leagues` for the top five.

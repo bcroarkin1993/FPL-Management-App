@@ -1753,7 +1753,15 @@ def _xi_votes(row) -> List[Dict[str, Any]]:
 
 def _fixture_run(row, horizon, blended, current_gw) -> Dict[str, Any]:
     """His next gameweeks from the Horizon grid (FFP's per-gameweek forecast,
-    current gameweek replaced by the engine's `Proj`), with FFP's difficulty."""
+    current gameweek replaced by the engine's `Proj`), with FFP's difficulty.
+
+    Each week also carries ``if_starts``: FFP's conditional forecast
+    (`StartingPredicted`), and for the current gameweek the engine's
+    `Proj_Start`, so a dip can be read as a start doubt or a hard fixture.
+    The totals are sums of these weeks, which are FFP's forecast; the board's
+    `Proj_Next3` is a blend of sources and is reported beside them, labelled,
+    rather than silently disagreeing.
+    """
     pid = _num(row.get("Player_ID"))
     if horizon is None or not getattr(horizon, "ok", False) or pid is None:
         return {"ok": False, "reason": "Fantasy Football Pundit's six-week forecast is not available."}
@@ -1765,17 +1773,106 @@ def _fixture_run(row, horizon, blended, current_gw) -> Dict[str, Any]:
     pid = int(pid)
     if points is None or pid not in points.index:
         return {"ok": False, "reason": "Fantasy Football Pundit has no forecast for him."}
+
+    cond = None
+    hdf = getattr(horizon, "df", None)
+    if isinstance(hdf, pd.DataFrame) and {"Player_ID", "FFP_GW", "StartingPredicted"} <= set(hdf.columns):
+        h = hdf[pd.to_numeric(hdf["Player_ID"], errors="coerce") == pid]
+        if not h.empty:
+            cond = (h.assign(FFP_GW=pd.to_numeric(h["FFP_GW"], errors="coerce"),
+                             StartingPredicted=pd.to_numeric(h["StartingPredicted"], errors="coerce"))
+                     .groupby("FFP_GW")["StartingPredicted"].sum(min_count=1))
+
     gws = [g for g in horizon.gameweeks() if g in points.columns]
     weeks = []
     for g in gws:
         fx = fixtures.loc[pid, g] if (fixtures is not None and pid in fixtures.index
                                       and g in fixtures.columns) else None
+        fx = fx if isinstance(fx, list) else []
+        if int(g) == int(current_gw):
+            if_starts = _num(row.get("Proj_Start"))
+        else:
+            if_starts = _num(cond.get(g)) if cond is not None else None
         weeks.append({"gw": int(g), "points": _num(points.loc[pid, g]),
-                      "fixtures": fx if isinstance(fx, list) else [],
+                      "if_starts": if_starts if fx else None,
+                      "fixtures": fx,
                       "difficulty": _num(fdr.loc[pid, g]) if (fdr is not None and pid in fdr.index
                                                              and g in fdr.columns) else None})
-    return {"ok": bool(weeks), "weeks": weeks,
-            "reason": None if weeks else "Fantasy Football Pundit has no forecast for him."}
+    if not weeks:
+        return {"ok": False, "reason": "Fantasy Football Pundit has no forecast for him."}
+
+    def _total(n):
+        vals = [w["points"] for w in weeks[:n] if w["points"] is not None]
+        return round(sum(vals), 2) if vals else None
+    return {"ok": True, "weeks": weeks, "reason": None,
+            "next3": _total(3), "next6": _total(6),
+            "board_next3": _num(row.get("Proj_Next3"))}
+
+
+_ELEMENT_POS = {1: "G", 2: "D", 3: "M", 4: "F"}
+#: A player with fewer minutes than this is left out of the positional field:
+#: three full games, so a cameo's per-90 rate does not set the scale.
+SEASON_FIELD_MIN_MINUTES = 270
+_POS_NAMES = {"G": "goalkeepers", "D": "defenders", "M": "midfielders", "F": "forwards"}
+
+
+def _per90(value, minutes):
+    return (value * 90.0 / minutes) if (value is not None and minutes) else None
+
+
+def _season_field(bootstrap) -> pd.DataFrame:
+    """Every player's season figures from the bootstrap, one row per code."""
+    rows = []
+    for e in ((bootstrap or {}).get("elements") or []):
+        minutes = _num(e.get("minutes"))
+        pts = _num(e.get("total_points"))
+        xgi = _num(e.get("expected_goal_involvements"))
+        rows.append({"code": e.get("code"), "pos": _ELEMENT_POS.get(e.get("element_type")),
+                     "minutes": minutes, "pp90": _per90(pts, minutes),
+                     "xgi90": _per90(xgi, minutes), "form": _num(e.get("form")),
+                     "price": (_num(e.get("now_cost")) / 10.0) if _num(e.get("now_cost")) is not None else None})
+    return pd.DataFrame(rows)
+
+
+def _played_gameweeks(bootstrap) -> int:
+    return sum(1 for ev in ((bootstrap or {}).get("events") or []) if ev.get("finished"))
+
+
+def _season_strips(code, pos, bootstrap) -> List[Dict[str, Any]]:
+    """Where he sits among his position on five figures: a percentile (share
+    of the field he is above, ties counted half) and the field's median.
+
+    The field is his position with at least `SEASON_FIELD_MIN_MINUTES`; a
+    player below that is still placed, against it. Minutes are per finished
+    gameweek. A figure FPL did not give is left out, never
+    placed at 0.
+    """
+    field = _season_field(bootstrap)
+    if field.empty or pos is None:
+        return []
+    played = _played_gameweeks(bootstrap)
+    # Per finished gameweek, not a share of 90: a double gameweek makes a
+    # share read over 100%.
+    field["share"] = (field["minutes"] / played) if played else np.nan
+    me = field[field["code"] == code]
+    if me.empty:
+        return []
+    me = me.iloc[0]
+    pool = field[(field["pos"] == pos) & (pd.to_numeric(field["minutes"], errors="coerce") >= SEASON_FIELD_MIN_MINUTES)]
+    specs = [("pp90", "Points per 90", "%.1f"), ("xgi90", "xGI per 90", "%.2f"),
+             ("share", "Minutes per gameweek", "%.0f"), ("form", "Form", "%.1f"), ("price", "Price", "£%.1fm")]
+    out = []
+    for key, label, fmt in specs:
+        v = _num(me.get(key))
+        vals = pd.to_numeric(pool[key], errors="coerce").dropna()
+        if v is None or len(vals) < 5:
+            continue
+        pct = float(((vals < v).sum() + 0.5 * (vals == v).sum()) / len(vals))
+        med = float(vals.median())
+        show = (lambda x: "%.0f%%" % (x * 100)) if fmt is None else (lambda x, f=fmt: f % x)
+        out.append({"key": key, "label": label, "value": v, "display": show(v),
+                    "pct": pct, "median": med, "median_display": show(med), "n": int(len(vals))})
+    return out
 
 
 def _season(row, bootstrap) -> Dict[str, Any]:
@@ -1791,21 +1888,201 @@ def _season(row, bootstrap) -> Dict[str, Any]:
         return {"ok": False, "reason": "FPL's player list could not be read."}
     minutes = _num(el.get("minutes"))
     points = _num(el.get("total_points"))
+    pos = _ELEMENT_POS.get(el.get("element_type")) or row.get("Position")
     return {"ok": True, "points": points, "minutes": minutes, "starts": _num(el.get("starts")),
             "form": _num(el.get("form")), "ppg": _num(el.get("points_per_game")),
-            "pp90": (points * 90.0 / minutes) if (points is not None and minutes) else None,
+            "pp90": _per90(points, minutes),
             "goals": _num(el.get("goals_scored")), "assists": _num(el.get("assists")),
             "clean_sheets": _num(el.get("clean_sheets")),
             "xgi": _num(el.get("expected_goal_involvements")),
             "owned_pct": _num(el.get("selected_by_percent")),
             "price": (_num(el.get("now_cost")) / 10.0) if _num(el.get("now_cost")) is not None else None,
-            "fpl_xp": _num(el.get("ep_next"))}
+            "fpl_xp": _num(el.get("ep_next")),
+            "field": _POS_NAMES.get(pos, "his position"),
+            "field_min_minutes": SEASON_FIELD_MIN_MINUTES,
+            "strips": _season_strips(int(code), pos, bootstrap)}
+
+
+def _track_record(code, pid, current_gw, archive=None, pos=None) -> Dict[str, Any]:
+    """What the app projected for him before each deadline against what he
+    scored, from `archive/projections/`. Pre-deadline rows join on the code;
+    snapshots from before GW10 carry no code, so those join on the Classic
+    `player_id` (stable within a season, and what the accuracy harness joins
+    on), checked against his position so a renumbered id cannot attach
+    someone else. Actuals are Classic-space and join on `player_id`. A
+    gameweek with no snapshot has ``proj`` None -- a gap, never a zero.
+    """
+    archive = archive or projection_archive
+    weeks = []
+    for gw in range(1, int(current_gw) + 1):
+        try:
+            pre, _m = archive.load_pre(gw)
+        except Exception:
+            pre = None
+        proj = start = None
+        snap_pid = None
+        has_pre = pre is not None and not pre.empty
+        if has_pre:
+            if "player_code" in pre.columns:
+                hit = pre[pd.to_numeric(pre["player_code"], errors="coerce") == code]
+            elif pid is not None and "player_id" in pre.columns:
+                hit = pre[pd.to_numeric(pre["player_id"], errors="coerce") == pid]
+                if pos is not None and "position" in hit.columns:
+                    hit = hit[hit["position"] == pos]
+            else:
+                hit = pre.iloc[0:0]
+            if not hit.empty:
+                r = hit.iloc[0]
+                proj, start = _num(r.get("proj")), _num(r.get("start_pct"))
+                snap_pid = _num(r.get("player_id"))
+        points = started = minutes = None
+        if gw < int(current_gw):
+            try:
+                act, _m = archive.load_actuals(gw)
+            except Exception:
+                act = None
+            key = snap_pid if snap_pid is not None else pid
+            if act is not None and not act.empty and key is not None and "player_id" in act.columns:
+                mine = act[pd.to_numeric(act["player_id"], errors="coerce") == int(key)]
+                if not mine.empty:
+                    points = float(pd.to_numeric(mine["points"], errors="coerce").sum())
+                    minutes = float(pd.to_numeric(mine.get("minutes"), errors="coerce").sum()) if "minutes" in mine else None
+                    started = bool(pd.to_numeric(mine.get("started"), errors="coerce").max() > 0) if "started" in mine else None
+                elif has_pre or act is not None:
+                    points = None
+        weeks.append({"gw": gw, "proj": proj, "start_pct": start, "points": points,
+                      "minutes": minutes, "started": started, "snapshot": has_pre})
+    both = [w for w in weeks if w["proj"] is not None and w["points"] is not None]
+    summary = None
+    if both:
+        p = sum(w["proj"] for w in both) / len(both)
+        a = sum(w["points"] for w in both) / len(both)
+        summary = {"n": len(both), "mean_proj": round(p, 2), "mean_points": round(a, 2),
+                   "bias": round(a - p, 2)}
+    return {"ok": any(w["proj"] is not None or w["points"] is not None for w in weeks),
+            "weeks": weeks, "summary": summary,
+            "missing": [w["gw"] for w in weeks if not w["snapshot"]],
+            "reason": None}
+
+
+#: Alternatives: same position, within this many £m of his price.
+ALT_PRICE_BAND = 0.5
+ALT_COUNT = 5
+ALT_NEAREST = 15
+
+
+def _alternatives(blended, row) -> Dict[str, Any]:
+    """The best players at his position within `ALT_PRICE_BAND` of his price
+    (or the nearest `ALT_NEAREST` by price, where that finds too few), by the
+    board's `Proj_Next3`, with him placed among them."""
+    price = _num(row.get("now_cost"))
+    pos = row.get("Position")
+    if price is None or pos is None or "Proj_Next3" not in blended.columns:
+        return {"ok": False, "reason": "His price or position is not known.", "rows": []}
+    price /= 10.0
+    cost = pd.to_numeric(blended.get("now_cost"), errors="coerce") / 10.0
+    same = blended[blended["Position"] == pos].assign(_gap=(cost - price).abs())
+    band = same[same["_gap"] <= ALT_PRICE_BAND + 1e-9].copy()
+    width = ALT_PRICE_BAND
+    if len(band) <= ALT_COUNT:
+        # Too few at his price (the most expensive players): the nearest
+        # fifteen by price instead, and say how wide that went.
+        band = same.nsmallest(ALT_NEAREST, "_gap", keep="first").copy()
+        width = round(float(band["_gap"].max()), 1) if not band.empty else ALT_PRICE_BAND
+    band["_next3"] = pd.to_numeric(band["Proj_Next3"], errors="coerce")
+    band = band[band["_next3"].notna()].sort_values("_next3", ascending=False, kind="mergesort")
+    codes = pd.to_numeric(band["Player_Code"], errors="coerce")
+    me = int(row.get("Player_Code"))
+    top = band.head(ALT_COUNT)
+    if me not in set(pd.to_numeric(top["Player_Code"], errors="coerce")):
+        top = pd.concat([top, band[codes == me]])
+    from scripts.common.display_names import display_of
+    rows = []
+    for _, r in top.iterrows():
+        c = int(r["Player_Code"])
+        rows.append({"code": c, "name": display_of(r), "team": r.get("Team"),
+                     "price": _num(r.get("now_cost")) / 10.0 if _num(r.get("now_cost")) is not None else None,
+                     "start_pct": _num(r.get("Start_Pct")), "proj": _num(r.get("Proj")),
+                     "next3": _num(r.get("Proj_Next3")), "me": c == me,
+                     "rank": int((band["_next3"] > r["_next3"]).sum()) + 1})
+    return {"ok": True, "rows": rows, "band": width, "of": int(len(band)),
+            "price": price, "pos": pos}
+
+
+def _board_nav(board, code) -> Dict[str, Any]:
+    """His place on the board (its own order: `Proj`, best first) and the
+    players either side, so the page can step through it."""
+    if board is None or board.empty or "_code" not in board.columns:
+        return {}
+    codes = pd.to_numeric(board["_code"], errors="coerce").tolist()
+    if code not in codes:
+        return {}
+    i = codes.index(code)
+
+    def _at(j):
+        if 0 <= j < len(codes) and not pd.isna(codes[j]):
+            return {"code": int(codes[j]), "name": str(board.iloc[j]["Player"])}
+        return None
+    r = board.iloc[i]
+    return {"rank": _num(r.get("#")), "pos_rank": _num(r.get("Pos RK")), "of": int(len(board)),
+            "pos_of": int((board["Pos"] == r.get("Pos")).sum()),
+            "prev": _at(i - 1), "next": _at(i + 1)}
+
+
+def _verdict(row, start, run, nav) -> str:
+    """One sentence: the most important thing about him this gameweek.
+    Built from the engine's own record, like the steps it heads."""
+    status = str(row.get("status") or "")
+    pct = _num(row.get("Start_Pct"))
+    proj = _num(row.get("Proj"))
+    if_starts = _num(row.get("Proj_Start"))
+    if status in ("i", "s", "u", "n"):
+        return "**Out this gameweek**: FPL lists him as %s." % _STATUS_TEXT.get(status, "unavailable")
+    if pct is None or proj is None:
+        return "No source projected him this gameweek."
+    xis = {x["key"]: x["vote"] for x in start.get("xis", [])}
+    decided = start.get("decided")
+    if pct < 0.5:
+        why = []
+        if decided == "availability":
+            chance = _num(row.get("chance_of_playing_next_round"))
+            why.append("FPL gives him a %s chance of playing" % (_pct(chance / 100.0) if chance is not None else "reduced"))
+        else:
+            if xis.get("rotowire") == "out" and xis.get("sportsgambler") == "out":
+                why.append("both projected XIs leave him out")
+            elif xis.get("sportsgambler") == "out" or xis.get("rotowire") == "out":
+                who = "Sportsgambler" if xis.get("sportsgambler") == "out" else "Rotowire"
+                why.append("%s leaves him out" % who)
+            if decided == "omitted" and xis.get("rotowire") is None:
+                why.append("Rotowire doesn't list him")
+            if not why:
+                why.append({"split": "the projected XIs disagree",
+                            "ffp": "Fantasy Football Pundit's model doubts him"}.get(decided, "the sources doubt him"))
+        tail = (" Worth **%.2f** if he does." % if_starts) if if_starts else ""
+        return "Rated to **start only %s**: %s.%s" % (_pct(pct), " and ".join(why), tail)
+    rank = ""
+    if nav.get("pos_rank"):
+        rank = ", **#%d of %d** %s this gameweek" % (nav["pos_rank"], nav["pos_of"],
+                                                     _POS_NAMES.get(row.get("Position"), "at his position"))
+    lead = "**%s** to start and **%.2f** expected points%s." % (_pct(pct), proj, rank)
+    if run.get("ok") and run.get("weeks"):
+        diffs = [w["difficulty"] for w in run["weeks"][1:4] if w["difficulty"] is not None]
+        if diffs:
+            avg = sum(diffs) / len(diffs)
+            if avg <= 2.5:
+                lead += " An easy run follows."
+            elif avg >= 3.75:
+                lead += " A hard run follows."
+    if status == "d" and row.get("news"):
+        lead += " A doubt: %s." % str(row.get("news")).rstrip(".")
+    return lead
 
 
 def player_detail(blended, code, current_gw, horizon=None, weights=None,
-                  bootstrap=None) -> Dict[str, Any]:
+                  bootstrap=None, board=None, archive=None) -> Dict[str, Any]:
     """One player's projection explained: sources, start probability, the
-    next six gameweeks and his season so far. Keyed on `Player_Code`.
+    next six gameweeks, his season against his position, his projection
+    track record and the alternatives at his price. Keyed on `Player_Code`.
 
     ``ok`` False with a ``reason`` when the code is not on the board.
     """
@@ -1818,19 +2095,41 @@ def player_detail(blended, code, current_gw, horizon=None, weights=None,
         return {"ok": False, "reason": "No player with that code is on this gameweek's board."}
     row = match.iloc[0]
     weights = dict(weights if weights is not None else getattr(config, "PROJECTION_SOURCE_WEIGHTS", {}))
+    chance = _num(row.get("chance_of_playing_next_round"))
+    start = {"pct": _num(row.get("Start_Pct")), "decided": row.get("Start_Why"),
+             "origin": row.get("Start_Why_From"),
+             "opinion": _num(row.get("Start_Why_Opinion")),
+             "before_cap": _num(row.get("Start_Why_Before_Cap")),
+             # What a Rotowire omission alone implies (only where it acted).
+             "implied_omission": (_num(row.get("Start_Pct__rotowire"))
+                                  if row.get("Start_Why") == "omitted" or (
+                                      _num(row.get("Start_Why_Before_Cap")) is not None
+                                      and _num(row.get("Start_Why_Opinion")) is not None
+                                      and _num(row.get("Start_Why_Before_Cap")) < _num(row.get("Start_Why_Opinion")))
+                                  else None),
+             "ceiling": (chance / 100.0) if chance is not None else None,
+             "steps": _start_steps(row), "xis": _xi_votes(row)}
+    run = _fixture_run(row, horizon, blended, current_gw)
+    nav = _board_nav(board, int(code))
+    pid = _num(row.get("Player_ID"))
     return {
         "ok": True, "gameweek": int(current_gw),
         "player": {"code": int(code), "name": display_of(row), "full_name": str(row.get("Player", "")),
                    "team": row.get("Team"), "pos": row.get("Position"),
-                   "status": row.get("status"), "news": row.get("news") or None},
+                   "status": row.get("status"), "news": row.get("news") or None,
+                   "chance": chance},
+        "verdict": _verdict(row, start, run, nav),
         "projection": {"proj": _num(row.get("Proj")), "proj_start": _num(row.get("Proj_Start")),
                        "start_pct": _num(row.get("Start_Pct")), "proj_next3": _num(row.get("Proj_Next3")),
                        "src": row.get("Proj_Src") or None, "spread": _num(row.get("Proj_Spread"))},
         "sources": _source_rows_for(row, weights),
-        "start": {"pct": _num(row.get("Start_Pct")), "decided": row.get("Start_Why"),
-                  "steps": _start_steps(row), "xis": _xi_votes(row)},
-        "run": _fixture_run(row, horizon, blended, current_gw),
+        "start": start,
+        "run": run,
         "season": _season(row, bootstrap),
+        "history": _track_record(int(code), int(pid) if pid is not None else None, current_gw, archive,
+                                 pos=row.get("Position")),
+        "alternatives": _alternatives(blended, row),
+        "nav": nav,
     }
 
 
@@ -1850,4 +2149,116 @@ def player_view(code, current_gw, rotowire_url) -> Dict[str, Any]:
     except Exception:
         _logger.warning("Player detail: the FPL bootstrap could not be read", exc_info=True)
         bootstrap = None
-    return player_detail(data["blended"], code, current_gw, horizon, bootstrap=bootstrap)
+    return player_detail(data["blended"], code, current_gw, horizon, bootstrap=bootstrap,
+                         board=data["board"])
+
+
+# -- His place in your leagues --------------------------------------------------
+#
+# A separate call from the detail: resolving every rival's Classic squad is
+# slow cold, and the rest of the page must not wait on it. Each format is its
+# own block with its own "could not check" state -- an unreadable league is
+# never "not owned".
+
+_DRAFT_STATE_TEXT = {"o": "owned", "a": "available", "l": "locked"}
+
+
+def _draft_league_block(code) -> Dict[str, Any]:
+    league_id = getattr(config, "FPL_DRAFT_LEAGUE_ID", None)
+    entry_id = getattr(config, "FPL_DRAFT_TEAM_ID", None)
+    if not league_id:
+        return {"configured": False}
+    try:
+        draft_id = (code_maps().code_to_draft_id or {}).get(int(code))
+    except Exception:
+        draft_id = None
+    if draft_id is None:
+        return {"configured": True, "ok": False, "reason": "He has no Draft id yet."}
+    try:
+        states = get_league_element_states(league_id) or {}
+    except Exception:
+        states = {}
+    if not states:
+        return {"configured": True, "ok": False,
+                "reason": "The Draft league's player states could not be read."}
+    state = states.get(int(draft_id))
+    if state is None:
+        return {"configured": True, "ok": False, "reason": "The Draft league does not list him."}
+    owner = state.get("owner")
+    mine = owner is not None and entry_id is not None and str(owner) == str(entry_id)
+    owner_name = None
+    if owner is not None and not mine:
+        try:
+            from scripts.common.fpl_draft_api import get_league_entries
+            owner_name = (get_league_entries(league_id) or {}).get(int(owner))
+        except Exception:
+            owner_name = None
+    status = state.get("status")
+    if mine:
+        headline, link = "On your Draft roster", {"to": "/draft/team", "label": "Team analysis"}
+    elif status == "o":
+        headline = "Owned by %s" % (owner_name or "a league rival")
+        link = {"to": "/draft/trades", "label": "Trade analyzer"}
+    elif status == "l":
+        headline = "Locked until the next waiver"
+        link = {"to": "/draft/waivers", "label": "Waiver wire"}
+    else:
+        headline, link = "Available", {"to": "/draft/waivers", "label": "Waiver wire"}
+    return {"configured": True, "ok": True, "status": status,
+            "status_text": _DRAFT_STATE_TEXT.get(status, status), "mine": mine,
+            "owner": owner_name, "in_trade": bool(state.get("in_accepted_trade")),
+            "headline": headline, "link": link}
+
+
+def _classic_league_block(code, current_gw) -> Dict[str, Any]:
+    team_id = getattr(config, "FPL_CLASSIC_TEAM_ID", None)
+    if not team_id:
+        return {"configured": False}
+    try:
+        classic_id = (code_maps().code_to_classic_id or {}).get(int(code))
+    except Exception:
+        classic_id = None
+    if classic_id is None:
+        return {"configured": True, "ok": False, "reason": "He has no Classic id."}
+    out: Dict[str, Any] = {"configured": True}
+    try:
+        res = resolve_classic_squad(int(team_id), get_classic_bootstrap_static(), current_gw)
+    except Exception:
+        _logger.warning("Player leagues: own Classic squad", exc_info=True)
+        res = None
+    if res is None or not res.ok:
+        return {"configured": True, "ok": False, "reason": "Your Classic squad could not be read."}
+    mine = any(p.get("element") == classic_id for p in (res.picks or []))
+    out.update({"ok": True, "mine": mine, "stale": bool(res.is_stale),
+                "headline": "In your Classic squad" if mine else "Not in your Classic squad",
+                "link": {"to": "/classic/team" if mine else "/classic/transfers",
+                         "label": "Team analysis" if mine else "Transfer suggestions"}})
+
+    leagues = list(getattr(config, "FPL_CLASSIC_LEAGUE_IDS", None) or [])
+    if leagues:
+        first = leagues[0]
+        lid = first.get("id") if isinstance(first, dict) else first
+        lname = first.get("name") if isinstance(first, dict) else None
+        try:
+            from scripts.classic import league_analysis_service as las
+            lg = las.league(int(lid))
+            squads = las._resolve_league_squads(lg["team_ids"], current_gw, team_id) if lg else {}
+        except Exception:
+            _logger.warning("Player leagues: mini-league squads", exc_info=True)
+            lg, squads = None, {}
+        if lg and squads:
+            owners = sum(1 for meta in squads.values()
+                         if any(p.get("element") == classic_id for p in (meta.get("picks") or [])))
+            out["mini_league"] = {"ok": True, "name": lg.get("name") or lname,
+                                  "owners": owners, "of": len(squads)}
+        else:
+            out["mini_league"] = {"ok": False, "name": lname,
+                                  "reason": "The mini-league's squads could not be read."}
+    return out
+
+
+def player_leagues(code, current_gw) -> Dict[str, Any]:
+    """His standing in the configured Draft league and Classic squad and
+    mini-league, each independently fallible."""
+    return {"draft": _draft_league_block(code),
+            "classic": _classic_league_block(code, current_gw)}

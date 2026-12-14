@@ -6,6 +6,7 @@
  */
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
+import { lastViewedPlayer } from "./Player";
 import { useQuery } from "@tanstack/react-query";
 import type { Data } from "plotly.js";
 import { get, type AgreementChart, type Blended, type Row, type StripChart, type Tile } from "../../lib/api";
@@ -172,6 +173,8 @@ function Board({ d }: { d: Extract<Blended, { status: "ok" }> }) {
                 FFP: (v) => v.toFixed(2),
                 Spread: (v) => v.toFixed(2),
               },
+              // The player you came back from the drill-down to.
+              highlight: (row) => row._code != null && String(row._code) === lastViewedPlayer(),
               cell: {
                 // The name opens his drill-down, keyed on Player_Code.
                 Player: (v, row) =>
