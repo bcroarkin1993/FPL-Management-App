@@ -380,11 +380,14 @@ right.
 ## Golden numbers
 
 `scripts/golden/` replays recorded HTTP (`Cassette`, patched below `requests`)
-with a pinned clock and a sandboxed cache/archive, and diffs ~4,500 figures keyed
+with a pinned clock and a sandboxed cache/archive, and diffs ~194,000 figures keyed
 on ids (never names). **Run `--check` before and after every refactor that should
 move no number**; before porting a page, add its figures and re-freeze on the
-unchanged code. `.golden/` is gitignored (it holds league data), so the baseline
-is per machine. → `docs/design/testing.md`
+unchanged code. The `api.*` sections (`scripts/golden/api_figures.py`) freeze
+every page through the API and are the gate that outlives the legacy app: when
+the legacy render captures are deleted, no `api.*` figure may move. `.golden/`
+is gitignored (it holds league data), so the baseline is per machine.
+→ `docs/design/testing.md`
 
 ## Design docs
 

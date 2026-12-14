@@ -626,6 +626,7 @@ def wrapped_figures(g: Dict[str, Any]) -> None:
 # ---------------------------------------------------------------------------
 def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Every frozen figure, from a recording's `meta` (gameweek, ids, URL)."""
+    from scripts.golden.api_figures import api_figures
     g: Dict[str, Any] = {}
     gw = int(meta["gameweek"])
     sections = {
@@ -662,6 +663,9 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
         "classic": lambda: classic_home_figures(
             g, [int(x) for x in meta.get("classic_league_ids") or []],
             meta.get("classic_team_id"), gw),
+        # Last, so nothing it caches can reach a legacy capture. These are the
+        # figures that outlive the legacy app (see api_figures).
+        "api": lambda: api_figures(g),
     }
     import sys
     import time as _time

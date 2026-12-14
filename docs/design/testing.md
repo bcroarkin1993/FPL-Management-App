@@ -135,6 +135,44 @@ logic moves into a service, its figure function switches to calling that
 service, and an unchanged baseline is the proof the move was neutral. Verified
 to catch a change: overriding `FPL_PROJECTION_WEIGHTS` moved 1,022 figures.
 
+**`api.*` figures: the gate that outlives the legacy app** (Dec 2026). By Phase
+5, 29 sections froze pages as they *render*, through `fake_st`
+(`capture_render`). Those captures die with the Streamlit app after GW17, which
+would leave the gate blind on most pages. So `scripts/golden/api_figures.py`
+freezes every page a second time, through the FastAPI app the React frontend
+calls. That's 26 pages and ~125 calls via `TestClient`, inside the same
+cassette, clock and sandbox. It runs as the last section, so nothing it caches
+reaches a legacy capture.
+
+- The driver mirrors each legacy view set (`*_VIEWS`) and calls routes as React
+  does. The Classic week takes `scoring_type` from the league detail; without
+  it an H2H league has no opponent row, which the first draft missed.
+- Responses are flattened as `api.<page>.<view>.body.…`. A row list is keyed by
+  the first id column that is present, non-null and unique: `Player_Code` /
+  `_code`, entry and element ids, `id`, `index`, otherwise position. A generic
+  `key` counts only as a plain label (My Week's `deadline`). The Draft Helper's
+  `key` is "Name|Club|Pos", a name, so its board is positional.
+- **No writing route runs**: settings, confirm-XI, commish dues and season,
+  pending transfers and League Setup stay out. So does Availability's news
+  scan, which fetches outside the recording and writes the news cache. The
+  Draft Helper's background prefetches are stubbed, as the legacy capture
+  stubs them. Run-to-run diffs are zero and cassette misses are zero.
+- Freezing them moved no existing figure: the first `--check` showed 129,802
+  additions and nothing changed or removed. The baseline is ~194k figures and
+  replays in ~65s.
+- **Cross-checked against the render captures** before freezing. Every number
+  the legacy pages drew was looked for in the matching API response. The only
+  gaps were presentation (bar widths, CSS sizes), unit changes (Season Odds
+  0.617 → 61.7%), a number React doesn't show (the fixture pages'
+  "Differential Total"), and Gameweek Fixtures' default window: legacy
+  averages FDR over 5 weeks, React over 6, and at `weeks=5` the API matches
+  legacy on all 20 clubs. Noted, not chased: on Classic Fixture Projections the
+  captain card uses `captain_pts` (Isak 5.53 × 2) while the lineup row shows
+  10.24, in one response and so in both frontends.
+
+When the legacy app goes, the 29 render sections are deleted with it, and
+`--check` must show only those removals: no `api.*` figure may move.
+
 ### Test layers
 
 | Layer | Location | Runs | Catches |
