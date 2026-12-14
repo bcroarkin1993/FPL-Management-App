@@ -64,3 +64,44 @@ def win_probability(score1: float, score2: float, sigma: Optional[float],
     if var <= 0:
         return 1.0 if score1 > score2 else 0.0 if score1 < score2 else 0.5
     return normal_cdf((score1 - score2) / math.sqrt(var))
+
+
+# ---------------------------------------------------------------- colour
+#: (win %, (r, g, b)) anchors, linearly interpolated. The band from 35 to 65
+#: is the original scale: red, through a narrow yellow at 45-55, to green.
+#: Outside it the scale used to be flat -- every probability at or below 35%
+#: was the same red and everything at or above 65% the same green, so a 0%,
+#: a 6% and a 20% chance in one live table were indistinguishable. The ends
+#: now keep darkening towards certainty instead.
+_WIN_PCT_ANCHORS = (
+    (0.0, (72, 10, 20)),
+    (35.0, (220, 53, 69)),
+    (45.0, (255, 193, 7)),
+    (55.0, (200, 200, 80)),
+    (65.0, (40, 167, 69)),
+    (100.0, (6, 72, 28)),
+)
+
+
+def win_pct_color(pct) -> str:
+    """``rgb(...)`` for a win percentage (0-100), red through yellow to green.
+
+    Continuous across the whole range, so two different probabilities never
+    share a shade unless they round to the same colour. Out-of-range values
+    clamp; an unreadable one is the neutral midpoint, not a verdict.
+    """
+    try:
+        p = float(pct)
+    except (TypeError, ValueError):
+        p = 50.0
+    if math.isnan(p):
+        p = 50.0
+    p = min(100.0, max(0.0, p))
+    for (lo, c_lo), (hi, c_hi) in zip(_WIN_PCT_ANCHORS, _WIN_PCT_ANCHORS[1:]):
+        if p <= hi:
+            t = (p - lo) / (hi - lo)
+            # Truncate the step (`int`), as the original scale did, so the
+            # 35-65 band is byte-identical to it.
+            r, g, b = (a + int((z - a) * t) for a, z in zip(c_lo, c_hi))
+            return f"rgb({r}, {g}, {b})"
+    return "rgb(%d, %d, %d)" % _WIN_PCT_ANCHORS[-1][1]

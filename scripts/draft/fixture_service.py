@@ -458,44 +458,9 @@ def analyze_fixture_projections(fixture, league_id, projections_df, use_actual_l
     return team1_df, team2_df, team1_name, team2_name, bench1_df, bench2_df
 
 
-def _get_win_pct_color(pct: float) -> str:
-    """
-    Returns a color on a red-to-green gradient based on win percentage.
-    Uses a compressed scale so colors diverge more quickly from 50%.
-
-    0-35% = strong red
-    35-45% = red to yellow
-    45-55% = yellow (narrow band)
-    55-65% = yellow to green
-    65-100% = strong green
-    """
-    if pct <= 35:
-        # Strong red
-        return "rgb(220, 53, 69)"  # Bootstrap danger red
-    elif pct <= 45:
-        # Red to Yellow (35-45%)
-        ratio = (pct - 35) / 10
-        r = 220 + int((255 - 220) * ratio)  # 220 to 255
-        g = 53 + int((193 - 53) * ratio)    # 53 to 193
-        b = 69 - int((69 - 7) * ratio)      # 69 to 7
-        return f"rgb({r}, {g}, {b})"
-    elif pct <= 55:
-        # Yellow zone (45-55%) - narrow band
-        ratio = (pct - 45) / 10
-        r = 255 - int((255 - 200) * ratio)  # 255 to 200
-        g = 193 + int((200 - 193) * ratio)  # 193 to 200
-        b = 7 + int((80 - 7) * ratio)       # 7 to 80
-        return f"rgb({r}, {g}, {b})"
-    elif pct <= 65:
-        # Yellow to Green (55-65%)
-        ratio = (pct - 55) / 10
-        r = 200 - int((200 - 40) * ratio)   # 200 to 40
-        g = 200 - int((200 - 167) * ratio)  # 200 to 167
-        b = 80 - int((80 - 69) * ratio)     # 80 to 69
-        return f"rgb({r}, {g}, {b})"
-    else:
-        # Strong green (65%+)
-        return "rgb(40, 167, 69)"  # Bootstrap success green
+# One scale for both formats (`scripts/common/win_model.py`). The private
+# name stays for the legacy page, which imports it until GW17.
+from scripts.common.win_model import win_pct_color as _get_win_pct_color  # noqa: E402
 
 
 # The win model is shared with Classic (`scripts/common/win_model.py`).
