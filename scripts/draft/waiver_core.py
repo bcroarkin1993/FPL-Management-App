@@ -147,7 +147,6 @@ from scripts.common.display_names import (
 from scripts.common.player_matching import canonical_normalize
 from scripts.common.text_helpers import (compact_html, format_deadline_stamp,
                                          format_time_until)
-from scripts.common.styled_tables import render_styled_table
 from scripts.common.transfer_sanity import (horizon_column, horizon_points,
                                              sanity_check_suggestion)
 from scripts.common.analytics import (
@@ -166,7 +165,7 @@ from scripts.common.analytics import (
     numeric_col,
     attach_reference_ids,
 )
-from scripts.common.scraping import get_ffp_feed, get_rotowire_season_rankings, render_ffp_status
+from scripts.common.scraping import get_ffp_feed, get_rotowire_season_rankings
 
 POSITION_LABEL_TO_CODE = {"GK": "G", "DEF": "D", "MID": "M", "FWD": "F"}
 

@@ -28,6 +28,22 @@ web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
   re-exported from services now import from the service, in tests too, so
   logic tests survive the deletion even where they sit in page-test files.
 
+- **Render code in `scripts/common` is listed, not moved.** Nine shared
+  modules mix logic the API uses with Streamlit render functions. The plan was
+  to move the render half into a `scripts/legacy_render/` folder. It was
+  dropped: the legacy app must keep running until GW17 either way, and moving
+  code due for deletion would rewrite imports and mock-patch targets in about
+  20 page tests for no gain. Instead the guard test holds `RENDER`, every such
+  function by module, and enforces three things:
+  - no surviving module imports one, directly or through the `utils` shim;
+  - every function in those modules that draws through Streamlit is listed;
+  - every listed name exists.
+  Phase B deletes exactly `RENDER`, plus `lazy_streamlit` and `memo`'s
+  Streamlit branch. The guard's legacy set also covers render modules without a
+  `show_*_page`: both My Week strips, the Gameweek Fixtures club section and
+  Projected Lineups. Writing it caught `waiver_core` re-exporting
+  `render_styled_table` and `render_ffp_status`, which it never called.
+
 **Still to do before Phase B deletes the page tests:** some test classes check
 logic that exists only in a legacy page module, while the API computes its own
 version. Examples: the Hub's insight tiles, source-health strip and sparklines
