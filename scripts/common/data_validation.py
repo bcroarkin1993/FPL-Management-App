@@ -60,6 +60,7 @@ __all__ = [
     "check_week_plan",
     "check_decision_ledger",
     "check_trade_ideas",
+    "check_h2h_pick",
     "check_return_watch",
     "format_issues",
     "raise_on_error",
@@ -4511,4 +4512,28 @@ def check_trade_ideas(ideas: Optional[Sequence[dict]]) -> List[Issue]:
                                 "%s weakens their XI (%s)" % (label, theirs),
                                 "find_trade_ideas should never offer a trade "
                                 "the other manager loses on."))
+    return issues
+
+
+def check_h2h_pick(pick: Optional[dict]) -> List[Issue]:
+    """Assert the Classic H2H lineup comparison is possible: both P(win)s in
+    [0, 1], the best never below the expected-points pick, and its cost in
+    expected points within ``h2h_lineup.MAX_XPTS_COST``."""
+    from scripts.classic.h2h_lineup import MAX_XPTS_COST
+    issues: List[Issue] = []
+    if not pick:
+        return issues
+    for side in ("base", "best"):
+        p = (pick.get(side) or {}).get("p_win")
+        if p is None or not (0.0 <= p <= 1.0):
+            issues.append(Issue("h2h_pick", "error", "%s P(win) is %s" % (side, p),
+                                "The margin variance went negative or NaN."))
+    if (pick.get("win_gain") or 0) < 0:
+        issues.append(Issue("h2h_pick", "error",
+                            "The P(win) pick is worse than the expected-points pick",
+                            "best_for_h2h must start from the base lineup."))
+    if (pick.get("xpts_cost") or 0) > MAX_XPTS_COST + 1e-6:
+        issues.append(Issue("h2h_pick", "error",
+                            "Gives up %s expected pts" % pick.get("xpts_cost"),
+                            "The cost cap was not applied."))
     return issues

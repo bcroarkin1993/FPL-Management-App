@@ -55,3 +55,32 @@ def test_live_trade_ideas_are_plausible():
         raise
     ideas = week_service._trade_ideas(lg, me, gw, window, states)
     assert check_trade_ideas(ideas) == []
+
+
+def test_live_h2h_pick_is_plausible():
+    """The Classic H2H P(win) comparison on the real league is possible."""
+    from scripts.classic import h2h_lineup, week_service
+    from scripts.common.data_validation import check_h2h_pick
+    picks = []
+    real = h2h_lineup.best_for_h2h
+    def spy(*a, **k):
+        picks.append(real(*a, **k))
+        return picks[-1]
+    leagues = [lg["id"] for lg in (getattr(config, "FPL_CLASSIC_LEAGUE_IDS", None) or [])]
+    if not leagues or not config.FPL_CLASSIC_TEAM_ID:
+        pytest.skip("No Classic league configured")
+    h2h_lineup.best_for_h2h = spy
+    try:
+        for lid in leagues:
+            try:
+                week_service.build_week(league_id=lid, scoring_type="H2H")
+            except Exception as exc:
+                skip_if_unreachable(exc)
+                raise
+    finally:
+        h2h_lineup.best_for_h2h = real
+    if not picks:
+        pytest.skip("No H2H fixture this gameweek in the configured leagues")
+    assert any(p is not None for p in picks), "the comparison never produced a result"
+    for pick in picks:
+        assert check_h2h_pick(pick) == []

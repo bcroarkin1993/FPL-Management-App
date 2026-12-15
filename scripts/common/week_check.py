@@ -656,6 +656,7 @@ def build_opponent_item(opponent_name: Optional[str] = None,
                         mine: Optional[float] = None,
                         theirs: Optional[float] = None,
                         win_prob: Optional[float] = None,
+                        h2h_pick: Optional[dict] = None,
                         stale: bool = True,
                         section: str = SECTION_CLASSIC,
                         page: str = "\U0001f4c5  Fixture Projections") -> Optional[WeekItem]:
@@ -687,7 +688,28 @@ def build_opponent_item(opponent_name: Optional[str] = None,
         verdict += ", %.0f%% to win" % (100.0 * float(win_prob))
     detail = ("Their squad is last deadline's, so this assumes they make no "
               "transfers." if stale else "")
-    return WeekItem(key, title, STATUS_OK, verdict + ".", detail=detail,
+    status = STATUS_OK
+    if h2h_pick:
+        evidence["h2h"] = {k: h2h_pick.get(k) for k in ("differs", "win_gain", "xpts_cost")}
+    if h2h_pick and h2h_pick.get("differs"):
+        # A suggestion against this opponent, not a fault in your XI: the
+        # expected-points lineup is still the Lineup row's answer.
+        status = STATUS_WARN
+        ch = h2h_pick.get("changes") or {}
+        moves = []
+        if ch.get("captain"):
+            moves.append("captain **%s**" % ch["captain"])
+        if ch.get("start"):
+            moves.append("start **%s** over **%s**" % (" + ".join(ch["start"]),
+                                                       " + ".join(ch.get("bench") or [])))
+        verdict += (". Against them, %s: %+.0f%% to win for %.1f fewer expected pts"
+                    % (" and ".join(moves), 100.0 * float(h2h_pick["win_gain"]),
+                       float(h2h_pick["xpts_cost"])))
+        note = ("Players you share with them cancel out, so the lineup that "
+                "maximises expected points is not always the one most likely to win "
+                "this match.")
+        detail = (note + " " + detail).strip()
+    return WeekItem(key, title, status, verdict + ".", detail=detail,
                     page=page, section=section, evidence=evidence)
 
 

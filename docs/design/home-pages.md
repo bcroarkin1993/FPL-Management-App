@@ -490,3 +490,33 @@ since late in a season it is simply true.
   match was lost 39–40. A sub with no `Start_Pct` keeps the warning silent, because an
   unpriced bench is not evidence of a dead one. An order fault takes precedence over
   this warning.
+
+### Classic My Week: the lineup most likely to win this H2H match (2026-12-15)
+
+`scripts/classic/h2h_lineup.py` asks which XI and captain maximise P(beat this
+opponent), not expected points. The two differ because shared players cancel:
+the margin is `sum (m_i - o_i) X_i` over each player's multipliers on the two
+sides (0 bench, 1 start, 2 captain).
+
+- **Variance:** a player's variance is `c * mu`. `c` is calibrated so that your
+  expected-points lineup has the league's measured `sigma^2` (`h2h_sigma`), so a
+  fixture with nothing shared reproduces `win_model.win_probability`. Captaining
+  the player your opponent also captains adds no variance to the margin;
+  captaining a differential does. That helps an underdog and hurts a favourite.
+- **Their lineup:** their optimal XI and best captain, as on the opponent row.
+- **Search:** the expected-points XI plus every legal one-for-one bench swap,
+  each with any of your top five starters as captain. A candidate may give up
+  at most `MAX_XPTS_COST` (2.0) expected points. The result is shown only if it
+  gains at least `MIN_WIN_GAIN` (2 percentage points). It appears on the
+  opponent row as a warning; the Lineup row still gives the expected-points
+  answer.
+- **The headline win % is unchanged:** it is still `chips.win_probability` on
+  the totals, shared with Fixture Projections. The differential model is only
+  used for the delta. Live in GW16 (both sides captain Haaland) it gives 37%
+  against the headline's 42%: shared players remove variance, which hurts the
+  underdog. Switching the headline is a separate change that would move the
+  Fixture Projections figures.
+- **GW16 live:** no change is suggested. Captaining Gomez, a differential, adds
+  spread but costs 2.2 expected points, so P(win) goes from 37% to 35%.
+- `data_validation.check_h2h_pick` checks both P(win) values are in [0, 1], that
+  the gain is not negative, and that the cost stays within the cap.

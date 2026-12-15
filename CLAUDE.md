@@ -281,6 +281,8 @@ right.
   reads `lead_plan`; the one-week planner is only the fallback and the frontier.
   Horizon stays at 3 GWs (longer windows measured worse).
 - VORP does not belong in same-position claims (it cancels); it belongs in drafts.
+- **Classic H2H lineup by P(win)** (`classic/h2h_lineup.py`) works on the *differential*
+  (shared players cancel) and only adds a suggestion; the Lineup row stays expected points.
 - **Draft My Week trade ideas** (`draft/trade_ideas.py`) compare each side's best XI in
   expected points; one surfaces only if yours gains and theirs does not lose.
 

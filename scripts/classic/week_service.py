@@ -31,6 +31,7 @@ from scripts.common.fpl_classic_api import (
     get_classic_bootstrap_static,
     get_classic_team_history,
 )
+from scripts.classic import h2h_lineup
 from scripts.common.memo import memo
 from scripts.common.optimization import best_xi_index
 from scripts.common.player_pool import blended_pool, squad_frame
@@ -324,10 +325,28 @@ def _opponent(league_id, team_id, bootstrap, current_gw, target_gw, pool, squad_
             prob = chips.win_probability(mine - theirs, sigma)
         if mine is None or theirs is None:
             return "unknown", None
-        return "ok", (name, mine, theirs, prob)
+        return "ok", (name, mine, theirs, prob,
+                      _h2h_pick(squad_df, opp_squad, points, target_gw, sigma))
     except Exception as exc:
         _logger.warning("Could not resolve the head-to-head fixture: %s", exc)
         return "unknown", None
+
+
+def _h2h_pick(squad_df, opp_squad, points, target_gw, sigma):
+    """`h2h_lineup.best_for_h2h` for this fixture, or None if it cannot run.
+    Context for the opponent row; a failure adds nothing to it."""
+    try:
+        gw = int(target_gw)
+        mine = chips.squad_points_matrix(squad_df, points, [gw])[gw]
+        theirs = chips.squad_points_matrix(opp_squad, points, [gw])[gw]
+        return h2h_lineup.best_for_h2h(
+            squad_df["Position"].map(_map_position_to_rw), mine, h2h_lineup._key(squad_df),
+            opp_squad["Position"].map(_map_position_to_rw), theirs,
+            h2h_lineup._key(opp_squad), sigma,
+            names=squad_df.apply(display_of, axis=1))
+    except Exception as exc:
+        _logger.warning("Could not compare lineups by win probability: %s", exc)
+        return None
 
 
 def _solve_plan(pool, squad_df, resolution, free_transfers):
