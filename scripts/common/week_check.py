@@ -803,11 +803,21 @@ def build_draft_lineup_item(optimal_total: Optional[float] = None,
                         page=_DRAFT_FIXTURES_PAGE, section=SECTION_DRAFT,
                         evidence=evidence)
 
+    if bench_issue and bench_issue.get("kind") == "no_cover":
+        subs = ", ".join("%s %d%%" % (n, round(100 * p)) for n, p in
+                         zip(bench_issue.get("names") or [], bench_issue.get("starts") or []))
+        return WeekItem(
+            key, title, STATUS_WARN,
+            "Your XI is right, but no outfield sub is likely to start (%s)." % subs,
+            detail="If a starter misses out, nobody comes on. A sub who starts "
+                   "is worth more on the bench than a better player who does not.",
+            page=_DRAFT_FIXTURES_PAGE, section=SECTION_DRAFT, evidence=evidence)
+
     if bench_issue:
         return WeekItem(
             key, title, STATUS_WARN,
-            "Your XI is right, but the bench order is not — **%s** (%.1f) is "
-            "behind **%s** (%.1f)." % (bench_issue.get("better_name"),
+            "Your XI is right, but the bench order is not — **%s** (%.1f if he "
+            "plays) is behind **%s** (%.1f)." % (bench_issue.get("better_name"),
                                        float(bench_issue.get("better_proj", 0.0)),
                                        bench_issue.get("ahead_name"),
                                        float(bench_issue.get("ahead_proj", 0.0))),

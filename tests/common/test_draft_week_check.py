@@ -300,3 +300,60 @@ class TestNavigationTargets:
     def test_the_draft_section_label_matches_the_react_page_table(self):
         from tests.react_pages import react_sections
         assert " ".join(W.SECTION_DRAFT.split()) in react_sections()
+
+
+class TestBenchOrderIsPointsIfHePlays:
+    """A sub who does not play is skipped for free, so the bench is ranked by
+    `Proj_Start`, not `Proj` (which would discount start probability twice)."""
+
+    def _lineup(self):
+        positions = ["G"] + ["D"] * 4 + ["M"] * 4 + ["F"] * 2 + ["G", "M", "M", "D"]
+        rows = [{"Player": "P%d" % s, "Display_Name": "P%d" % s, "Position": pos,
+                 "squad_position": s, "Proj": 4.0, "Proj_Start": 4.0}
+                for s, pos in enumerate(positions, start=1)]
+        # Slot 13: nailed, 3 a week. Slot 14: a coin flip who scores 6 if he plays.
+        rows[12].update(Proj=3.0, Proj_Start=3.0)
+        rows[13].update(Proj=3.0, Proj_Start=6.0)
+        rows[14].update(Proj=1.0, Proj_Start=1.0)
+        return pd.DataFrame(rows)
+
+    def test_the_coin_flip_with_the_higher_ceiling_goes_first(self):
+        from unittest.mock import patch
+        from scripts.draft import week_service as ws
+
+        lineup = self._lineup()
+        with patch.object(ws, "get_team_actual_lineup", return_value=lineup), \
+             patch.object(ws, "_attach_projection", side_effect=lambda f, gw: f):
+            _total, _swap, issue, _gw = ws._set_lineup(1, 16)
+        assert issue == {"better_name": "P14", "better_proj": 6.0,
+                         "ahead_name": "P13", "ahead_proj": 3.0}
+
+
+class TestBenchWithoutCover:
+    def _lineup(self, starts):
+        positions = ["G"] + ["D"] * 4 + ["M"] * 4 + ["F"] * 2 + ["G", "M", "M", "D"]
+        rows = [{"Player": "P%d" % s, "Display_Name": "P%d" % s, "Position": pos,
+                 "squad_position": s, "Proj": 4.0, "Proj_Start": 4.0, "Start_Pct": 0.9}
+                for s, pos in enumerate(positions, start=1)]
+        for slot, pct in zip((13, 14, 15), starts):
+            rows[slot - 1].update(Start_Pct=pct, Proj=1.0, Proj_Start=1.0)
+        return pd.DataFrame(rows)
+
+    def _issue(self, starts):
+        from unittest.mock import patch
+        from scripts.draft import week_service as ws
+        with patch.object(ws, "get_team_actual_lineup", return_value=self._lineup(starts)), \
+             patch.object(ws, "_attach_projection", side_effect=lambda f, gw: f):
+            return ws._set_lineup(1, 16)[2]
+
+    def test_a_bench_nobody_will_start_from_is_flagged(self):
+        issue = self._issue((0.2, 0.1, 0.0))
+        assert issue["kind"] == "no_cover" and issue["names"] == ["P13", "P14", "P15"]
+        item = W.build_draft_lineup_item(60.0, 60.0, bench_issue=issue)
+        assert item.status == W.STATUS_WARN and "P13 20%" in item.verdict
+
+    def test_one_likely_starter_is_cover(self):
+        assert self._issue((0.2, 0.8, 0.0)) is None
+
+    def test_an_unpriced_sub_is_not_evidence_of_a_dead_bench(self):
+        assert self._issue((0.2, float("nan"), 0.0)) is None

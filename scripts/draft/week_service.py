@@ -122,7 +122,8 @@ def _attach_projection(frame, gw):
     # clubs and reports `unknown` on a perfectly readable fixture list --
     # which is the "a gate keyed on a column some frames do not carry" failure
     # this codebase has paid for four times.
-    wanted = [c for c in ("Proj", "Team_ID") if c in pool.columns]
+    # `Proj_Start` for the bench order: see `_bench_issue`.
+    wanted = [c for c in ("Proj", "Proj_Start", "Start_Pct", "Team_ID") if c in pool.columns]
     for key in ("Player_Code", "Player_ID"):
         if key not in out.columns or key not in pool.columns:
             continue
@@ -245,12 +246,22 @@ def _set_lineup(team_id, gw):
                     "out_name": display_of(lineup.loc[out_idx]),
                     "in_name": display_of(lineup.loc[in_idx])}
 
-    return (total, best, _bench_issue(lineup, slots, points, positions, bench),
-            source_gw)
+    # The bench is ordered by points *if he plays*. An auto-sub skips a bench
+    # player who did not play, at no cost, so his start probability is already
+    # accounted for; ranking by `Proj` would discount it a second time.
+    if_plays = (pd.to_numeric(lineup["Proj_Start"], errors="coerce").fillna(points)
+                if "Proj_Start" in lineup.columns else points)
+    issue = (_bench_issue(lineup, slots, if_plays, positions, bench)
+             or _bench_without_cover(lineup, positions, bench))
+    return total, best, issue, source_gw
 
 
 def _bench_issue(lineup, slots, points, positions, bench):
     """A later outfield sub projecting above an earlier one.
+
+    ``points`` is ``Proj_Start``, points if he plays, never ``Proj``: a sub
+    who does not play is skipped for free, so a nailed 3-pointer belongs
+    behind a coin-flip starter who scores 6 when he plays.
 
     Auto-subs come on in slot order, so a stronger player at 15 than at 13
     is points left on the bench -- but only if a starter does not play, which
@@ -274,6 +285,29 @@ def _bench_issue(lineup, slots, points, positions, bench):
                         "ahead_name": display_of(lineup.loc[a]),
                         "ahead_proj": float(points.loc[a])}
     return None
+
+
+#: An outfield sub at or below this start probability is not cover: if none
+#: of the three clears it, a starter who misses out is simply lost (Draft GW2
+#: 2026-27: a starter blanked, all three subs played 0 minutes, lost 39-40).
+BENCH_COVER_MIN_START = 0.5
+
+
+def _bench_without_cover(lineup, positions, bench):
+    """``{"kind": "no_cover", "names": [...], "starts": [...]}`` when no
+    outfield sub is likely to start, else None. Silent without `Start_Pct`:
+    an unpriced bench is not evidence of a dead one."""
+    if "Start_Pct" not in lineup.columns:
+        return None
+    outfield = [i for i in bench if positions.loc[i] != "G"]
+    if not outfield:
+        return None
+    starts = pd.to_numeric(lineup.loc[outfield, "Start_Pct"], errors="coerce")
+    if starts.isna().any() or (starts > BENCH_COVER_MIN_START).any():
+        return None
+    return {"kind": "no_cover",
+            "names": [display_of(lineup.loc[i]) for i in outfield],
+            "starts": [float(v) for v in starts]}
 
 
 def _opponent(league_id, team_id, gw, roster_total):

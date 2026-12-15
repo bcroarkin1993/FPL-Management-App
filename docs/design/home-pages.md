@@ -475,3 +475,18 @@ cause, which is the two-id-space trap: `league_entry` keys the standings where
 `entry_id` keys element ownership. A certainty with fixtures left is a *warning*,
 since late in a season it is simply true.
 
+
+### Draft My Week: the bench (2026-12-15)
+
+- **Bench order compares `Proj_Start`, not `Proj`.** An auto-sub skips a bench player
+  who did not play, at no cost, so his start probability is already priced. Ranking by
+  `Proj` discounted it twice, so a coin-flip starter who scores 6 when he plays was
+  ranked behind a nailed 3-pointer. `_attach_projection` now carries `Proj_Start` and
+  `Start_Pct`. The golden check moved three figures (Tarkowski's 2.97 became 3.96), with
+  the same players flagged.
+- **No cover.** When no outfield sub has `Start_Pct` above `BENCH_COVER_MIN_START`
+  (0.5), the row warns that a starter who misses out cannot be replaced. This came
+  from Draft GW2 2026-27: a starter blanked, all three subs played 0 minutes, and the
+  match was lost 39–40. A sub with no `Start_Pct` keeps the warning silent, because an
+  unpriced bench is not evidence of a dead one. An order fault takes precedence over
+  this warning.
