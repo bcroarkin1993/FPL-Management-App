@@ -8,7 +8,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { get } from "../../lib/api";
 import StyledTable from "../../components/StyledTable";
-import { Caption, Notice, QueryState, SectionTitle } from "../../components/ui";
+import { Caption, Notice, QueryState, SectionTitle, Segmented } from "../../components/ui";
+import Decisions from "./Decisions";
 
 interface Meta { gameweeks: number[]; default: number | null; classic: boolean; draft: boolean }
 interface Performer { name: string; team: string; pos: string; pts: number; selected_by: number }
@@ -174,12 +175,15 @@ function GwBody({ gw }: { gw: number }) {
 export default function GameweekReview() {
   const meta = useQuery({ queryKey: ["review", "meta"], queryFn: () => get<Meta>("/api/fpl/review/meta") });
   const [gw, setGw] = useState<number | null>(null);
+  const [view, setView] = useState<"Gameweek" | "Season decisions">("Gameweek");
   return (
     <div className="mx-auto max-w-[1400px] space-y-4">
       <div>
         <h1 className="text-3xl font-bold">📋 Gameweek Review</h1>
         <p className="text-sm text-muted">A gameweek in hindsight: who scored, what you scored, and the team you should have picked.</p>
       </div>
+      <Segmented options={["Gameweek", "Season decisions"] as const} value={view} onChange={setView} />
+      {view === "Season decisions" ? <Decisions /> : (
       <QueryState q={meta} loading="Loading gameweeks…">{(m) => {
         if (m.default == null) return <Notice kind="info" text="No completed gameweeks yet. Check back after the first one finishes." />;
         const current = gw ?? m.default;
@@ -197,6 +201,7 @@ export default function GameweekReview() {
           </>
         );
       }}</QueryState>
+      )}
     </div>
   );
 }

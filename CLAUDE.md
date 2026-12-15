@@ -326,7 +326,13 @@ right.
 - A name is not a join key in league tables either: two managers can share a name
   ("Change Name"). Key on entry id.
 
-→ `docs/design/draft-rules.md`, `classic.md`, `home-pages.md`, `transfer-risk.md`
+- **Order a bench by `Proj_Start`, never `Proj` or start probability**: a bench player
+  who does not play is skipped for free, so his start probability is already priced.
+- **Auto-subs keep every formation minimum** (3 D, 2 M, 1 F); `simulate_auto_subs`
+  is the one implementation. The decision ledger rebuilds each week's total with it
+  and fails if that differs from FPL's recorded points (`check_decision_ledger`).
+
+→ `docs/design/draft-rules.md`, `classic.md`, `home-pages.md`, `transfer-risk.md`, `decisions.md`
 
 ### Code hygiene
 
@@ -406,6 +412,7 @@ is gitignored (it holds league data), so the baseline is per machine.
 | `docs/design/home-pages.md` | My Week (both formats), Classic Home layout, Season Odds | `week_check`, `my_week`, `season_sim` |
 | `docs/design/transfer-risk.md` | transfer risk (news, windows, inbound) and transfer odds | `transfer_risk*`, `transfer_odds`, `odds_feeds` |
 | `docs/design/testing.md` | every `data_validation` check, golden harness, test layers | adding a check or a test layer |
+| `docs/design/decisions.md` | the decision ledger: yours vs the app's lineup vs hindsight, move scoring | `decision_ledger`, `decisions_service`, Gameweek Review decisions |
 | `docs/design/react-migration.md` | full migration notes and caching | `api/`, `web/`, `memo` |
 | `docs/ROADMAP.md` | every roadmap row, open and completed | planning |
 

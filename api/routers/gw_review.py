@@ -55,3 +55,22 @@ def gameweek(gw: int) -> dict:
         out["draft"] = {"available": False} if not data else {
             "available": True, "summary": svc.draft_summary(data), **_review(data, None, False)}
     return jsonable(out)
+
+
+@router.get("/decisions")
+def decisions() -> dict:
+    """The season's decision ledger: your lineups, the app's and the best.
+
+    Not part of ``/gw/{gw}``: it reads every finished gameweek, so it is its
+    own query and the per-gameweek view does not wait on it.
+    """
+    from scripts.fpl import decisions_service
+
+    try:
+        out = decisions_service.decisions(
+            getattr(config, "FPL_CLASSIC_TEAM_ID", None),
+            getattr(config, "FPL_DRAFT_TEAM_ID", None),
+            getattr(config, "FPL_DRAFT_LEAGUE_ID", None))
+    except Exception as exc:
+        raise HTTPException(503, "Could not build the decision ledger: %s" % exc)
+    return jsonable(out)

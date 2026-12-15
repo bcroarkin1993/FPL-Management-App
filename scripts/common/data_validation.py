@@ -58,6 +58,7 @@ __all__ = [
     "check_chip_timing",
     "check_chip_definitions",
     "check_week_plan",
+    "check_decision_ledger",
     "check_return_watch",
     "format_issues",
     "raise_on_error",
@@ -4426,4 +4427,51 @@ def check_return_watch(watch: Optional[pd.DataFrame],
                 "could never fire, which measured 15 of 15 rows before it was "
                 "found."))
 
+    return issues
+
+
+#: A Classic gameweek (captain, Bench Boost and Triple Captain included) has
+#: never come near this; a figure past it is a unit or doubling bug.
+LEDGER_MAX_WEEK_POINTS = 300
+
+
+def check_decision_ledger(weeks: Optional[Sequence[dict]]) -> List[Issue]:
+    """Assert the decision ledger's lineups are possible.
+
+    - ``yours`` is *rebuilt* from your picks (auto-subs, armband), so it must
+      equal what FPL recorded. A mismatch means this app's lineup rules have
+      drifted from FPL's, and every "app vs you" figure is off by that much.
+    - ``best`` is the best legal XI from the same fifteen, so no lineup (yours
+      or the app's) can beat it.
+    - No week is negative or past ``LEDGER_MAX_WEEK_POINTS``.
+    """
+    issues: List[Issue] = []
+    for w in weeks or []:
+        gw = w.get("gw")
+        for key in ("yours", "app", "best"):
+            v = w.get(key)
+            if v is not None and not (0 <= v <= LEDGER_MAX_WEEK_POINTS):
+                issues.append(Issue(
+                    "decision_ledger", "error",
+                    "GW%s %s lineup scored %s, outside 0-%d"
+                    % (gw, key, v, LEDGER_MAX_WEEK_POINTS),
+                    "Points were doubled or read from the wrong field."))
+        rec = w.get("recorded")
+        if rec is not None and w.get("yours") is not None and int(rec) != int(w["yours"]):
+            issues.append(Issue(
+                "decision_ledger", "error",
+                "GW%s: your lineup rebuilt to %s but FPL recorded %s"
+                % (gw, w["yours"], rec),
+                "The auto-sub or armband rules in decision_ledger.play_out no "
+                "longer match FPL's, so every comparison is off by the gap."))
+        best = w.get("best")
+        for key in ("yours", "app"):
+            v = w.get(key)
+            if best is not None and v is not None and v > best:
+                issues.append(Issue(
+                    "decision_ledger", "error",
+                    "GW%s: %s lineup (%s) beat the best possible XI (%s)"
+                    % (gw, key, v, best),
+                    "hindsight_best is not searching every legal XI, or the "
+                    "two were scored on different results."))
     return issues
