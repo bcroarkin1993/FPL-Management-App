@@ -26,11 +26,8 @@ FastAPI; the legacy Streamlit app is still runnable until after GW17.
 
 ```bash
 # Setup  (Python 3.12; 3.11 works, 3.9/3.10 do not)
-python3.12 -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env  # Then edit with your league/team IDs
-git config core.hooksPath .githooks  # Enable pre-push test hook
+./app setup                   # venv + requirements + .env from .env.example + pre-push hook
+                              # then edit .env with your league/team IDs
 
 # Run the app
 ./app                         # FastAPI on 127.0.0.1:8100 + React on :5180 (= ./app dev)
@@ -53,7 +50,6 @@ pytest -x                     # Stop on first failure
 python scripts/golden_numbers.py --record   # fetch live once, pin the clock, write .golden/
 python scripts/golden_numbers.py --check    # replay offline, diff against the baseline
 python scripts/golden_numbers.py --freeze   # replay and overwrite the baseline (deliberate)
-# (`make golden-*` wraps these; `make` fails in some shells on an xcrun arch mismatch)
 ```
 
 ## Architecture

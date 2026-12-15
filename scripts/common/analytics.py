@@ -2186,8 +2186,8 @@ def blend_fixture_projections(
 # raised NameError. Its own comments said so. It also joined on
 # ``(Player, Team, Position)`` by raw string equality where the surviving copy
 # prefers ``Player_ID``, and it did not accept the ``form_weeks`` argument its
-# only apparent caller passes -- ``scripts/test_scoring.py`` imports the
-# waiver_wire one, so this had no callers at all.
+# only apparent caller passes -- the since-deleted ``scripts/test_scoring.py``
+# imported the waiver_wire one, so this had no callers at all.
 #
 # Two implementations of one join is the failure this codebase keeps paying
 # for; see "Projection Engine -- one blend, one contract" in CLAUDE.md.

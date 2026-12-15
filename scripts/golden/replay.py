@@ -93,7 +93,7 @@ class Cassette:
         if mode == MODE_REPLAY:
             if not self.index_path.exists():
                 raise FileNotFoundError(
-                    f"No recording at {self.dir}. Run `make golden-record` first.")
+                    f"No recording at {self.dir}. Run `python scripts/golden_numbers.py --record` first.")
             self.index = json.loads(self.index_path.read_text(encoding="utf-8"))
         else:
             if self.dir.exists():

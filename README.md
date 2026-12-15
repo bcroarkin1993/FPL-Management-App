@@ -1,6 +1,6 @@
 # Fantasy Premier League (FPL) Management App
 
-A **Streamlit-based Fantasy Premier League management app** for both **Draft** and **Classic** formats. The app integrates data from official FPL APIs and Rotowire projections to provide actionable insights for FPL managers.
+A **Fantasy Premier League management app** (React + FastAPI) for both **Draft** and **Classic** formats. The app integrates data from official FPL APIs and Rotowire projections to provide actionable insights for FPL managers.
 
 ---
 
@@ -134,12 +134,11 @@ cd FPL-Management-App
 
 ### 2. Install Dependencies
 
-Requires **Python 3.12** (3.11 also works; 3.9 and 3.10 do not). Create a
-virtual environment and install the required packages:
+Requires **Python 3.12** (3.11 also works; 3.9 and 3.10 do not). One command
+creates the virtual environment, installs the packages, copies `.env.example` to
+`.env` (if there is no `.env` yet) and enables the pre-push test hook:
 ```bash
-python3.12 -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-pip install -r requirements.txt
+./app setup
 ```
 
 ### 3. Configure Your Environment

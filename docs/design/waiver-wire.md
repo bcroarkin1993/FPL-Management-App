@@ -78,7 +78,7 @@ the real element map happens to return the ids its fixture hardcodes.
 `test_patch_targets_bite.py` asserts that every name a test patches on a module
 is actually called from a function that module defines.
 
-**`scripts/test_scoring.py` was the same failure, already live.** It hand-rolled
+**`scripts/test_scoring.py` (deleted Dec 2026) was the same failure, already live.** It hand-rolled
 this pipeline behind its own Streamlit stub and had drifted six ways — no
 `element_states` (so every *locked* player scored as claimable), no
 `_attach_minutes_dependency`, no `AvgFDRNextN` on the reference pool, no

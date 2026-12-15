@@ -9,12 +9,11 @@ alternative to it.
 
 **It was already a de-facto shared module.** `scripts/draft/trade_analyzer.py`
 imports six of these helpers and `scripts/classic/transfers.py` imports five
-more, both reaching into a Streamlit page to do it. And
-`scripts/test_scoring.py` hand-rolled the whole pipeline behind its own
+more, both reaching into a Streamlit page to do it. And the former
+`scripts/test_scoring.py` (deleted Dec 2026) hand-rolled the whole pipeline behind its own
 Streamlit stub, where it drifted six ways -- no `_attach_minutes_dependency`,
 no `AvgFDRNextN` on the reference pool, `element_states` omitted from
 `_available_from_projections`, so every locked player scored as claimable.
-That file tunes ROS weights.
 
 **Streamlit-free.** Its memoised functions use `@memo`, which is
 `st.cache_data` inside a Streamlit run and its own TTL cache under the API --

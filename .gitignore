@@ -82,16 +82,13 @@ archive/*
 !archive/projections/
 !archive/projections/*.json
 
-# Scoring test script cache
-.scoring_test_cache/
-
-# Environment configuration (sensitive values go in .env, not config.py)
-.env
-# Finder/sync duplicates ("file 2.py"). These are never intentional, and one
-# sweep of `git add -A` once committed nine of them by accident.
-*[[:space:]]2.py
-*[[:space:]]2.db
-*[[:space:]]2.db-wal
+# Finder/sync duplicates ("file 2.py", ".fpl_cache 4.db-wal"). These are never
+# intentional, and one sweep of `git add -A` once committed nine of them by
+# accident. Any copy number, not just 2: a " 3" and " 4" once slipped through.
+*[[:space:]][0-9].py
+*[[:space:]][0-9].db
+*[[:space:]][0-9].db-wal
+*[[:space:]][0-9].db-shm
 
 # Golden-numbers recording (scripts/golden/). Holds league standings and
 # manager names, so it stays local like league_settings.json.

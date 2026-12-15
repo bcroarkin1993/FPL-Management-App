@@ -1,15 +1,15 @@
 """Golden numbers: record live inputs once, then prove a refactor moved nothing.
 
-    make golden-record   # fetch live, pin the clock, write .golden/ and the baseline
-    make golden-check    # replay the recording, recompute, diff against the baseline
-    make golden-freeze   # replay and overwrite the baseline (a deliberate act)
+    python scripts/golden_numbers.py --record # fetch live, pin the clock, write .golden/ and the baseline
+    python scripts/golden_numbers.py --check  # replay the recording, recompute, diff against the baseline
+    python scripts/golden_numbers.py --freeze # replay and overwrite the baseline (a deliberate act)
 
 The workflow during the migration:
 
-1. `golden-record` on `main` before a step starts, so the baseline is what the
+1. `--record` on `main` before a step starts, so the baseline is what the
    unchanged code computes from that recording.
 2. Make the change.
-3. `golden-check`. Zero deltas means the step moved no number. A delta is either
+3. `--check`. Zero deltas means the step moved no number. A delta is either
    a bug or an intended behaviour change -- and an intended one is its own
    commit, with `golden-freeze` and the reason in the message.
 
@@ -90,7 +90,7 @@ def _import_app() -> None:
     import config  # noqa: F401
     import scripts
 
-    skip = ("scripts.golden", "scripts.golden_numbers", "scripts.test_scoring")
+    skip = ("scripts.golden", "scripts.golden_numbers")
     for info in pkgutil.walk_packages(scripts.__path__, "scripts."):
         if info.name.startswith(skip):
             continue
@@ -143,7 +143,7 @@ def _run(mode: str) -> Dict[str, Any]:
         cassette = replay.Cassette(CASSETTE_DIR, replay.MODE_RECORD)
     else:
         if not META_PATH.exists():
-            sys.exit("No recording in .golden/. Run `make golden-record` first.")
+            sys.exit("No recording in .golden/. Run `python scripts/golden_numbers.py --record` first.")
         meta = json.loads(META_PATH.read_text(encoding="utf-8"))
         at = datetime.fromisoformat(meta["recorded_at"])
         cassette = replay.Cassette(CASSETTE_DIR, replay.MODE_REPLAY)
@@ -212,7 +212,7 @@ def main(argv=None) -> int:
         return 0 if ok else 1
 
     if not BASELINE_PATH.exists():
-        sys.exit("No baseline. Run `make golden-record` first.")
+        sys.exit("No baseline. Run `python scripts/golden_numbers.py --record` first.")
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
     current = json.loads(json.dumps(_run(replay.MODE_REPLAY)))  # same JSON round trip
     lines = diff(baseline, current)
