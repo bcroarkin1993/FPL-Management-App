@@ -338,13 +338,10 @@ def _solve_plan(pool, squad_df, resolution, free_transfers):
     fifteen -- so a narrowed pool silently grants a free transfer.
     """
     try:
-        from scripts.classic.transfers_service import build_plan_pool, build_transfer_plan
+        from scripts.classic.transfers_service import lead_plan
         bank = int((resolution.entry_history or {}).get("bank") or 0)
-        plan_pool = build_plan_pool(pool, squad_df, 0.4, 0.6)
-        if plan_pool is None or plan_pool.empty:
-            return None
-        return build_transfer_plan(plan_pool, squad_df, bank,
-                                   free_transfers=int(free_transfers or 0))
+        gw = int(getattr(resolution, "target_gw", None) or config.CURRENT_GAMEWEEK)
+        return lead_plan(pool, squad_df, bank, int(free_transfers or 0), gw)["plan"]
     except Exception as exc:
         _logger.warning("Could not solve a transfer plan: %s", exc)
         return None
@@ -384,6 +381,9 @@ def _plan_summary(plan) -> dict:
     return {
         "error": plan.get("error"),
         "hold": bool(plan.get("hold")),
+        "roll": bool(plan.get("roll")),
+        "gain_basis": plan.get("gain_basis", "vs_hold"),
+        "margin": plan.get("margin"),
         "gain_net": (None if plan.get("gain_net") is None
                      else float(plan["gain_net"])),
         "n_changes": plan.get("n_changes"),

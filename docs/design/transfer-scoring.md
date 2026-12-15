@@ -362,3 +362,63 @@ Three rules are load-bearing:
   counts the blind cases and logs a warning when *every* candidate was judged
   without a single signal — the state that otherwise looks identical to working.
 
+
+### Two-week plan: roll or use (2026-12-15)
+
+**Why.** The decision ledger (`decisions.md`) showed the Classic season was not lost
+on weekly XI choice: the app and the manager picked almost the same XIs. It was lost
+in squad and transfers. The manager made 10 transfers in the 12 gameweeks after a GW3
+wildcard. The single-period planner above answers "what is the best squad with the
+transfers I have now?" and never "is this transfer worth more next week?". A free
+transfer not used is banked, up to 5. Holding can buy two moves next week. Using it
+now can leave next week's injury with only a hit.
+
+**What.** `optimization.solve_two_period_plan`: one ILP with a squad for this
+gameweek and a squad for the next two, a fresh XI and captain per week, and FPL's
+carry-over linearised:
+
+    n1 = owned players dropped now          hits1 >= n1 - free
+    free2 <= free - n1 + hits1 + 1          free2 <= 5
+    n2 = players in squad 2 not in squad 1  hits2 >= n2 - free2
+
+A hit now and a hit saved next week tie exactly (−4, +4), so period-1 hits carry a
+0.01 tie-break; otherwise the solver can report a hit nobody needs to take. Owned
+players cost their selling price in both periods, others their market price. Price
+changes are not modelled.
+
+`transfers_service.build_lookahead` solves it twice: holding now (`now="hold"`) and
+making at least one transfer now (`now="use"`). The verdict is the difference in
+expected points over the three gameweeks, net of hits. Per-gameweek points come from
+`lookahead_points`, the same grid Chip Strategy reads (FFP's horizon, with this week
+replaced by the engine's `Proj`). A player the grid does not price scores 0.
+
+**Three weeks, not six.** "How far ahead is worth projecting" in
+`projection-accuracy.md` measured that longer FFP windows order players worse,
+monotonically. The plan's earlier idea of stretching to six was dropped on that
+evidence.
+
+**It leads, everywhere.** `lead_plan` is the one entry point for the Transfers page
+(`solve_plan`) and My Week's transfers row (`week_service._solve_plan`).
+`test_lead_plan.py` guards that the two read the same legs. The two-week plan's
+this-week moves go through `plan_record`, the same constructor the single-period
+planner uses, so the leg cards, funding line, `check_transfer_plan` and the IN PLAN /
+PLAN DIFFERS annotations cannot tell which model chose them. Its gain is
+`gain_basis="vs_roll"`: a margin over rolling, not over doing nothing. My Week words
+it that way, and a margin under `MIN_INTERESTING_GAIN` reads "a close call", not "no
+transfer gains". A roll verdict becomes `hold` + `roll`, with next week's
+pencilled-in moves shown as provisional.
+
+The single-period planner still runs. Its frontier ("worth per number of transfers",
+labelled "one-week view") stays on the page, and it is the plan when the two-week one
+cannot be solved (no next-gameweek forecasts, a solver failure, GW38), with
+`lookahead_note` saying why.
+
+**Offline tests** stub `transfers_service.lookahead_points` to "no forecasts" (root
+conftest §2e), because 15 My Week tests reached FFP's site through it. The live suite
+restores it.
+
+**First reading (GW16, live).** 4 free transfers. Use 2 now (Araujo → Bogle,
+Okafor → Tavernier) and pencil in 3 for GW17: +3.6 pts over GW16–18 against
+rolling. The one-week planner would have spent all four now. Golden: 219 figures
+moved, all in the planner, My Week's transfers row and the suggestion annotations;
+re-frozen deliberately.

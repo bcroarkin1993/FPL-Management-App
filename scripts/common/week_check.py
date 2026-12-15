@@ -463,12 +463,15 @@ def build_transfers_item(free_transfers: Optional[dict],
                          "may not until the deadline.")
         elif source == "replay":
             notes.append("Free transfers reconstructed from your history.")
+        verdict = ("No transfer made yet — making %d now beats rolling by +%.1f pts "
+                   "over the next %s gameweeks." % (changes, gain, (plan or {}).get("horizon_gws") or 3)
+                   if (plan or {}).get("gain_basis") == "vs_roll" else
+                   "No transfer made yet — the best use of %d is worth +%.1f pts."
+                   % (changes, gain))
         return WeekItem(
             key, title,
             STATUS_WARN if unknown_whether else STATUS_ACT,
-            "No transfer made yet — the best use of %d is worth +%.1f pts."
-            % (changes, gain),
-            detail=" ".join(notes), page=page, evidence=evidence)
+            verdict, detail=" ".join(notes), page=page, evidence=evidence)
 
     status = STATUS_OK
     detail = ("Reconstructed from your transfer history — FPL does not publish "
@@ -479,6 +482,13 @@ def build_transfers_item(free_transfers: Optional[dict],
         status = STATUS_WARN
         detail = ("You are at the %d-transfer cap, so this week's accrual is "
                   "lost if you make none." % MAX_BANKED_FREE_TRANSFERS)
+    elif (plan or {}).get("gain_basis") == "vs_roll" and gain is not None and gain > 0:
+        verdict = held + (" · making %d now beats rolling by only %.1f pts — a close call."
+                          % (int((plan or {}).get("n_changes") or 0), gain))
+    elif (plan or {}).get("roll"):
+        margin = (plan or {}).get("margin")
+        verdict = held + (" · roll: saving it beats transferring now by %.1f pts." % margin
+                          if margin else " · roll: no transfer this week beats saving it.")
     elif gain is not None:
         verdict = held + " · no transfer gains more than %.1f pts." % MIN_INTERESTING_GAIN
     return WeekItem(key, title, status, verdict, detail=detail, page=page,

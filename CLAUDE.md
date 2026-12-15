@@ -275,6 +275,11 @@ right.
   different claims.
 - A suggestion list must be jointly actionable: each drop and each add used once;
   a multi-transfer plan is budget-legal as a whole.
+- **The Classic plan is two-period** (`transfers_service.lead_plan` →
+  `solve_two_period_plan`): this week and next together, free transfers carried over
+  (cap 5). Its gain is a margin over *rolling* (`gain_basis="vs_roll"`). Every surface
+  reads `lead_plan`; the one-week planner is only the fallback and the frontier.
+  Horizon stays at 3 GWs (longer windows measured worse).
 - VORP does not belong in same-position claims (it cancels); it belongs in drafts.
 
 → `docs/design/transfer-scoring.md`, `waiver-wire.md`

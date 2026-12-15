@@ -44,6 +44,7 @@ from scripts.common.optimization import (
     diff_squads,
     pair_transfer_legs,
     solve_squad_ilp,
+    solve_two_period_plan,
 )
 from scripts.common.display_names import display_of, display_series
 from scripts.common.text_helpers import compact_html, to_display_name
@@ -950,7 +951,21 @@ def build_transfer_plan(pool: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
         return {"hold": True, "frontier": frontier, "horizon": horizon,
                 "baseline": base_value}
 
-    outs, ins = diff_squads(squad_df, best["squad"])
+    return plan_record(squad_df, best["squad"], bank, free_transfers, k=best["k"],
+                       hits=best["hits"], n_changes=best["n_changes"], gain=best["gain"],
+                       horizon=horizon, frontier=frontier, baseline=base_value,
+                       w_now=w_now, w_next3=w_next3)
+
+
+def plan_record(squad_df: pd.DataFrame, squad_after: pd.DataFrame, bank: int,
+                free_transfers: int, *, k: int, hits: int, n_changes: int, gain: float,
+                horizon: float, frontier: list, baseline: float,
+                w_now: float, w_next3: float) -> Dict[str, Any]:
+    """The plan as the page and `check_transfer_plan` read it, from the squad
+    it ends with. Shared by the single-period planner and the two-week plan
+    (`build_lookahead`), so the cards, the funding line and the
+    suggestion annotations cannot tell which model chose the moves."""
+    outs, ins = diff_squads(squad_df, squad_after)
     # `squad_df` carries selling prices in tenths; the solver worked in millions.
     outs = outs.copy()
     outs["Sell_Price"] = outs.apply(_selling_price, axis=1) / 10.0
@@ -968,19 +983,19 @@ def build_transfer_plan(pool: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
 
     return {
         "legs": legs,
-        "squad_after": best["squad"],
-        "max_changes": best["k"],
+        "squad_after": squad_after,
+        "max_changes": int(k),
         "free_transfers": int(free_transfers),
-        "hits": int(best["hits"]),
-        "n_changes": int(best["n_changes"]),
+        "hits": int(hits),
+        "n_changes": int(n_changes),
         "bank_before": bank_before,
         "bank_after": bank_before + released - spent,
         "released": released,
         "spent": spent,
-        "gain_net": best["gain"],
+        "gain_net": gain,
         "horizon_gws": horizon,
         "frontier": frontier,
-        "baseline": base_value,
+        "baseline": baseline,
     }
 
 
@@ -1758,7 +1773,15 @@ def analyse(ctx, fdr_weeks: int, max_price: float, positions) -> Dict[str, Any]:
 
 
 def solve_plan(ctx, a, w_now: float, w_next3: float, extra_hits: int) -> Dict[str, Any]:
-    """The ILP plan for this split and hit allowance.
+    """The plan for this split and hit allowance.
+
+    **The two-week plan leads** (`build_lookahead`): this week's moves are the
+    ones that do best over this gameweek and the next two once rolling a free
+    transfer is an option, and next week's are shown as pencilled in. The
+    single-period planner still runs: its frontier ("worth per number of
+    transfers") is shown, and it is the plan whenever the two-week one cannot
+    be solved (no next-gameweek forecasts, or a solver failure), with
+    ``lookahead_note`` saying why.
 
     ``plan`` is None where there is nothing to solve (no free transfers and no
     hits allowed: ``no_ft``) or the solver failed; then ``fallback`` is the
@@ -1766,22 +1789,81 @@ def solve_plan(ctx, a, w_now: float, w_next3: float, extra_hits: int) -> Dict[st
     degraded answer, flagged as such so it is never mistaken for the real one.
     """
     free = ctx["free_transfers"]
-    out = {"plan": None, "fallback": None, "no_ft": free + extra_hits < 1}
+    out = {"plan": None, "fallback": None, "no_ft": free + extra_hits < 1,
+           "lookahead": None, "lookahead_note": None}
     if out["no_ft"]:
         return out
     try:
-        pool = build_plan_pool(a["all_players"], a["squad_df"], w_now, w_next3)
-        out["plan"] = build_transfer_plan(pool, a["squad_df"], ctx["bank"], free_transfers=free,
-                                          max_extra_hits=extra_hits, w_now=w_now, w_next3=w_next3)
+        led = lead_plan(a["all_players"], a["squad_df"], ctx["bank"], free, ctx["current_gw"],
+                        w_now=w_now, w_next3=w_next3, extra_hits=extra_hits)
     except Exception as exc:
         _logger.exception("Transfer planner failed: %s", exc)
         if free >= 2:
             out["fallback"] = _build_multi_transfer_plan(a["squad_df"], a["available"], ctx["bank"],
                                                          depth_map=a["depth_map"]) or None
+        return out
+    return {**out, **led}
+
+
+def lead_plan(all_players: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
+              free: int, current_gw: int, w_now: float = 0.4, w_next3: float = 0.6,
+              extra_hits: int = 0) -> Dict[str, Any]:
+    """``{"plan", "lookahead", "lookahead_note"}``: the plan every surface
+    shows (the Transfers page and My Week's transfers row), so they cannot
+    disagree about this week's moves.
+
+    The two-week plan leads; the single-period plan supplies the frontier and
+    stands in when the two-week one cannot be solved. Raises if the
+    single-period planner itself fails (the caller's fallback handles it).
+    """
+    pool = build_plan_pool(all_players, squad_df, w_now, w_next3)
+    single = build_transfer_plan(pool, squad_df, bank, free_transfers=free,
+                                 max_extra_hits=extra_hits, w_now=w_now, w_next3=w_next3)
+    out = {"plan": single, "lookahead": None, "lookahead_note": None}
+    if not single or single.get("error"):
+        return out
+
+    try:
+        grid, gws, note = lookahead_points(all_players, current_gw)
+        look = build_lookahead(pool, squad_df, bank, free, grid, gws,
+                               max_extra_hits=extra_hits) if grid is not None else None
+    except Exception as exc:
+        _logger.exception("Two-week transfer plan failed: %s", exc)
+        look, note = None, "The two-week plan could not be solved, so this is the one-week plan."
+    if look is None:
+        out["lookahead_note"] = note or "The two-week plan could not be solved."
+        return out
+
+    out["lookahead"] = look
+    frontier = single.get("frontier")
+    if look["verdict"] == "roll":
+        out["plan"] = {"hold": True, "roll": True, "frontier": frontier, "horizon": len(gws),
+                       "baseline": single.get("baseline"), "margin": look["margin"],
+                       "gain_basis": "vs_roll"}
+        return out
+    use = look["use"]
+    squad_after = pool[pool["Player_ID"].isin(use["squad_now"])]
+    n_now = len(use["now"])
+    out["plan"] = plan_record(
+        squad_df, squad_after, bank, free, k=n_now, hits=use["hits_now"],
+        n_changes=n_now, gain=look["margin"], horizon=len(gws), frontier=frontier,
+        baseline=single.get("baseline"), w_now=w_now, w_next3=w_next3)
+    out["plan"]["gain_basis"] = "vs_roll"
     return out
 
 
-def plan_view(plan: Optional[Dict], free_transfers: int, w_now: float, w_next3: float) -> Dict[str, Any]:
+def plan_view(plan: Optional[Dict], free_transfers: int, w_now: float, w_next3: float,
+              lookahead: Optional[Dict] = None, lookahead_note: Optional[str] = None) -> Dict[str, Any]:
+    """`_plan_view` plus the two-week plan's card (``lookahead``): the verdict,
+    next week's pencilled-in moves, or why there is no two-week plan."""
+    view = _plan_view(plan, free_transfers, w_now, w_next3)
+    if view["kind"] in ("hold", "ok"):
+        view["lookahead"] = lookahead_view(lookahead, lookahead_note)
+        view["gain_basis"] = (plan or {}).get("gain_basis", "vs_hold")
+    return view
+
+
+def _plan_view(plan: Optional[Dict], free_transfers: int, w_now: float, w_next3: float) -> Dict[str, Any]:
     """The plan as the page shows it.
 
     ``kind`` is ``none`` (nothing solved), ``baseline`` (the current squad
@@ -1838,6 +1920,135 @@ def plan_view(plan: Optional[Dict], free_transfers: int, w_now: float, w_next3: 
                     f"£{plan['bank_after']:.1f}m"),
         "legs": view_legs, "frontier": frontier_text,
     }
+
+
+#: Gameweeks the roll-or-use plan looks across: this one and the next two.
+#: Not six: `projection-accuracy.md` ("How far ahead is worth projecting")
+#: measured that a longer FFP window orders players *worse*, monotonically.
+LOOKAHEAD_WEEKS = 3
+
+
+def lookahead_points(all_players: pd.DataFrame, current_gw: int,
+                     weeks: int = LOOKAHEAD_WEEKS):
+    """``(grid, gameweeks, note)``: expected points per player per gameweek,
+    keyed on ``Player_ID``, from the grid Chip Strategy reads (FFP's horizon,
+    with this gameweek replaced by the engine's own ``Proj``).
+
+    ``grid`` is None when fewer than two gameweeks are priced: a one-week
+    horizon cannot say whether to roll, so the caller says so instead.
+    """
+    from scripts.common.scraping import get_ffp_horizon
+    from scripts.fpl.projections_service import _horizon_frames
+
+    targets = [g for g in range(current_gw, current_gw + weeks) if g <= 38]
+    if len(targets) < 2:
+        return None, targets, "There is no next gameweek to roll a transfer into."
+    horizon = get_ffp_horizon()
+    if not horizon.ok:
+        return None, targets, ("Fantasy Football Pundit's multi-gameweek forecasts are "
+                               "unavailable%s." % (": " + horizon.note if horizon.note else ""))
+    points = _horizon_frames(horizon, all_players, current_gw)[0]
+    gws = [g for g in targets if points is not None and g in points.columns]
+    if len(gws) < 2:
+        return None, targets, "Next gameweek's forecasts are not published yet."
+    return points[gws], gws, None
+
+
+def build_lookahead(pool: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
+                    free_transfers: int, grid: pd.DataFrame, gameweeks: List[int],
+                    max_extra_hits: int = 0) -> Optional[Dict[str, Any]]:
+    """Roll or use: this gameweek's transfers planned together with next's.
+
+    Solved twice with `solve_two_period_plan`, once holding now and once
+    making at least one transfer now; the verdict is the difference, in
+    expected points over ``gameweeks`` net of hits. A player the grid does
+    not price scores 0 (a blank, or a declared non-starter), the same rule as
+    `chips.squad_points_matrix`.
+    """
+    if pool is None or pool.empty or grid is None or len(gameweeks) < 2:
+        return None
+    pool = pool.copy()
+    cols = []
+    for gw in gameweeks:
+        col = "_gw%d" % gw
+        pool[col] = pool["Player_ID"].map(pd.to_numeric(grid[gw], errors="coerce")).fillna(0.0)
+        cols.append(col)
+
+    owned = [int(p) for p in squad_df["Player_ID"]]
+    budget = float(bank or 0) / 10.0 + float(
+        pool.loc[pool["Player_ID"].isin(owned), "Sell_Price"].sum())
+    free = min(int(free_transfers), MAX_BANKED_FREE_TRANSFERS)
+
+    def _solve(now):
+        return solve_two_period_plan(
+            pool, budget, cols, owned_ids=owned, free_transfers=free,
+            max_hits=int(max_extra_hits), bench_weight=_PLAN_BENCH_WEIGHT,
+            now=now, max_free=MAX_BANKED_FREE_TRANSFERS, time_limit=30)
+
+    hold, use = _solve("hold"), _solve("use")
+    if hold is None and use is None:
+        return None
+
+    by_id = pool.set_index("Player_ID")
+    name = lambda pid: (display_of(by_id.loc[pid]) if pid in by_id.index else str(pid))
+
+    def _moves(before, after):
+        outs = [p for p in before if p not in set(after)]
+        ins = [p for p in after if p not in set(before)]
+        pos = lambda p: by_id.at[p, "Position"] if p in by_id.index else "?"
+        price = lambda p, c: float(by_id.at[p, c]) if p in by_id.index else 0.0
+        pairs = []
+        for position in ("G", "D", "M", "F"):
+            o = sorted([p for p in outs if pos(p) == position], key=lambda p: -price(p, "Sell_Price"))
+            i = sorted([p for p in ins if pos(p) == position], key=lambda p: -price(p, "Price"))
+            pairs += [{"position": position, "out": name(a), "in": name(b),
+                       "out_price": price(a, "Sell_Price"), "in_price": price(b, "Price")}
+                      for a, b in zip(o, i)]
+        return pairs
+
+    def _summary(r):
+        if r is None:
+            return None
+        return {"value": r["value"], "squad_now": list(r["squad_now"]),
+                "now": _moves(owned, r["squad_now"]),
+                "next": _moves(r["squad_now"], r["squad_next"]),
+                "hits_now": r["hits_now"], "hits_next": r["hits_next"],
+                "free_next": r["free_next"]}
+
+    hold_s, use_s = _summary(hold), _summary(use)
+    if hold_s is None or (use_s is not None and use_s["value"] > hold_s["value"]):
+        verdict, margin = "use", (use_s["value"] - hold_s["value"]) if hold_s else None
+    else:
+        verdict, margin = "roll", (hold_s["value"] - use_s["value"]) if use_s else None
+    return {"verdict": verdict, "margin": margin, "gameweeks": list(gameweeks),
+            "free_now": free, "at_cap": free >= MAX_BANKED_FREE_TRANSFERS,
+            "hold": hold_s, "use": use_s}
+
+
+def lookahead_view(look: Optional[Dict[str, Any]], note: Optional[str]) -> Dict[str, Any]:
+    """The roll-or-use card. ``kind``: ``none`` (with a reason), ``roll`` or ``use``."""
+    if not look:
+        return {"kind": "none", "reason": note or "The two-gameweek plan could not be solved."}
+    gws = look["gameweeks"]
+    span = "GW%d–%d" % (gws[0], gws[-1])
+    margin = look["margin"]
+    chosen = look["hold"] if look["verdict"] == "roll" else look["use"]
+    other = look["use"] if look["verdict"] == "roll" else look["hold"]
+    if look["verdict"] == "roll":
+        if not chosen["next"]:
+            headline = "Roll the transfer: nothing is worth making this week or next."
+        else:
+            headline = ("Roll: holding this week is worth %+.1f pts over %s, because next week "
+                        "you would have %d free transfers." % (margin or 0, span, chosen["free_next"]))
+        if look["at_cap"]:
+            headline = ("You are at the cap of %d free transfers, so rolling wastes one, "
+                        "and still no transfer beats it. " % MAX_BANKED_FREE_TRANSFERS) + headline
+    else:
+        headline = ("Use it now: transferring this week is worth %+.1f pts over %s against rolling."
+                    % (margin or 0, span)) if margin is not None else "Use it now."
+    return {"kind": look["verdict"], "headline": headline, "span": span,
+            "margin": margin, "at_cap": look["at_cap"], "free_now": look["free_now"],
+            "chosen": chosen, "other": other}
 
 
 def suggestions(ctx, a, plan: Optional[Dict]) -> List[Dict]:

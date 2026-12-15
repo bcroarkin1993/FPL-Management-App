@@ -450,3 +450,31 @@ class TestNavigationTargets:
         """So a new row cannot be added without a nav target being checked."""
         covered = {i.key for i in self._items()}
         assert covered == set(wc.ITEM_ORDER)
+
+
+class TestTransfersRowAgainstRolling:
+    """The two-week plan's gain is a margin over rolling, and the row says so."""
+
+    FT = {"count": 2, "source": "fpl"}
+
+    def test_a_clear_margin_is_an_action_named_against_rolling(self):
+        from scripts.common.week_check import build_transfers_item
+        item = build_transfers_item(self.FT, 1.0, {"gain_net": 4.0, "n_changes": 1,
+                                                   "gain_basis": "vs_roll", "horizon_gws": 3},
+                                    made_this_week=0)
+        assert item.status == "act" and "beats rolling by +4.0" in item.verdict
+
+    def test_a_small_margin_is_a_close_call_not_nothing_worth_doing(self):
+        from scripts.common.week_check import build_transfers_item
+        item = build_transfers_item(self.FT, 1.0, {"gain_net": 1.2, "n_changes": 2,
+                                                   "gain_basis": "vs_roll"},
+                                    made_this_week=0)
+        assert item.status == "ok" and "close call" in item.verdict
+        assert "no transfer gains" not in item.verdict
+
+    def test_a_roll_verdict_says_roll(self):
+        from scripts.common.week_check import build_transfers_item
+        item = build_transfers_item(self.FT, 1.0, {"hold": True, "roll": True, "margin": 3.0,
+                                                   "gain_basis": "vs_roll"},
+                                    made_this_week=0)
+        assert "roll" in item.verdict and "3.0" in item.verdict

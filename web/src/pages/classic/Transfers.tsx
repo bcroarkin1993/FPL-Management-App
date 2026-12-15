@@ -13,9 +13,16 @@ import { Caption, Md, Notice, SectionTitle, Segmented, Skeleton } from "../../co
 
 type Msg = { kind: "info" | "warning" | "success" | "caption"; text: string } | null;
 interface Leg { position: string; out_player: string; out_price: number; in_player: string; in_price: number; delta: number | null; delta_text: string; hit: number; rationale: string }
+interface Move { position: string; out: string; in: string; out_price: number; in_price: number }
+interface LookPlan { value: number; now: Move[]; next: Move[]; hits_now: number; hits_next: number; free_next: number }
+interface Lookahead {
+  kind: "none" | "roll" | "use"; reason?: string; headline?: string; span?: string; margin?: number | null;
+  at_cap?: boolean; free_now?: number; chosen?: LookPlan; other?: LookPlan | null;
+}
 interface PlanView {
   kind: "none" | "baseline" | "hold" | "invalid" | "ok"; horizon?: number; n?: number; hits?: number; gain?: number;
   transfers_sub?: string; bank_before?: number; bank_after?: number; funding?: string; legs?: Leg[]; frontier?: string | null;
+  lookahead?: Lookahead; gain_basis?: "vs_roll" | "vs_hold";
 }
 interface Suggestion {
   position: string; urgency: string; plan_status: [string, string | null] | null; score_diff: number;
@@ -222,30 +229,58 @@ function ChipStrip({ chips }: { chips: Page["chips"] }) {
   );
 }
 
+function NextWeek({ plan, span }: { plan: LookPlan; span?: string }) {
+  if (!plan.next.length) return <Caption>Nothing pencilled in for next week: the squad holds through {span}.</Caption>;
+  return (
+    <div className="card">
+      <div className="mb-1 text-[11px] uppercase tracking-wide text-muted">
+        Pencilled in for next week · {plan.free_next} free transfer{plan.free_next !== 1 ? "s" : ""}
+        {plan.hits_next > 0 && <span className="ml-2 rounded-full bg-[#7f1d1d] px-2 py-0.5 text-[10px] font-bold text-[#fecaca]">HIT −{4 * plan.hits_next}</span>}
+      </div>
+      {plan.next.map((m, i) => (
+        <div key={i} className="text-sm">
+          <span className="text-muted">{m.position}</span>{"  "}
+          <span className="text-[#f87171]">{m.out}</span> <span className="text-muted">£{m.out_price.toFixed(1)}m</span>
+          {"  →  "}<span className="text-accent">{m.in}</span> <span className="text-muted">£{m.in_price.toFixed(1)}m</span>
+        </div>
+      ))}
+      <div className="mt-1 text-xs text-[#aaa]">Provisional: re-solved next week on fresh projections and team news.</div>
+    </div>
+  );
+}
+
 function Planner({ p, f }: { p: Page; f: Filters }) {
   const v = p.planner.view;
   const free = p.status.free_transfers;
   return (
     <section className="space-y-3">
       <SectionTitle>Transfer Planner</SectionTitle>
-      <Caption><Md text="The best squad reachable from yours in a given number of transfers, maximising **expected points** — so it can propose selling a premium to fund a better one elsewhere, which ranking by percentile cannot." /></Caption>
+      <Caption><Md text="The best squad reachable from yours, maximising **expected points** over this gameweek and the next two, with a fresh XI and captain each week. It plans next week too, so it knows a free transfer you do not use is banked (up to 5): holding is chosen only when it beats every move this week." /></Caption>
       <div className="grid grid-cols-3 gap-6">
         <Slider label="This Gameweek %" value={f.wNow} min={0} max={100} step={5} onCommit={f.setWNow} format={(x) => `${x}%`} />
         <Slider label="Next 3 Gameweeks % (incl. this one)" value={100 - f.wNow} min={0} max={100} step={5} onCommit={(x) => f.setWNow(100 - x)} format={(x) => `${x}%`} />
         <Slider label="Allow extra transfers (−4 each)" value={f.hits} min={0} max={2} step={1} onCommit={f.setHits}
           title="A hit is only ever proposed when it wins on points after the 4 is subtracted." />
       </div>
-      <Caption><Md text={`Split: **${f.wNow}% this gameweek / ${100 - f.wNow}% next 3 gameweeks** — the two always total 100%, and "next 3" includes this one. The split also sets how long a −4 hit has to pay itself back: at this setting, **${p.planner.horizon.toFixed(1)} gameweeks**.`} /></Caption>
+      <Caption><Md text={`Split: **${f.wNow}% this gameweek / ${100 - f.wNow}% next 3 gameweeks**. The two-week plan reads each gameweek's own forecast, so the split only shapes the "worth per number of transfers" line and the one-week plan used when next week's forecasts are missing (a −4 hit pays back over **${p.planner.horizon.toFixed(1)} gameweeks** there).`} /></Caption>
+      {v.lookahead?.kind === "none" && <Caption>One-week plan: {v.lookahead.reason}</Caption>}
       {p.planner.fallback && <Caption>⚠️ The optimizer was unavailable, so the older percentile-based pair is used instead of the points-optimal plan.</Caption>}
       {p.planner.no_ft && <Notice kind="info" text="You have no free transfers this gameweek. Raise the slider above to see what a −4 hit would buy." />}
       {v.kind === "baseline" && <Notice kind="warning" text="Could not price your current squad, so there is nothing to compare a plan against. That usually means the squad is illegal as loaded — more than three players from one club, or a duplicated pick. Check the squad source above, or use Refresh." />}
-      {v.kind === "hold" && <Notice kind="success" text={`**Hold your transfer${free !== 1 ? "s" : ""}.** No move improves this squad over the next ${v.horizon!.toFixed(1)} gameweeks at the current split — banking gives you a wider choice next week.`} />}
+      {v.kind === "hold" && (v.lookahead?.kind === "roll" ? (
+        <>
+          <Notice kind="success" text={`**Roll your transfer${free !== 1 ? "s" : ""}.** ${v.lookahead.headline}`} />
+          {v.lookahead.chosen && <NextWeek plan={v.lookahead.chosen} span={v.lookahead.span} />}
+        </>
+      ) : <Notice kind="success" text={`**Hold your transfer${free !== 1 ? "s" : ""}.** No move improves this squad over the next ${v.horizon!.toFixed(1)} gameweeks at the current split — banking gives you a wider choice next week.`} />)}
       {v.kind === "invalid" && <Notice kind="warning" text="A transfer plan was found but did not pass its own sanity checks, so it is not being shown. The single-transfer suggestions below are unaffected." />}
       {v.kind === "ok" && (
         <>
           <div className="grid grid-cols-4 gap-3">
             <Stat label="Transfers" value={String(v.n)} color="#4ecca3" sub={v.transfers_sub} />
-            <Stat label="Net Gain" value={`${v.gain! >= 0 ? "+" : ""}${v.gain!.toFixed(1)} pts`} color={v.gain! > 0 ? "#00ff87" : "#f87171"} sub={`over ${v.horizon!.toFixed(1)} GWs, after any hit`} />
+            {v.gain_basis === "vs_roll"
+              ? <Stat label="Beats Rolling By" value={`${v.gain! >= 0 ? "+" : ""}${v.gain!.toFixed(1)} pts`} color={v.gain! > 0 ? "#00ff87" : "#f87171"} sub={`over ${v.lookahead?.span ?? `${v.horizon} GWs`}, after any hit`} />
+              : <Stat label="Net Gain" value={`${v.gain! >= 0 ? "+" : ""}${v.gain!.toFixed(1)} pts`} color={v.gain! > 0 ? "#00ff87" : "#f87171"} sub={`over ${v.horizon!.toFixed(1)} GWs, after any hit`} />}
             <Stat label="Bank After" value={`£${v.bank_after!.toFixed(1)}m`} color="#e0e0e0" sub={`from £${v.bank_before!.toFixed(1)}m`} />
             <Stat label="Points Hit" value={v.hits ? `−${4 * v.hits} pts` : "None"} color={v.hits ? "#f87171" : "#6b7280"} sub={v.hits ? "already netted off above" : "within your free transfers"} />
           </div>
@@ -264,7 +299,8 @@ function Planner({ p, f }: { p: Page; f: Filters }) {
               <div className="mt-1 text-xs text-[#aaa]">{leg.rationale}</div>
             </div>
           ))}
-          {v.frontier && <Caption><Md text={v.frontier} /></Caption>}
+          {v.lookahead?.kind === "use" && v.lookahead.chosen && <NextWeek plan={v.lookahead.chosen} span={v.lookahead.span} />}
+          {v.frontier && <Caption><Md text={`One-week view. ${v.frontier}`} /></Caption>}
         </>
       )}
     </section>

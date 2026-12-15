@@ -580,6 +580,170 @@ def solve_squad_weekly(
     return squad, totals
 
 
+#: FPL's cap on banked free transfers (`game_settings.max_extra_free_transfers`
+#: + 1). `transfers_service.MAX_BANKED_FREE_TRANSFERS` reads the same rule.
+MAX_FREE_TRANSFERS = 5
+
+#: Breaks the one tie the two-period model has: a hit now (-4) that banks a
+#: transfer saving a hit next week (+4) is worth exactly nothing, and an
+#: unbroken tie lets the solver report a hit nobody needs to take.
+_EARLY_HIT_TIEBREAK = 0.01
+
+
+def solve_two_period_plan(
+    df: pd.DataFrame,
+    budget: float,
+    week_cols: List[str],
+    owned_ids: Collection,
+    free_transfers: int,
+    max_hits: int = 0,
+    id_col: str = "Player_ID",
+    price_col: str = "Price",
+    sell_price_col: Optional[str] = "Sell_Price",
+    team_col: str = "Team",
+    position_col: str = "Position",
+    bench_weight: float = 0.1,
+    now: Optional[str] = None,
+    max_free: int = MAX_FREE_TRANSFERS,
+    hit_cost: float = HIT_COST,
+    time_limit: Optional[int] = 30,
+    problem_name: str = "FPL_Two_Period_Plan",
+) -> Optional[Dict[str, object]]:
+    """Transfers this gameweek and next, planned together.
+
+    The single-period planner (`solve_squad_ilp` in transfer mode) asks "what
+    is the best squad for the next few weeks with the transfers I have now?".
+    It cannot ask whether a transfer is worth *more next week*: a free transfer
+    not used today is banked (up to `max_free`), so holding can buy two moves
+    next week, and using it now can leave next week's injury with only a hit.
+
+    Two squads: period 1 plays ``week_cols[0]``; period 2 plays the rest. Each
+    week picks its own XI and captain, so a bench player counts only in the
+    weeks he would start (as `solve_squad_weekly` prices it).
+
+    FPL's transfer rules, linearised:
+      n1 = owned players dropped now          hits1 >= n1 - free_transfers
+      unused = free_transfers - n1 + hits1    (= max(0, free - n1))
+      free2 <= unused + 1, free2 <= max_free  (a maximiser fills both bounds)
+      n2 = players in squad 2 not in squad 1  hits2 >= n2 - free2
+
+    Prices: a player you own costs his selling price in both periods; anyone
+    else costs his market price, which is also what he sells for if bought now
+    and sold next week. Price changes are not modelled.
+
+    ``now`` forces the first period: ``"hold"`` (no transfer now) or ``"use"``
+    (at least one). The roll-or-use verdict is the difference between the two.
+
+    Returns None when the solver finds no squad, else a dict with ``value``
+    (expected points net of hits), ``n_now``, ``n_next``, ``hits_now``,
+    ``hits_next``, ``free_next``, ``squad_now`` / ``squad_next`` (id lists) and
+    ``weeks`` (per-week XI ids, captain and points).
+    """
+    weeks = list(week_cols)
+    if len(weeks) < 2:
+        raise ValueError("solve_two_period_plan needs at least two weeks")
+    owned = {int(x) for x in owned_ids}
+    pool = df.reset_index(drop=True)
+    missing = owned - {int(x) for x in pool[id_col]}
+    if missing:
+        raise ValueError("solve_two_period_plan: owned players missing from the pool: %s"
+                         % sorted(missing))
+
+    ids = pool.index.tolist()
+    W = range(len(weeks))
+    pts_frame = pool[weeks].apply(pd.to_numeric, errors="coerce").fillna(0.0)
+    pts = {(i, w): float(pts_frame.iat[i, w]) for i in ids for w in W}
+    is_owned = {i: int(pool.at[i, id_col]) in owned for i in ids}
+    cost = pd.to_numeric(pool[price_col], errors="coerce").astype(float)
+    if sell_price_col and sell_price_col in pool.columns:
+        sell = pd.to_numeric(pool[sell_price_col], errors="coerce")
+        cost = cost.where(~pd.Series(is_owned) | sell.isna(), sell)
+    cost = cost.to_dict()
+    teams = pool[team_col].to_dict()
+    positions = pool[position_col].to_dict()
+
+    prob = pulp.LpProblem(problem_name, pulp.LpMaximize)
+    s1 = pulp.LpVariable.dicts("Squad_Now", ids, cat=pulp.LpBinary)
+    s2 = pulp.LpVariable.dicts("Squad_Next", ids, cat=pulp.LpBinary)
+    bought2 = pulp.LpVariable.dicts("Bought_Next", ids, lowBound=0, upBound=1)
+    start = pulp.LpVariable.dicts("Start", [(i, w) for i in ids for w in W], cat=pulp.LpBinary)
+    cap = pulp.LpVariable.dicts("Captain", [(i, w) for i in ids for w in W], cat=pulp.LpBinary)
+    hits1 = pulp.LpVariable("Hits_Now", lowBound=0, upBound=int(max_hits), cat=pulp.LpInteger)
+    hits2 = pulp.LpVariable("Hits_Next", lowBound=0, upBound=int(max_hits), cat=pulp.LpInteger)
+    free2 = pulp.LpVariable("Free_Next", lowBound=0, upBound=int(max_free), cat=pulp.LpInteger)
+
+    n1 = SQUAD_SIZE - pulp.lpSum(s1[i] for i in ids if is_owned[i])
+    n2 = pulp.lpSum(bought2[i] for i in ids)
+    squad_of = lambda w: s1 if w == 0 else s2
+
+    prob += (pulp.lpSum(start[i, w] * pts[i, w] + cap[i, w] * pts[i, w]
+                        + bench_weight * (squad_of(w)[i] - start[i, w]) * pts[i, w]
+                        for i in ids for w in W)
+             - (hit_cost + _EARLY_HIT_TIEBREAK) * hits1 - hit_cost * hits2)
+
+    prob += hits1 >= n1 - int(free_transfers)
+    prob += free2 <= int(free_transfers) - n1 + hits1 + 1
+    prob += hits2 >= n2 - free2
+    if now == "hold":
+        prob += n1 == 0
+    elif now == "use":
+        prob += n1 >= 1
+
+    for sq in (s1, s2):
+        prob += pulp.lpSum(sq[i] * cost[i] for i in ids) <= budget
+        prob += pulp.lpSum(sq[i] for i in ids) == SQUAD_SIZE
+        for pos, n in SQUAD_QUOTA.items():
+            prob += pulp.lpSum(sq[i] for i in ids if positions[i] == pos) == n
+        for t in pool[team_col].unique():
+            prob += pulp.lpSum(sq[i] for i in ids if teams[i] == t) <= 3
+    for i in ids:
+        prob += bought2[i] >= s2[i] - s1[i]
+    for w in W:
+        sq = squad_of(w)
+        prob += pulp.lpSum(start[i, w] for i in ids) == 11
+        prob += pulp.lpSum(cap[i, w] for i in ids) == 1
+        for pos, (lo, hi) in XI_WINDOWS.items():
+            n = pulp.lpSum(start[i, w] for i in ids if positions[i] == pos)
+            prob += n >= lo
+            prob += n <= hi
+        for i in ids:
+            prob += start[i, w] <= sq[i]
+            prob += cap[i, w] <= start[i, w]
+
+    solver = (pulp.PULP_CBC_CMD(msg=False, timeLimit=time_limit)
+              if time_limit else pulp.PULP_CBC_CMD(msg=False))
+    prob.solve(solver)
+    now_ids = [i for i in ids if (pulp.value(s1[i]) or 0) > 0.5]
+    next_ids = [i for i in ids if (pulp.value(s2[i]) or 0) > 0.5]
+    if len(now_ids) != SQUAD_SIZE or len(next_ids) != SQUAD_SIZE:
+        return None
+
+    as_id = lambda i: int(pool.at[i, id_col])
+    week_rows = []
+    for w in W:
+        xi = [i for i in ids if (pulp.value(start[i, w]) or 0) > 0.5]
+        c = next((i for i in ids if (pulp.value(cap[i, w]) or 0) > 0.5), None)
+        week_rows.append({"week": weeks[w], "xi": [as_id(i) for i in xi],
+                          "captain": as_id(c) if c is not None else None,
+                          "points": sum(pts[i, w] for i in xi) + (pts[c, w] if c is not None else 0.0)})
+    h1, h2 = int(round(pulp.value(hits1) or 0)), int(round(pulp.value(hits2) or 0))
+    n_now = sum(1 for i in ids if is_owned[i] and i not in now_ids)
+    n_next = len(set(next_ids) - set(now_ids))
+    return {
+        "status": pulp.LpStatus[prob.status],
+        "value": sum(r["points"] for r in week_rows)
+                 + bench_weight * sum(pts[i, w] for w in W for i in (now_ids if w == 0 else next_ids)
+                                      if as_id(i) not in week_rows[w]["xi"])
+                 - hit_cost * (h1 + h2),
+        "n_now": n_now, "n_next": n_next, "hits_now": h1, "hits_next": h2,
+        "free_next": min(int(max_free), max(0, int(free_transfers) - n_now) + 1)
+                     if h1 == 0 else 1,
+        "squad_now": [as_id(i) for i in now_ids],
+        "squad_next": [as_id(i) for i in next_ids],
+        "weeks": week_rows,
+    }
+
+
 # =============================================================================
 
 def diff_squads(before: pd.DataFrame, after: pd.DataFrame,

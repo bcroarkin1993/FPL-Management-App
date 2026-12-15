@@ -171,6 +171,30 @@ _stub_display_map()
 
 
 # =====================================================================
+# 2e. The two-week transfer plan reads FFP's live horizon
+# =====================================================================
+# `transfers_service.lead_plan` (the Transfers page and My Week) asks
+# `lookahead_points` for next gameweek's forecasts, which fetches FFP's site.
+# Measured: 15 My Week tests reached it. Stubbed to its documented degraded
+# state -- no forecasts, so the one-week plan stands and says why. The solver
+# is covered by `tests/common/test_two_period_plan.py`; tests that want a
+# two-week plan patch this name themselves. The live suite restores it.
+REAL_LOOKAHEAD_POINTS = None
+
+
+def _stub_lookahead_points():
+    global REAL_LOOKAHEAD_POINTS
+    from scripts.classic import transfers_service
+
+    REAL_LOOKAHEAD_POINTS = transfers_service.lookahead_points
+    transfers_service.lookahead_points = (
+        lambda all_players, current_gw, weeks=3: (None, [], "stubbed in tests"))
+
+
+_stub_lookahead_points()
+
+
+# =====================================================================
 # 3. Mock data fixtures
 # =====================================================================
 

@@ -78,6 +78,12 @@ def _unpin_offline_env():
     if _real_display is not None:
         _dn.display_map = _real_display
 
+    from scripts.classic import transfers_service as _ts
+    _stubbed_look = _ts.lookahead_points
+    _real_look = getattr(root_conftest, "REAL_LOOKAHEAD_POINTS", None)
+    if _real_look is not None:
+        _ts.lookahead_points = _real_look
+
     from scripts.common import transfer_risk_app as _tra
     _stubbed_mult = _tra.transfer_multipliers
     _real_mult = getattr(root_conftest, "REAL_TRANSFER_MULTIPLIERS", None)
@@ -98,6 +104,7 @@ def _unpin_offline_env():
         element_ids.classic_id_names = _stubbed_names
         _dn.display_map = _stubbed_display
         _tra.transfer_multipliers = _stubbed_mult
+        _ts.lookahead_points = _stubbed_look
         for key, value in saved.items():
             if value is not None:
                 os.environ[key] = value
