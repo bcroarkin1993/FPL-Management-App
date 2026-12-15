@@ -78,6 +78,12 @@ def _unpin_offline_env():
     if _real_display is not None:
         _dn.display_map = _real_display
 
+    from scripts.common import transfer_risk_app as _tra
+    _stubbed_mult = _tra.transfer_multipliers
+    _real_mult = getattr(root_conftest, "REAL_TRANSFER_MULTIPLIERS", None)
+    if _real_mult is not None:
+        _tra.transfer_multipliers = _real_mult
+
     _modules = (rotowire_lineups, sportsgambler_lineups)
     stubs = {m.__name__: m.fetch_lineup_xi for m in _modules}
     reals = getattr(root_conftest, "REAL_LINEUP_FETCHERS", None) or {}
@@ -91,6 +97,7 @@ def _unpin_offline_env():
             m.fetch_lineup_xi = stubs[m.__name__]
         element_ids.classic_id_names = _stubbed_names
         _dn.display_map = _stubbed_display
+        _tra.transfer_multipliers = _stubbed_mult
         for key, value in saved.items():
             if value is not None:
                 os.environ[key] = value

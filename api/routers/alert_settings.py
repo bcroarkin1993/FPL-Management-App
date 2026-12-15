@@ -33,6 +33,7 @@ class SettingsIn(BaseModel):
     discord: Dict[str, str] = {}
     deadline_alerts: Dict[str, Deadline] = {}
     data_source_alerts: Dict[str, Source] = {}
+    transfer_alerts: Source = Source()
 
 
 class SendTestIn(BaseModel):

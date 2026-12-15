@@ -17,13 +17,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 PY=venv/bin/python
 
-api() { exec "$PY" -m uvicorn api.app:app --host 127.0.0.1 --port "${FPL_API_PORT:-8100}" --reload \
+api() { FPL_BACKGROUND_JOBS=1 exec "$PY" -m uvicorn api.app:app --host 127.0.0.1 --port "${FPL_API_PORT:-8100}" --reload \
           --reload-dir api --reload-dir scripts; }
 web() { cd web && { [ -d node_modules ] || npm install; } && exec npm run dev; }
 
 case "${1:-dev}" in
   dev)
-    "$PY" -m uvicorn api.app:app --host 127.0.0.1 --port "${FPL_API_PORT:-8100}" --reload \
+    FPL_BACKGROUND_JOBS=1 "$PY" -m uvicorn api.app:app --host 127.0.0.1 --port "${FPL_API_PORT:-8100}" --reload \
       --reload-dir api --reload-dir scripts &
     API_PID=$!
     trap 'kill $API_PID 2>/dev/null' EXIT INT TERM

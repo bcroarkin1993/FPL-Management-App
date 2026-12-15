@@ -466,6 +466,46 @@ def _referenced_percentile(df, reference_df, value_col, *, ref_value_col=None,
     ).fillna(neutral)
 
 
+def _apply_transfer_discount(result: pd.DataFrame, multipliers=None) -> pd.DataFrame:
+    """Discount ROS by each player's transfer multiplier, keyed on `Player_Code`.
+
+    ROS is rest-of-season value, and a player likely to leave in the next
+    window will not be here for all of it. `Transfer_Mult` already carries
+    that: ``1 - risk × exposure``, where exposure is the share of the season
+    left after the window closes -- so it is exactly 1.0 once the last window
+    shuts, and the discount switches itself off. Only ROS moves; 1GW is this
+    gameweek and a window cannot take it. The alpha blend downstream then
+    sees the discounted ROS, so a likely leaver also loses the protection an
+    elite ROS buys him.
+
+    Inside the function so no caller can forget it. Adds `ROS_Raw` (before)
+    and `Transfer_Mult` (1.0 where nothing is known). The multipliers are the
+    cache-only map (`transfer_risk_app.transfer_multipliers`); a map that
+    could not be built applies no discount and says so, and a frame without
+    `Player_Code` warns rather than silently going undiscounted.
+    """
+    result["ROS_Raw"] = result["ROS"]
+    result["Transfer_Mult"] = 1.0
+    if result.empty:
+        return result
+    if "Player_Code" not in result.columns:
+        _logger.warning("Transfer discount skipped: the scored frame has no Player_Code "
+                        "(columns: %s)", ", ".join(map(str, result.columns[:12])))
+        return result
+    if multipliers is None:
+        from scripts.common.transfer_risk_app import transfer_multipliers
+        multipliers = transfer_multipliers()
+    if multipliers is None:
+        _logger.warning("Transfer discount skipped: the risk map could not be built")
+        return result
+    codes = pd.to_numeric(result["Player_Code"], errors="coerce")
+    mult = codes.map(lambda c: (multipliers.get(int(c)) or {}).get("mult", 1.0)
+                     if pd.notna(c) else 1.0).astype("float64").clip(upper=1.0)
+    result["Transfer_Mult"] = mult
+    result["ROS"] = result["ROS_Raw"] * mult
+    return result
+
+
 def compute_player_scores(
     df: pd.DataFrame,
     all_players_df: Optional[pd.DataFrame],
@@ -723,6 +763,7 @@ def compute_player_scores(
         w_start * start_consistency_pctile +
         w_fdr * fdr_ease_pctile
     )
+    result = _apply_transfer_discount(result)
 
     # --- Transfer Score / Keep Score (dynamic alpha blend) ---
     # Compute per-player alpha based on position, ROS quality, format, and depth

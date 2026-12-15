@@ -219,6 +219,47 @@ renders a page identical to a working one), on a multiplier above 1.0 (which
 would *inflate* a projection), and on more than 10% of a 50+ player pool being at
 risk — that signature means the matcher broke, not that the league is emptying.
 
+### Scoring and alerts (Dec 2026)
+
+**ROS discount.** `compute_player_scores` multiplies ROS by `Transfer_Mult`
+(`analytics._apply_transfer_discount`), keyed on `Player_Code`, and keeps the
+undiscounted value as `ROS_Raw`. 1GW is untouched: a window cannot take this
+gameweek. The alpha blend sees the discounted ROS, so a likely leaver also
+loses the protection an elite ROS buys. Exposure already scales the
+multiplier to the season left after the next window, so it is exactly 1.0
+once the last window closes and the discount switches itself off. It is
+inside the scorer so no caller can skip it; a frame without `Player_Code`
+warns (the Draft roster frame lacked it, and was fixed to carry FPL's
+`code`), and a map that cannot be built applies nothing and says so.
+
+The map is `transfer_risk_app.transfer_multipliers()`: the Availability
+page's own pipeline (`_pool_transfer_risk`) over the whole bootstrap pool,
+from **cached** news and odds only -- scoring runs on page loads. Measured on
+14 Dec 2026 the news cache held 0 of 683 players under FastAPI (only the
+Draft Helper warmed it), so `api/background.py` now warms it every 5h inside
+the 6h TTL, rostered players first. It runs only with `FPL_BACKGROUND_JOBS=1`,
+which `./app` sets: the tests and the golden harness start the app under
+`TestClient`, which runs the lifespan.
+
+**A failed fetch is not "no news".** `fetch_player_transfer_news` marks a
+failure `attrs["failed"]`, and the batch no longer hands it to `on_result`,
+so a Google News 429 is retried on the next scan instead of being cached as
+"nothing to report" for six hours.
+
+**Roster alerts** (`scripts/common/transfer_alerts.py`, hourly inside the
+15-minute notifier). Levels: 1 linked (`TIER_C`), 2 likely (`TIER_B`),
+3 very likely (`TIER_A`), 4 confirmed (`Departed` / `Moving`). A rise above
+the stored level posts; a fall is stored silently, so a later rise posts
+again. A player whose fetch failed is *unchecked*: he keeps his level and
+never posts. An unreadable roster writes no state at all (it would forget
+everyone and re-alert the lot). A Discord refusal leaves the rise unrecorded
+so it posts next hour. The state is **not** in `alert_settings.json` (a
+committed file in a public repo would publish the roster); it is
+`.transfer_alert_state.json`, gitignored, persisted through `actions/cache`
+and saved only when it changed. Needs the `FPL_DRAFT_TEAM_ID` and
+`FPL_CLASSIC_TEAM_ID` repository secrets; toggled on Alert Settings or by
+`FPL_TRANSFER_ALERTS_ENABLED`.
+
 ## Transfer Odds Model — the market as a third opinion
 
 `scripts/common/transfer_odds.py` (pure), `odds_feeds.py` (fetch),

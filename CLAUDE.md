@@ -475,5 +475,5 @@ Full tables, including everything completed: `docs/ROADMAP.md`.
 - **Projections Hub drill-down**: built as `/projections/player/<code>`. Still
   unbuilt from the same review: start-% histogram, club × GW heatmap,
   points-per-pound frontier, per-GW accuracy trend.
-- **Transfer risk**: remaining wiring is Initial Squad `ExpPts`, the ROS discount
-  and roster-only Discord alerts.
+- **Transfer risk**: ROS discount and roster alerts are wired (Dec 2026);
+  Initial Squad `ExpPts` is left for the 2027-28 preseason.

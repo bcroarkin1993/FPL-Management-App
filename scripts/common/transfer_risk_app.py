@@ -7,9 +7,12 @@ matching that Draft and Classic pages need lives here instead, because
 ``ReferenceMatcher`` pulls in Streamlit.
 """
 
+from typing import Any, Dict, Optional
+
 import pandas as pd
 
 from scripts.common.error_helpers import get_logger
+from scripts.common.memo import memo
 from scripts.common.player_matching import ReferenceMatcher
 from scripts.common.transfer_odds import ODDS_COLUMNS
 from scripts.common.transfer_risk import (
@@ -281,3 +284,103 @@ def attach_odds(pool_df: pd.DataFrame, odds_index_df: pd.DataFrame) -> pd.DataFr
                  "(%d ambiguous, %d already settled)",
                  len(rows), len(odds_index_df), ambiguous, settled)
     return pd.DataFrame(rows, columns=columns)
+
+
+# =============================================================================
+# The whole pool's transfer multiplier, keyed on Player_Code, from cache only
+# =============================================================================
+#
+# What `compute_player_scores` discounts ROS by. It is the Availability page's
+# board, reproduced for every player rather than only the ones with news: the
+# same bootstrap pool (full legal name + club, which is what the news cache is
+# keyed on), the same cached headlines and odds, the same `attach_transfer_risk`.
+# So the score and the Availability page cannot disagree about a player.
+#
+# **Cache only, never the network.** Scoring runs on page loads; a 150-request
+# news scan does not belong there. Players nobody has scanned have no cached
+# news and keep 1.0, which is the pre-existing behaviour. The Availability
+# page's Scan button (and the startup prefetch) is what fills the cache.
+
+def _availability_pool(bootstrap) -> pd.DataFrame:
+    teams = {t["id"]: t["short_name"] for t in (bootstrap or {}).get("teams", [])}
+    rows = []
+    for p in (bootstrap or {}).get("elements", []):
+        rows.append({
+            "Player": f'{p.get("first_name", "")} {p.get("second_name", "")}'.strip(),
+            "Team": teams.get(p.get("team")),
+            "Player_Code": p.get("code"),
+            "Player_ID": p.get("id"),
+            "Status": p.get("status"),
+            "News": p.get("news") or "",
+        })
+    return pd.DataFrame(rows)
+
+
+def _pool_transfer_risk(bootstrap, news_df, odds_index) -> pd.DataFrame:
+    """Risk columns for every player the news, the odds or the bootstrap says
+    something about -- `availability_service.build_board`'s subset rule."""
+    pool = _availability_pool(bootstrap)
+    if pool.empty:
+        return pool
+    named = set()
+    if news_df is not None and not news_df.empty:
+        named |= {str(p).lower() for p in news_df["Player"].dropna()}
+    matched = attach_odds(pool, odds_index) if odds_index is not None and not odds_index.empty else None
+    if matched is not None and not matched.empty:
+        named |= {str(p).lower() for p in matched["Player"]}
+    subset = pool[pool["Player"].astype(str).str.lower().isin(named)
+                  | pool["Status"].astype(str).str.lower().eq("u")].copy()
+    if subset.empty:
+        return subset
+    subset["status"] = subset["Status"]
+    subset["news"] = subset["News"]
+    return attach_transfer_risk(subset, news_df, get_pl_team_names(bootstrap), odds_df=matched)
+
+
+def _build_transfer_multipliers() -> Dict[int, Dict[str, Any]]:
+    from scripts.common.fpl_classic_api import get_classic_bootstrap_static
+    from scripts.common.scraping import get_transfer_news, get_transfer_odds_index
+    bootstrap = get_classic_bootstrap_static()
+    if not bootstrap or not bootstrap.get("elements"):
+        raise RuntimeError("FPL bootstrap unavailable")
+    pool = _availability_pool(bootstrap)
+    pairs = tuple((str(r.Player), str(r.Team or "")) for r in pool.itertuples() if r.Player)
+    news_df = get_transfer_news(pairs, cached_only=True)
+    odds = get_transfer_odds_index(cached_only=True)
+    risk = _pool_transfer_risk(bootstrap, news_df, odds)
+    out: Dict[int, Dict[str, Any]] = {}
+    for _, r in risk.iterrows():
+        code = r.get("Player_Code")
+        mult = r.get("Transfer_Mult")
+        if code is None or pd.isna(code) or mult is None or pd.isna(mult):
+            continue
+        if float(mult) >= 1.0 and not r.get("Transfer_Status"):
+            continue
+        out[int(code)] = {
+            "mult": min(1.0, float(mult)),
+            "risk": float(r.get("Transfer_Risk") or 0.0),
+            "status": str(r.get("Transfer_Status") or ""),
+            "destination": str(r.get("Transfer_Destination") or ""),
+            "note": str(r.get("Transfer_Note") or ""),
+        }
+    return out
+
+
+@memo(ttl=600)
+def _transfer_multipliers_memo() -> Dict[int, Dict[str, Any]]:
+    return _build_transfer_multipliers()
+
+
+def transfer_multipliers() -> Optional[Dict[int, Dict[str, Any]]]:
+    """``{Player_Code: {mult, risk, status, destination, note}}`` for every
+    player with a non-trivial transfer read; absent means 1.0.
+
+    ``None`` when it could not be built (bootstrap down), which callers must
+    treat as "not checked", never as "nobody is at risk". A failure is not
+    memoised: `memo` caches successes only.
+    """
+    try:
+        return _transfer_multipliers_memo()
+    except Exception:
+        _logger.warning("Transfer multipliers could not be built", exc_info=True)
+        return None

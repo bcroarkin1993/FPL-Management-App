@@ -14,17 +14,27 @@ Run: ``./app dev`` (API on 127.0.0.1:8100, web on :5180).
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from api import background
 from api.routers import alert_settings, app_home, wrapped, availability, league_setup, chips, commish, gw_review, league_analysis, price_changes, team_analysis, classic, classic_fixtures, draft, fixtures, free_hit, initial_squad, lineups, player_stats, wildcard, draft_fixtures, draft_helper, health, projections, trades, transfers_classic, waivers
 
 _logger = logging.getLogger("fpl_app.api")
 
 
 def create_app() -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_app):
+        # Opt-in background jobs (`FPL_BACKGROUND_JOBS=1`, set by ./app);
+        # never under the tests or the golden harness.
+        background.start()
+        yield
+
     app = FastAPI(
+        lifespan=lifespan,
         title="FPL Management API",
         version="0.1.0",
         # One consumer (web/), so no browsable schema.

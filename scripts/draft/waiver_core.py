@@ -2634,12 +2634,23 @@ def build_waiver_board(league_id, team_id, current_gw=None, *, entry_id=None,
         roster_merge_cols = ["Player", "Team", "Position", "Player_ID", "Season_Points"]
         if "starts" in fpl_stats.columns:
             roster_merge_cols.append("starts")
+        # The permanent code rides along, as `Player_Code`: scoring keys the
+        # transfer discount on it, and without it the roster went undiscounted
+        # while the waiver candidates scored against it were discounted.
+        code_col = "Player_Code" if "Player_Code" in fpl_stats.columns else (
+            "code" if "code" in fpl_stats.columns else None)
+        if code_col:
+            roster_merge_cols.append(code_col)
         fpl_stats_for_roster = fpl_stats[roster_merge_cols].copy()
+        if code_col == "code":
+            fpl_stats_for_roster = fpl_stats_for_roster.rename(columns={"code": "Player_Code"})
         fpl_stats_for_roster["__norm_name"] = fpl_stats_for_roster["Player"].apply(canonical_normalize)
 
         merge_right_cols = ["__norm_name", "Team", "Position", "Player_ID", "Season_Points"]
         if "starts" in fpl_stats_for_roster.columns:
             merge_right_cols.append("starts")
+        if "Player_Code" in fpl_stats_for_roster.columns and "Player_Code" not in my_roster.columns:
+            merge_right_cols.append("Player_Code")
         my_roster = my_roster.merge(
             fpl_stats_for_roster[merge_right_cols],
             on=["__norm_name", "Position"], how="left"

@@ -29,6 +29,10 @@ DEFAULT_SETTINGS = {
         "rotowire": {"enabled": False},
         "ffp": {"enabled": False},
     },
+    # A rostered player's transfer risk rising a level (scripts/common/
+    # transfer_alerts.py). Its per-player state is deliberately not kept
+    # here: this file is committed, and that state would publish a roster.
+    "transfer_alerts": {"enabled": False},
     # Once-per-gameweek guard for the data-source alerts. A gameweek number
     # alone repeats every season, so the season it belongs to is stored too:
     # without it, last season's GW38 silenced every alert of the next one.

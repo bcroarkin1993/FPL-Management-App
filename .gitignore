@@ -96,3 +96,6 @@ archive/*
 # Golden-numbers recording (scripts/golden/). Holds league standings and
 # manager names, so it stays local like league_settings.json.
 .golden/
+
+# Transfer watch per-player state (kept in the Actions cache, never committed)
+.transfer_alert_state.json

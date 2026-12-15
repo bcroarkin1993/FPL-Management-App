@@ -97,6 +97,25 @@ def _stub_lineup_xi():
 _stub_lineup_xi()
 
 
+#: The real transfer-risk map, for a test that wants it back.
+REAL_TRANSFER_MULTIPLIERS = None
+
+
+def _stub_transfer_multipliers():
+    """Scoring discounts ROS by transfer risk read from the news cache and the
+    live bootstrap. With memos disabled that would rebuild the whole map on
+    every `compute_player_scores` call, and read the developer's own news
+    cache. Tests see "nobody at risk"; a test of the discount passes its own
+    map to `analytics._apply_transfer_discount`."""
+    global REAL_TRANSFER_MULTIPLIERS
+    from scripts.common import transfer_risk_app
+    REAL_TRANSFER_MULTIPLIERS = transfer_risk_app.transfer_multipliers
+    transfer_risk_app.transfer_multipliers = lambda: {}
+
+
+_stub_transfer_multipliers()
+
+
 # =====================================================================
 # 2c. The element-id cross-check is network I/O too
 # =====================================================================

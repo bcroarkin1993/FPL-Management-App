@@ -45,6 +45,41 @@ jobs:
           FPL_DRAFT_LEAGUE_ID: ${{ secrets.FPL_DRAFT_LEAGUE_ID }}
         run: python -m scripts.common.waiver_alerts
 
+      # Transfer watch keeps a per-player state that must not be committed
+      # (this repo is public; the state would publish a roster), so it lives
+      # in the Actions cache: restore the newest, save a new one each run.
+      - name: Restore transfer watch state
+        uses: actions/cache/restore@v4
+        with:
+          path: .transfer_alert_state.json
+          key: transfer-alert-state-${{ github.run_id }}
+          restore-keys: transfer-alert-state-
+
+      - name: Run transfer watch
+        id: transfer_watch
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_MENTION_USER_ID: ${{ secrets.DISCORD_MENTION_USER_ID }}
+          DISCORD_MENTION_ROLE_ID: ${{ secrets.DISCORD_MENTION_ROLE_ID }}
+          FPL_TRANSFER_ALERTS_ENABLED: ${{ secrets.FPL_TRANSFER_ALERTS_ENABLED || 'false' }}
+          FPL_DRAFT_LEAGUE_ID: ${{ secrets.FPL_DRAFT_LEAGUE_ID }}
+          FPL_DRAFT_TEAM_ID: ${{ secrets.FPL_DRAFT_TEAM_ID }}
+          FPL_CLASSIC_TEAM_ID: ${{ secrets.FPL_CLASSIC_TEAM_ID }}
+        run: |
+          before=$(sha1sum .transfer_alert_state.json 2>/dev/null || true)
+          python -m scripts.common.transfer_alerts
+          after=$(sha1sum .transfer_alert_state.json 2>/dev/null || true)
+          if [ -n "$after" ] && [ "$before" != "$after" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+      # Only when the state moved: the check runs hourly inside a 15-minute
+      # schedule, and an unchanged state needs no new cache entry.
+      - name: Save transfer watch state
+        if: steps.transfer_watch.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .transfer_alert_state.json
+          key: transfer-alert-state-${{ github.run_id }}
+
       - name: Commit alert state changes
         run: |
           git config user.name "github-actions[bot]"

@@ -111,7 +111,10 @@ def fetch_player_transfer_news(player: str, team=None, timeout: int = 15) -> pd.
 
     Returns an empty frame with the expected columns on any failure — a news
     outage must never take a page down, matching the contract on
-    ``get_rotowire_article_updated``.
+    ``get_rotowire_article_updated``. A *failed* fetch is marked
+    ``attrs["failed"] = True`` so it can be told apart from a player with no
+    news: the batch must not cache it as "nothing to report" (a 429 from
+    Google News did exactly that, for six hours).
     """
     empty = pd.DataFrame(columns=NEWS_COLUMNS)
     if not player or not str(player).strip():
@@ -124,7 +127,9 @@ def fetch_player_transfer_news(player: str, team=None, timeout: int = 15) -> pd.
         root = ET.fromstring(resp.content)
     except (requests.RequestException, ET.ParseError, ValueError) as e:
         _logger.warning("Transfer news fetch failed for %s: %s", player, e)
-        return empty
+        failed = pd.DataFrame(columns=NEWS_COLUMNS)
+        failed.attrs["failed"] = True
+        return failed
 
     rows = []
     for item in root.findall(".//item"):
@@ -208,10 +213,13 @@ def fetch_transfer_news_batch(players, workers: int = DEFAULT_WORKERS,
             except Exception as e:  # fetch_player_transfer_news already guards, belt and braces
                 _logger.warning("Transfer news task failed for %s: %s", name, e)
                 df = pd.DataFrame(columns=NEWS_COLUMNS)
+                df.attrs["failed"] = True
 
             if not df.empty:
                 frames.append(df)
-            if on_result is not None:
+            # A failure is not "no news": never handed to on_result, so it is
+            # not cached as a success and the next scan retries it.
+            if on_result is not None and not df.attrs.get("failed"):
                 try:
                     on_result(name, df.to_dict("records"))
                 except Exception:

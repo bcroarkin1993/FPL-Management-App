@@ -14,6 +14,7 @@ interface Settings {
   discord: { mention_user_id: string; mention_role_id: string };
   deadline_alerts: Record<"draft" | "classic" | "trade", Deadline>;
   data_source_alerts: Record<"rotowire" | "ffp", { enabled: boolean }>;
+  transfer_alerts: { enabled: boolean };
 }
 interface Page extends Settings {
   alert_state: { season: string; stored_season: string | null; rotowire: number; ffp: number };
@@ -38,7 +39,8 @@ async function send<T>(url: string, body?: unknown): Promise<T> {
   return r.json() as Promise<T>;
 }
 
-const pick = (p: Page): Settings => ({ discord: p.discord, deadline_alerts: p.deadline_alerts, data_source_alerts: p.data_source_alerts });
+const pick = (p: Page): Settings => ({ discord: p.discord, deadline_alerts: p.deadline_alerts, data_source_alerts: p.data_source_alerts,
+  transfer_alerts: p.transfer_alerts ?? { enabled: false } });
 
 function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -161,6 +163,24 @@ function Editor({ p }: { p: Page }) {
               </div>
             </Card>
           ))}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <SectionTitle>Transfer watch</SectionTitle>
+        <Caption>Checked hourly by GitHub Actions. Posts when a player on your Draft roster or Classic squad moves up a level: linked, likely, very likely, or a move FPL has confirmed. It never repeats a level and never posts a fall.</Caption>
+        <div className="grid gap-3 lg:grid-cols-2">
+          <Card>
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-semibold">Your players' transfer risk</div>
+              <Toggle on={s.transfer_alerts.enabled} label="Transfer watch alerts"
+                onChange={(on) => setS({ ...s, transfer_alerts: { enabled: on } })} />
+            </div>
+            <Caption>Needs the FPL_DRAFT_TEAM_ID and FPL_CLASSIC_TEAM_ID repository secrets, so GitHub Actions knows whose roster to read.</Caption>
+            <div className="flex flex-wrap items-center gap-3">
+              <TestButton kind="transfer" mention={s.discord} disabled={noHook} />
+            </div>
+          </Card>
         </div>
       </div>
 

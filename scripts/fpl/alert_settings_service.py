@@ -46,6 +46,7 @@ def view() -> Dict[str, Any]:
             for k in DEADLINES},
         "data_source_alerts": {k: {"enabled": bool((s["data_source_alerts"].get(k) or {}).get("enabled", False))}
                                for k in ALERT_SOURCES},
+        "transfer_alerts": {"enabled": bool((s.get("transfer_alerts") or {}).get("enabled", False))},
         "alert_state": {
             "season": season,
             "stored_season": state.get("season") or None,
@@ -73,6 +74,7 @@ def save(payload: Dict[str, Any]) -> Dict[str, Any]:
             for k in DEADLINES},
         "data_source_alerts": {k: {"enabled": bool((payload.get("data_source_alerts") or {}).get(k, {}).get("enabled", False))}
                                for k in ALERT_SOURCES},
+        "transfer_alerts": {"enabled": bool((payload.get("transfer_alerts") or {}).get("enabled", False))},
         "alert_state": current.get("alert_state", DEFAULT_SETTINGS["alert_state"]),
     }
     if not save_settings(new):
@@ -121,6 +123,9 @@ def test_message(kind: str, mention_user: str = "", mention_role: str = "",
         return f"{mention}⏰ **[TEST]** FPL **Classic** deadline alert is working! (reminders: {reminders} before deadline)"
     if kind == "trade":
         return f"{mention}\U0001f91d **[TEST]** FPL **Draft trade** deadline alert is working! (reminders: {reminders} before deadline)"
+    if kind == "transfer":
+        return (f"{mention}\U0001f4f0 **[TEST]** Transfer watch is working: a player on your rosters "
+                "moving up a risk level will be posted here.")
     if kind in SOURCE_NAMES:
         return f"{mention}\U0001f4ca **[TEST]** {SOURCE_NAMES[kind]} data source alert is working!"
     raise KeyError(kind)
