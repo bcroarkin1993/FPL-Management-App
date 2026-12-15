@@ -35,3 +35,23 @@ def test_ledger_is_plausible_and_matches_fpl(ledgers, fmt):
     assert not issues, "\n".join(i.message for i in issues)
     # Every finished week is either scored or named as skipped.
     assert led["skipped"] == [] or set(led["skipped"]).isdisjoint(w["gw"] for w in led["weeks"])
+
+
+def test_live_trade_ideas_are_plausible():
+    """The Draft trade search on the real league yields submittable trades."""
+    import config
+    from scripts.common.data_validation import check_trade_ideas
+    from scripts.common.fpl_draft_api import (get_draft_transaction_window,
+                                              get_league_element_states)
+    from scripts.draft import week_service
+    lg, me, gw = config.FPL_DRAFT_LEAGUE_ID, config.FPL_DRAFT_TEAM_ID, config.CURRENT_GAMEWEEK
+    if not lg or not me:
+        pytest.skip("No Draft league configured")
+    try:
+        window = get_draft_transaction_window(lg)
+        states = get_league_element_states(lg)
+    except Exception as exc:
+        skip_if_unreachable(exc)
+        raise
+    ideas = week_service._trade_ideas(lg, me, gw, window, states)
+    assert check_trade_ideas(ideas) == []

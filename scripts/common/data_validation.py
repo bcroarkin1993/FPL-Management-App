@@ -59,6 +59,7 @@ __all__ = [
     "check_chip_definitions",
     "check_week_plan",
     "check_decision_ledger",
+    "check_trade_ideas",
     "check_return_watch",
     "format_issues",
     "raise_on_error",
@@ -4474,4 +4475,40 @@ def check_decision_ledger(weeks: Optional[Sequence[dict]]) -> List[Issue]:
                     % (gw, key, v, best),
                     "hindsight_best is not searching every legal XI, or the "
                     "two were scored on different results."))
+    return issues
+
+
+#: A trade lifting a best XI by more than this a gameweek means a rate was
+#: read as a season total, or two squads were mixed up.
+TRADE_IDEA_MAX_GAIN = 15.0
+
+
+def check_trade_ideas(ideas: Optional[Sequence[dict]]) -> List[Issue]:
+    """Assert each Draft trade idea is one FPL would accept and the numbers
+    are possible: identical position multisets on both sides, no player twice,
+    your gain in (0, ``TRADE_IDEA_MAX_GAIN``], theirs not negative."""
+    issues: List[Issue] = []
+    for i in ideas or []:
+        label = "Trade with %s" % i.get("opp_name")
+        send, recv = i.get("send") or [], i.get("receive") or []
+        if sorted(p.get("position") for p in send) != sorted(p.get("position") for p in recv):
+            issues.append(Issue("trade_ideas", "error",
+                                "%s swaps different positions" % label,
+                                "FPL rejects a Draft trade unless both sides "
+                                "carry the same positions."))
+        codes = [p.get("code") for p in send + recv]
+        if len(set(codes)) != len(codes):
+            issues.append(Issue("trade_ideas", "error",
+                                "%s names a player twice" % label,
+                                "The rosters were built from overlapping owners."))
+        gain, theirs = i.get("my_gain"), i.get("their_gain")
+        if gain is None or not (0 < gain <= TRADE_IDEA_MAX_GAIN):
+            issues.append(Issue("trade_ideas", "error",
+                                "%s gains your XI %s pts/GW" % (label, gain),
+                                "A per-gameweek rate was mixed with a horizon total."))
+        if theirs is not None and theirs < 0:
+            issues.append(Issue("trade_ideas", "error",
+                                "%s weakens their XI (%s)" % (label, theirs),
+                                "find_trade_ideas should never offer a trade "
+                                "the other manager loses on."))
     return issues

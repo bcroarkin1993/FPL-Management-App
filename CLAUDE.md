@@ -281,6 +281,8 @@ right.
   reads `lead_plan`; the one-week planner is only the fallback and the frontier.
   Horizon stays at 3 GWs (longer windows measured worse).
 - VORP does not belong in same-position claims (it cancels); it belongs in drafts.
+- **Draft My Week trade ideas** (`draft/trade_ideas.py`) compare each side's best XI in
+  expected points; one surfaces only if yours gains and theirs does not lose.
 
 → `docs/design/transfer-scoring.md`, `waiver-wire.md`
 

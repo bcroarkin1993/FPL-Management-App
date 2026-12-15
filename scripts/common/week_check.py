@@ -957,8 +957,15 @@ def build_trades_item(window: Optional[dict] = None,
                       deadline: Optional[datetime] = None,
                       pending_mine: int = 0,
                       approval_assumed: bool = False,
-                      now: Optional[datetime] = None) -> WeekItem:
+                      now: Optional[datetime] = None,
+                      ideas: Optional[list] = None) -> WeekItem:
     """The trade window, and whether any of your players are tied up in one.
+
+    ``ideas`` (`draft.trade_ideas.find_trade_ideas`) are trades that raise
+    your best XI in expected points without weakening theirs. The best one
+    leads the row as a warning (a suggestion, not an action: it needs the
+    other manager), the next two go in the detail. ``None`` means the search
+    did not run and adds nothing; ``[]`` means it ran and found none.
 
     There is no "offers made to you" endpoint wired into this app. The only
     pending-trade signal FPL publishes per player is `in_accepted_trade` on
@@ -1006,11 +1013,34 @@ def build_trades_item(window: Optional[dict] = None,
 
     verdict = "No trades of yours are pending."
     status = STATUS_OK
+    shuts = None
     if hours is not None and 0 < hours <= DEADLINE_SOON_HOURS:
         status = STATUS_WARN
-        verdict = "Trade window shuts %s." % _hours_phrase(hours)
+        shuts = "Trade window shuts %s." % _hours_phrase(hours)
+        verdict = shuts
+    evidence["ideas"] = None if ideas is None else len(ideas)
+    if ideas:
+        lead, rest = ideas[0], ideas[1:]
+        status = STATUS_WARN
+        verdict = "Worth proposing to %s: %s." % (lead["opp_name"], _trade_phrase(lead))
+        notes = ["Others: " + "; ".join("%s — %s" % (i["opp_name"], _trade_phrase(i))
+                                        for i in rest) + "."] if rest else []
+        notes += [n for n in (shuts, detail) if n]
+        detail = " ".join(notes)
+        evidence["idea"] = {"opp": lead["opp"], "my_gain": lead["my_gain"],
+                            "their_gain": lead["their_gain"]}
+    elif ideas == [] and status == STATUS_OK:
+        verdict += " No trade found that lifts your XI without weakening theirs."
     return WeekItem(key, title, status, verdict, detail=detail,
                     page=_TRADE_PAGE, section=SECTION_DRAFT, evidence=evidence)
+
+
+def _trade_phrase(idea: dict) -> str:
+    """"**A** + **B** for **C** + **D** (your XI +0.7 pts/GW, theirs +0.0)"."""
+    send = " + ".join("**%s**" % p["name"] for p in idea["send"])
+    recv = " + ".join("**%s**" % p["name"] for p in idea["receive"])
+    return ("%s for %s (your XI %+.1f pts/GW, theirs %+.1f)"
+            % (send, recv, idea["my_gain"], idea["their_gain"]))
 
 
 #: The Draft checklist's order. Deliberately not `ITEM_ORDER` with extras: the

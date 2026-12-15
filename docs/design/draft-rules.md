@@ -454,3 +454,29 @@ been established, so it is carried through unread rather than interpreted. A liv
 pins the type, so if FPL ever makes it what it sounds like, the failure is the prompt
 to work out what it means before anything starts trusting it.
 
+
+### Trades worth proposing (My Week, 2026-12-15)
+
+Nobody in the league had made a trade through GW15, though we had the deepest
+squad. `scripts/draft/trade_ideas.py` gives Draft My Week's Trades row a concrete
+proposal.
+
+- **It works in expected points, not trade value.** The Trade Analyzer's
+  `trade_value` is a composite percentile-style score. My Week instead compares
+  each team's **best legal XI** (`best_xi_index`) at `Proj_Next3 / 3` a gameweek,
+  before and after the trade. A proposal surfaces only if your XI gains at least
+  `MIN_GAIN_PER_GW` (0.5) **and theirs does not lose**. A trade the other manager
+  loses on should be refused, so it is not worth the message. That is the whole
+  acceptance model, and it is deliberately stricter than the Analyzer's.
+- 1-for-1 and 2-for-2 trades only, with identical position multisets. Players
+  `in_accepted_trade` are excluded. It keeps the best idea per opponent and shows
+  the top three.
+- Rosters come from element-status `owner` (an entry id), translated through
+  `code_maps().draft_id_to_code`, so no name is matched. The search is pruned to
+  trades where something you receive out-rates the starter it would replace, and
+  takes about 4s on the live league.
+- The row is a **warning, not an action**: it needs the other manager. `None` (the
+  search could not run) adds nothing; `[]` says no such trade exists. Pending
+  trades of yours still lead the row.
+- `data_validation.check_trade_ideas` checks the positions match, no player
+  appears twice, and the gain is between 0 and 15 a gameweek.

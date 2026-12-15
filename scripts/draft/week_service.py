@@ -33,13 +33,16 @@ from scripts.common.fpl_draft_api import (
     get_current_gameweek,
     get_draft_transaction_window,
     get_gameweek_fixtures,
+    get_draft_league_details,
     get_league_element_states,
     get_league_player_ownership,
     get_league_waiver_order,
     get_team_actual_lineup,
     get_team_composition_for_gameweek,
     requires_trade_approval,
+    trades_allowed,
 )
+from scripts.common.element_ids import code_maps
 from scripts.common.optimization import best_xi_index
 from scripts.common.fpl_classic_api import get_classic_bootstrap_static
 from scripts.common.memo import memo
@@ -402,6 +405,29 @@ def _trade_deadline(gw, trades_code):
         return None, True
 
 
+def _trade_ideas(league_id, team_id, gw, window, states):
+    """`trade_ideas.find_trade_ideas` for your team, or None if it could not
+    run (trades off, no element states, no code map, no projections). None
+    adds nothing to the row; it never reads as "no trade worth making"."""
+    if not trades_allowed((window or {}).get("trades")) or not states:
+        return None
+    try:
+        from scripts.draft import trade_ideas
+        d2c = code_maps().draft_id_to_code
+        players = trade_ideas.player_frame(blended_pool(int(gw), config.ROTOWIRE_URL))
+        if not d2c or players.empty:
+            return None
+        details = get_draft_league_details(league_id) or {}
+        names = {int(e["entry_id"]): e.get("entry_name", "")
+                 for e in details.get("league_entries", []) if e.get("entry_id") is not None}
+        return trade_ideas.find_trade_ideas(
+            players, trade_ideas.rosters_from_states(states, d2c), int(team_id),
+            excluded=trade_ideas.excluded_codes(states, d2c), names=names)
+    except Exception as exc:
+        _logger.warning("Could not search for trade ideas: %s", exc)
+        return None
+
+
 def _my_pending_trades(states, roster):
     """How many of *your* players sit inside an accepted trade.
 
@@ -558,7 +584,8 @@ def _assemble(league_id, team_id, current_gw, claim_state, confirmed=False,
             pool_size=claim_state.get("pool"),
             reason=claim_state.get("reason", "")),
         trades=week_check.build_trades_item(
-            window, trade_deadline, _my_pending_trades(states, roster), assumed),
+            window, trade_deadline, _my_pending_trades(states, roster), assumed,
+            ideas=_trade_ideas(league_id, team_id, current_gw, window, states)),
     )
     size = 0 if roster is None else len(roster)
     return (items, size, set_total is not None,
