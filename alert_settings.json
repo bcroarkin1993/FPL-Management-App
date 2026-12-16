@@ -36,9 +36,12 @@
       "enabled": true
     }
   },
+  "transfer_alerts": {
+    "enabled": false
+  },
   "alert_state": {
     "season": "2026/27",
-    "last_rotowire_alert_gw": 15,
+    "last_rotowire_alert_gw": 16,
     "last_ffp_alert_gw": 0
   }
 }
