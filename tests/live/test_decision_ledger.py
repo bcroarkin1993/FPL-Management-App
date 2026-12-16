@@ -57,6 +57,30 @@ def test_live_trade_ideas_are_plausible():
     assert check_trade_ideas(ideas) == []
 
 
+def test_live_trade_analyzer_proposals_are_plausible():
+    """The Trade Analyzer's XI-ranked proposals on the real league are
+    submittable, best first, and never weaken the other side."""
+    import config
+    from scripts.common.data_validation import check_trade_ideas
+    from scripts.common.fpl_draft_api import get_league_element_states
+    from scripts.draft import trade_service
+    lg, me, gw = config.FPL_DRAFT_LEAGUE_ID, config.FPL_DRAFT_TEAM_ID, config.CURRENT_GAMEWEEK
+    if not lg or not me:
+        pytest.skip("No Draft league configured")
+    try:
+        states = get_league_element_states(lg)
+    except Exception as exc:
+        skip_if_unreachable(exc)
+        raise
+    out = trade_service.xi_proposals(lg, int(me), gw, states, ["1-for-1", "2-for-2"])
+    assert out["status"] == "ok", out.get("reason")
+    props = out["proposals"]
+    assert check_trade_ideas(props) == []
+    gains = [p["my_gain"] for p in props]
+    assert gains == sorted(gains, reverse=True)
+    assert set(out["opponents"]) == {p["opp"] for p in props}
+
+
 def test_live_h2h_pick_is_plausible():
     """The Classic H2H P(win) comparison on the real league is possible."""
     from scripts.classic import h2h_lineup, week_service

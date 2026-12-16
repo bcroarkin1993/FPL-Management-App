@@ -279,8 +279,10 @@ right.
 - VORP does not belong in same-position claims (it cancels); it belongs in drafts.
 - **Classic H2H lineup by P(win)** (`classic/h2h_lineup.py`) works on the *differential*
   (shared players cancel) and only adds a suggestion; the Lineup row stays expected points.
-- **Draft My Week trade ideas** (`draft/trade_ideas.py`) compare each side's best XI in
-  expected points; one surfaces only if yours gains and theirs does not lose.
+- **Draft trade proposals** (`draft/trade_ideas.py`) compare each side's best XI in
+  expected points; one surfaces only if yours gains and theirs does not lose. My Week
+  and the Trade Analyzer (`trade_service.xi_proposals`) share the engine and its inputs
+  (`xi_trade_inputs`); `trade_value` only drives Explore and Buy low / Sell high.
 
 → `docs/design/transfer-scoring.md`, `waiver-wire.md`
 

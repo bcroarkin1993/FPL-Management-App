@@ -69,20 +69,27 @@ def analysis(team_id: Optional[int] = None, types: str = "1-for-1,2-for-2",
              w_season: float = Query(0.30, ge=0, le=1), w_regr: float = Query(0.25, ge=0, le=1),
              w_form: float = Query(0.20, ge=0, le=1), w_fdr: float = Query(0.15, ge=0, le=1),
              w_minutes: float = Query(0.10, ge=0, le=1)) -> dict:
-    """Your positional profile, the recommended proposals and the regression
-    watch, for the trade types and weights asked for."""
+    """Your positional profile, the proposals and the regression watch.
+
+    Proposals are ranked by the gain to your best XI in expected points a
+    gameweek, and never weaken theirs (``svc.xi_proposals``, the engine Draft
+    My Week uses). The weights only shape the regression watch and Explore.
+    """
     ctx = _context()
     team_id = _team(ctx, team_id)
     a = _analysis(ctx, fdr_weeks or config.UPCOMING_WEEKS_DEFAULT,
                   _weights(w_season, w_regr, w_form, w_fdr, w_minutes))
     trade_types = [t for t in types.split(",") if t in svc.TRADE_TYPES]
-    rec = svc.recommended(team_id, a, trade_types, ctx["trades_code"])
+    xi = svc.xi_proposals(int(config.FPL_DRAFT_LEAGUE_ID), team_id, config.CURRENT_GAMEWEEK,
+                          ctx.get("states") or {}, trade_types)
     reg = svc.regression_watch(team_id, a["rosters"])
     return jsonable({
         "team_id": team_id, "stats_error": a["stats_error"], "excluded": a["excluded"],
         "profile": svc.positional_profile(team_id, a),
-        "proposals": [svc.proposal_card(p) for p in rec["proposals"]],
-        "total_found": rec["total_found"],
+        "proposals_status": xi["status"], "proposals_reason": xi.get("reason"),
+        "proposals": xi["proposals"],
+        "opponent_notes": {str(k): v for k, v in xi["opponents"].items()},
+        "total_found": len(xi["proposals"]),
         "regression": {"any_players": reg["any_players"],
                        "buy_low": None if reg["buy_low"] is None else table(reg["buy_low"]),
                        "sell_high": None if reg["sell_high"] is None else table(reg["sell_high"]),

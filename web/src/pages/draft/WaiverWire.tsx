@@ -15,6 +15,9 @@ import { nameMatches, uniqueSorted } from "../../lib/search";
 import StyledTable, { pyFormats } from "../../components/StyledTable";
 import Chart from "../../components/Chart";
 import { Caption, Md, Notice, QueryState, SectionTitle, Skeleton } from "../../components/ui";
+import {
+  Chip, CopyButton, MoveCard, MoveLine, PageHeader, PRIMARY_BTN, QUIET_BTN, StatusStrip, type Note, type Tone,
+} from "../../components/decision";
 
 type Msg = { kind: string; text: string };
 interface Context {
@@ -38,7 +41,7 @@ interface Card {
   lane: string; position: string; badge: string; badge_title: string; urgency: string | null;
   outlook: { band: string; label: string } | null; outlook_reason: string | null;
   drop: Side; add: Side; mgw_label: string; rationale: string;
-  blocker: { firm: boolean; text: string } | null; thin: string | null; release: { text: string } | null;
+  blocker: { firm: boolean; text: string } | null; thin: string | null; release: { cost: number; text: string } | null;
 }
 interface Plan { title: string; caption: string; rows: { priority: number; drop: string; add: string; add_team: string; outlook: string }[] }
 type Suggestions =
@@ -59,8 +62,6 @@ type Board =
 interface ReturnCard { player: string; team: string; position: string; band: string; band_label: string; top_pct: number; urgency: string; urgency_tone: string; detail: string[] }
 type Activity = { available: false } | { available: true; summary: Table; totals: { free: number; accepted: number; failed: number }; history: Table };
 
-const TONES: Record<string, string> = { green: "#4ecca3", blue: "#3498db", orange: "#ff9800", purple: "#9b7fd4" };
-const OUTLOOK: Record<string, [string, string]> = { likely: ["#1a472a", "#4ecca3"], contested: ["#4a3a12", "#f0c040"], long_shot: ["#4a1f1f", "#ff8080"] };
 const BAND: Record<string, [string, string]> = { cleared: ["#1a472a", "#4ecca3"], imminent: ["#4a3a12", "#f0c040"], watch: ["#2a2a3e", "#9aa0b4"] };
 const URGENCY: Record<string, string> = { overdue: "#ff8080", now: "#f0c040", later: "#4ecca3" };
 const LEVEL: Record<string, string> = { Critical: "#dc3545", Low: "#ff9800", Adequate: "#4ecca3" };
@@ -69,11 +70,7 @@ const LABEL_TO_CODE: Record<string, string> = { GK: "G", DEF: "D", MID: "M", FWD
 export default function WaiverWire() {
   const ctxQ = useQuery({ queryKey: ["waivers", "context"], queryFn: () => get<Context>("/api/draft/waivers/context") });
   return (
-    <div className="mx-auto max-w-[1400px] space-y-5">
-      <div>
-        <h1 className="text-3xl font-bold">🔁 Waiver Wire Assistant</h1>
-        <p className="text-sm text-muted">Blends weekly projections, recent form, fixture difficulty, and injury status to suggest transfers.</p>
-      </div>
+    <div className="mx-auto max-w-[1216px] space-y-5">
       <QueryState q={ctxQ} loading="Reading the league's waiver state…">
         {(ctx) => <Page ctx={ctx} />}
       </QueryState>
@@ -89,6 +86,7 @@ function Page({ ctx }: { ctx: Context }) {
   const [lookahead, setLookahead] = useState(ctx.defaults.lookahead);
   const [formWeeks, setFormWeeks] = useState(ctx.defaults.form_weeks);
   const [hideLocked, setHideLocked] = useState(false);
+  const [settings, setSettings] = useState(false);
   const base = `team_id=${team ?? ""}&lookahead=${lookahead}&form_weeks=${formWeeks}`;
   const codes = positions.map((p) => LABEL_TO_CODE[p]).filter(Boolean).join(",");
 
@@ -105,176 +103,129 @@ function Page({ ctx }: { ctx: Context }) {
     enabled: boardQ.isSuccess,
     placeholderData: keepPreviousData,
   });
+  const board = boardQ.data?.status === "ok" ? (boardQ.data as Extract<Board, { status: "ok" }>) : null;
+  const sugg = suggQ.data && suggQ.data.status === "ok" && "hold" in suggQ.data ? suggQ.data : null;
+  const notes: Note[] = [];
+  if (ctx.ownership_error) notes.push({ kind: "warning", text: `Unable to load league ownership: ${ctx.ownership_error}` });
+  if (boardQ.data) for (const n of boardQ.data.notes) notes.push({ kind: n.kind === "error" ? "warning" : "info", text: n.text });
+  if (board?.ffp) notes.push({ kind: board.ffp.kind === "warning" ? "warning" : "caption", text: board.ffp.text });
+  if (sugg?.note) notes.push({ kind: "caption", text: sugg.note });
+  if (ctx.queue) {
+    notes.push({ kind: "caption", text: ctx.queue.caption });
+    if (ctx.queue.stats_line) notes.push({ kind: "caption", text: ctx.queue.stats_line });
+  }
 
   return (
     <>
-      {ctx.ownership_error && <Notice kind="warning" text={`Unable to load league ownership: ${ctx.ownership_error}`} />}
-      {ctx.window_cards && (
-        <div className="grid grid-cols-4 gap-3">
-          {ctx.window_cards.map((c) => (
-            <div key={c.label} className="card items-center text-center">
-              <div className="text-xl">{c.icon}</div>
-              <div className="font-bold" style={{ color: TONES[c.tone] }}>{c.value}</div>
-              <div className="text-sm">{c.label}</div>
-              <div className="text-xs text-dim">{c.note}</div>
-            </div>
-          ))}
-        </div>
-      )}
-      {ctx.queue && <Queue q={ctx.queue} />}
+      <PageHeader context={`Draft · Gameweek ${board?.current_gw ?? ctx.waiver_gw ?? "…"}${board ? ` · ${board.team_name}` : ""}`} title="Waiver Wire">
+        <label className="flex flex-col gap-1 text-xs text-muted">Team
+          <select value={String(team ?? "")} onChange={(e) => setTeam(Number(e.target.value))} className="min-h-11 rounded-lg border border-border bg-strip px-3 text-base text-text">
+            {ctx.teams.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+          </select>
+        </label>
+        <button onClick={() => setSettings(!settings)} aria-expanded={settings} className={QUIET_BTN + " min-h-11"}>Settings</button>
+      </PageHeader>
 
-      <section className="space-y-3">
-        <SectionTitle>Transfer Suggestions</SectionTitle>
-        <div className="flex flex-wrap items-end gap-4 text-sm">
-          <Select label="Your Team" value={String(team ?? "")} onChange={(v) => setTeam(Number(v))} options={ctx.teams.map((t) => [String(t.id), t.label])} />
+      {settings && (
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-3 rounded-xl border border-border bg-strip px-4 py-3 text-sm">
           <Select label="Show" value={view} onChange={setView} options={ctx.views.map((v) => [v, v])} />
           <Select label="Hold for" value={hold} onChange={setHold} options={ctx.holds.map((v) => [v, v])} />
+          <label className="flex flex-col gap-1 text-xs text-muted">Fixture lookahead (GWs)
+            <input type="number" min={1} max={8} value={lookahead} onChange={(e) => setLookahead(Number(e.target.value))} className="min-h-10 w-20 rounded-lg border border-border bg-panel px-2 text-base text-text" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted">Form lookback (GWs)
+            <input type="number" min={1} max={5} value={formWeeks} onChange={(e) => setFormWeeks(Number(e.target.value))} className="min-h-10 w-20 rounded-lg border border-border bg-panel px-2 text-base text-text" />
+          </label>
+          <label className="flex min-h-10 items-center gap-2" title="Locked players cannot be picked up until the next waiver deadline. They are never suggested as transfers.">
+            <input type="checkbox" checked={hideLocked} onChange={(e) => setHideLocked(e.target.checked)} /> Hide locked players
+          </label>
           <div>
             <div className="mb-1 text-xs text-muted">Suggest for positions</div>
             <Chips options={ctx.positions} value={positions} onChange={setPositions} />
           </div>
+          <Caption>Hold cards weigh rest-of-season value; Rent cards this gameweek only. Scores are positional percentiles (0–1) against the full FPL pool.</Caption>
         </div>
-        <details className="rounded-lg border border-border px-3 py-2 text-sm">
-          <summary className="cursor-pointer font-semibold">Filters</summary>
-          <div className="mt-2 flex flex-wrap items-center gap-5">
-            <label className="flex items-center gap-2">Upcoming GWs to average FDR
-              <input type="number" min={1} max={8} value={lookahead} onChange={(e) => setLookahead(Number(e.target.value))} className="w-14 rounded border border-border bg-panel px-1" />
-            </label>
-            <label className="flex items-center gap-2">Form lookback GWs
-              <input type="number" min={1} max={5} value={formWeeks} onChange={(e) => setFormWeeks(Number(e.target.value))} className="w-14 rounded border border-border bg-panel px-1" />
-            </label>
-            <label className="flex items-center gap-2" title="Locked players cannot be picked up until the next waiver deadline. They are never suggested as transfers.">
-              <input type="checkbox" checked={hideLocked} onChange={(e) => setHideLocked(e.target.checked)} /> Hide locked players
-            </label>
-          </div>
-          <Caption>Scores use positional percentiles (0-1) against the full FPL pool. A score of 0.85 = top 15% at this position. Weights auto-adjust by gameweek.</Caption>
-        </details>
-        <Caption>Ownership snapshot: {ctx.owned_names} owned player names found.</Caption>
+      )}
 
-        {boardQ.isPending ? (
-          <Skeleton label="Building the claim board — about fifteen seconds cold, instant after that…" />
-        ) : boardQ.isError ? (
-          <Notice kind="warning" text={(boardQ.error as Error).message} />
-        ) : boardQ.data.status !== "ok" ? (
-          <>{boardQ.data.notes.map((n, i) => <Notice key={i} kind={n.kind === "error" ? "warning" : "info"} text={n.text} />)}</>
-        ) : (
-          <>
-            {boardQ.data.notes.map((n, i) => <Notice key={i} kind={n.kind === "error" ? "warning" : "info"} text={n.text} />)}
-            {"ffp" in boardQ.data && boardQ.data.ffp && (boardQ.data.ffp.kind === "warning" ? <Notice kind="warning" text={boardQ.data.ffp.text} /> : <Caption><Md text={boardQ.data.ffp.text} /></Caption>)}
-            {!positions.length ? (
-              <Notice kind="info" text="Select at least one position above to see transfer suggestions." />
-            ) : (
-              <QueryState q={suggQ} loading="Searching the pool…">{(s) => <SuggestionsView s={s} />}</QueryState>
-            )}
-          </>
-        )}
-      </section>
+      <WindowBand ctx={ctx} claims={sugg ? sugg.hold.length + sugg.rent.length : null} notes={notes} />
 
-      {boardQ.data?.status === "ok" && <BoardSections b={boardQ.data as Extract<Board, { status: "ok" }>} />}
+      {boardQ.isPending ? (
+        <Skeleton label="Building the claim board — about fifteen seconds cold, instant after that…" />
+      ) : boardQ.isError ? (
+        <Notice kind="warning" text={(boardQ.error as Error).message} />
+      ) : !board ? null : !positions.length ? (
+        <Notice kind="info" text="Select at least one position under Settings to see claim suggestions." />
+      ) : (
+        <QueryState q={suggQ} loading="Searching the pool…">{(s) => <Lanes s={s} />}</QueryState>
+      )}
+
+      {board && <BoardSections b={board} />}
       <ActivitySection />
     </>
   );
 }
 
-function Select({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: [string, string][] }) {
+/** Deadline, your place in the queue, and how many claims are ready. */
+function WindowBand({ ctx, claims, notes }: { ctx: Context; claims: number | null; notes: Note[] }) {
+  const deadline = ctx.window_cards?.find((c) => c.label === "Next deadline");
+  const rows = ctx.queue?.rows ?? [];
+  const mine = rows.find((r) => r.mine);
   return (
-    <label className="flex flex-col gap-1">
-      <span className="text-xs text-muted">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="rounded-md border border-border bg-panel px-2 py-1.5">
-        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
-    </label>
-  );
-}
-
-function Chips({ options, value, onChange }: { options: string[]; value: string[]; onChange: (v: string[]) => void }) {
-  return (
-    <div className="flex flex-wrap gap-1">
-      {options.map((o) => {
-        const on = value.includes(o);
-        return (
-          <button key={o} onClick={() => onChange(on ? value.filter((x) => x !== o) : [...value, o])}
-            className={`rounded border px-2 py-0.5 text-xs ${on ? "border-accent-alt text-accent-alt" : "border-border text-muted hover:text-text"}`}>
-            {o}
-          </button>
-        );
-      })}
+    <div className="space-y-2">
+      <div className="grid overflow-hidden rounded-2xl border border-border bg-strip md:grid-cols-3">
+        <div className="border-b border-border px-5 py-4 md:border-b-0 md:border-r">
+          <div className="text-xs text-muted">{ctx.free_agency ? "Free agency open · next deadline" : "Waivers process"}</div>
+          <div className="mt-0.5 font-display text-[22px] font-bold">{deadline?.value ?? "—"}</div>
+          <div className="text-[13px] text-[#ffcc66]">{deadline?.note ?? "Deadline unavailable"}</div>
+        </div>
+        <div className="border-b border-border px-5 py-4 md:border-b-0 md:border-r" title={ctx.queue?.caption}>
+          <div className="text-xs text-muted">{ctx.free_agency ? "Next round's waiver order" : "Your place in the queue"}</div>
+          {rows.length ? (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {rows.map((r) => r.mine
+                ? <span key={r.pick} className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-[13px] font-bold text-[#062a19]" title="You">{r.pick}</span>
+                : <span key={r.pick} title={`${r.pick}. ${r.team}`} className={`h-[22px] w-[22px] rounded-full ${mine && r.pick < mine.pick ? "bg-[#3a4356]" : "border border-[#2a3142] bg-[#1c2230]"}`} />)}
+              <span className="ml-1.5 text-[13px] text-muted">of {rows.length}</span>
+            </div>
+          ) : <div className="mt-1 text-sm text-muted">Waiver order unavailable</div>}
+        </div>
+        <div className="px-5 py-4">
+          <div className="text-xs text-muted">Ready to claim</div>
+          <div className="mt-0.5 font-display text-[22px] font-bold">{claims == null ? "…" : claims === 0 ? "Nothing worth it" : `${claims} claim${claims !== 1 ? "s" : ""}`}</div>
+        </div>
+      </div>
+      <StatusStrip cells={[]} notes={notes} />
     </div>
   );
 }
 
-function Details({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <details className="rounded-lg border border-border px-3 py-2 text-sm">
-      <summary className="cursor-pointer font-semibold">{title}</summary>
-      <div className="mt-2 space-y-2">{children}</div>
-    </details>
-  );
+function outlookChip(c: Card) {
+  if (!c.outlook) return null;
+  const tone: Tone = c.outlook.band === "likely" ? "gain" : c.outlook.band === "contested" ? "warn" : "bad";
+  return <Chip tone={tone} title={c.outlook_reason ?? undefined}>{c.outlook.label}</Chip>;
 }
 
-function Queue({ q }: { q: NonNullable<Context["queue"]> }) {
-  return (
-    <Details title={q.title}>
-      <div className="card !p-2">
-        {q.rows.map((r) => (
-          <div key={r.pick} className="px-2 py-1" style={{ color: r.mine ? "#4ecca3" : undefined }}>
-            <b>{r.pick}.</b> {r.team}{r.mine ? " ← you" : ""}
-          </div>
-        ))}
-      </div>
-      <Caption><Md text={q.caption} /></Caption>
-      {q.stats_line && <Caption><Md text={q.stats_line} /></Caption>}
-    </Details>
-  );
-}
-
-function SuggestionsView({ s }: { s: Suggestions }) {
+function Lanes({ s }: { s: Suggestions }) {
   if (s.status !== "ok" || !("hold" in s)) return <>{(s as { notes: Msg[] }).notes?.map((n, i) => <Notice key={i} kind="info" text={n.text} />)}</>;
-  const both = s.hold.length > 0 && s.rent.length > 0;
   if (!s.hold.length && !s.rent.length)
-    return <Notice kind="info" text="No beneficial transfers found. Your roster looks strong at all positions." />;
+    return <Notice kind="success" text="No claim is worth making: your roster beats everything claimable at the selected positions." />;
   return (
     <div className="space-y-3">
-      {s.note && <Caption><Md text={s.note} /></Caption>}
-      {s.hold.length > 0 && (
-        <>
-          {both && (
-            <>
-              <h5 className="font-semibold">📌 Hold — rest-of-season upgrades</h5>
-              <Caption>Ranked on durable value, so a player with a thin season behind him ranks low here even when he is this week's best play. That is what the rental lane below is for.</Caption>
-            </>
-          )}
-          {s.hold.map((c, i) => <SuggestionCard key={`h${i}`} c={c} />)}
-        </>
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)]">
+        <Lane title="Hold" sub="Upgrades for the rest of the season" cards={s.hold}
+          empty="No rest-of-season upgrade on the wire." />
+        <Lane title="Rent" sub="This week only, charged just for who you release" cards={s.rent} rent
+          empty="No one-week rental clears its release cost." />
+        <ClaimOrder plans={s.plans} />
+      </div>
+      {s.hold.length > 0 && s.rent.length > 0 && (
+        <Caption>Hold and Rent can want the same roster slot, so treat them as alternatives, not one plan. A rental is ranked on this gameweek's projection and charged only for the player you release: the one you claim goes back on the wire next week.</Caption>
       )}
-      {s.rent.length > 0 && (
-        <>
-          {both && (
-            <>
-              <h5 className="font-semibold">⚡ Rent — just this week</h5>
-              <Caption><Md text="Ranked on **this gameweek's** projection, and charged only for the player you release: the one you claim goes back on the wire next week, so his own future never enters. **Release cost** is what dropping your player actually costs once the wire's replacement is counted — at or near zero means someone of his standard is claimable at that position, so the rental is close to free. The two lanes can want the same roster slot, so treat them as alternatives rather than a combined plan." /></Caption>
-            </>
-          )}
-          {s.rent.map((c, i) => <SuggestionCard key={`r${i}`} c={c} />)}
-        </>
-      )}
-      {s.plans.map((p) => (
-        <Details key={p.title} title={p.title}>
-          <Caption><Md text={p.caption} /></Caption>
-          <div className="card !p-2">
-            {p.rows.map((r) => (
-              <div key={r.priority} className="px-2 py-1">
-                <b>{r.priority}.</b> Drop {r.drop} → claim <b>{r.add}</b> ({r.add_team}){r.outlook && <span className="text-dim"> ({r.outlook})</span>}
-              </div>
-            ))}
-          </div>
-        </Details>
-      ))}
       {s.debug && (
-        <Details title="Transfer Analysis">
-          <Caption>Shows how each position was evaluated. Gap = best available adj. score − worst roster adj. score. Adj. score = raw score × injury multiplier. 🚫 = passed score threshold but vetoed by sanity check (ADD worse on raw metrics).</Caption>
-          {s.debug.locked_excluded > 0 && <Caption>🔒 {s.debug.locked_excluded} locked player(s) were excluded from consideration — they were recently dropped or added and only become claimable at the next waiver deadline.</Caption>}
-          {s.debug.unavailable_excluded > 0 && <Caption>🚑 {s.debug.unavailable_excluded} player(s) were excluded as unable to play — injured, suspended or unavailable.</Caption>}
+        <Details title="How each position was judged">
+          <Caption>Gap = best available adj. score − worst roster adj. score. Adj. score = raw score × injury multiplier. 🚫 = passed the score threshold but vetoed by the sanity check (the ADD is worse on raw metrics).</Caption>
+          {s.debug.locked_excluded > 0 && <Caption>{s.debug.locked_excluded} locked player(s) were excluded: recently dropped or added, claimable only at the next waiver deadline.</Caption>}
+          {s.debug.unavailable_excluded > 0 && <Caption>{s.debug.unavailable_excluded} player(s) were excluded as unable to play: injured, suspended or unavailable.</Caption>}
           <Caption><Md text="A player missing from the lists below was **never evaluated**, which is not the same as rejected." /></Caption>
           {s.debug.sections.map((sec) => (
             <div key={sec.label}>
@@ -289,40 +240,113 @@ function SuggestionsView({ s }: { s: Suggestions }) {
   );
 }
 
-function SuggestionCard({ c }: { c: Card }) {
-  const side = (s: Side, label: string, colour: string, right = false) => (
-    <div className={`flex-1 ${right ? "text-right" : ""}`}>
-      <div className="text-xs font-bold" style={{ color: colour }}>{label}</div>
-      <div className="font-bold">{s.player} ({s.team})</div>
-      <div className="text-sm text-[#999]">
-        {label === "DROP" ? `Keep: ${s.value}` : `Score: ${s.value}`} • GW:{" "}
-        {s.proj != null ? `${s.proj.toFixed(1)} pts` : <span className="text-[#e67e22]">No proj</span>}
-        {s.mgw != null && ` • ${c.mgw_label}: ${s.mgw.toFixed(1)}`} • Season: {String(s.season_pts)} pts
-        {label === "ADD" && ` • Form: ${String(s.form)}`} • {s.injury}
+function Lane({ title, sub, cards, rent = false, empty }: { title: string; sub: string; cards: Card[]; rent?: boolean; empty: string }) {
+  return (
+    <section className="flex min-w-0 flex-col gap-3">
+      <div>
+        <h2 className="font-display text-[22px] font-bold">{title}</h2>
+        <div className="text-[13px] text-muted">{sub}</div>
       </div>
+      {!cards.length ? <div className="rounded-xl border border-dashed border-border px-4 py-5 text-sm text-muted">{empty}</div>
+        : cards.map((c, i) => <SuggestionCard key={i} c={c} rent={rent} />)}
+    </section>
+  );
+}
+
+function SuggestionCard({ c, rent }: { c: Card; rent: boolean }) {
+  const pts = (v: number | null) => v == null ? <span className="text-[#e67e22]">no proj</span> : v.toFixed(1);
+  return (
+    <MoveCard variant={rent ? "rent" : "default"}
+      chips={<>
+        <Chip tone="muted">{c.position}</Chip>
+        {c.urgency && <Chip tone={c.urgency === "URGENT" ? "bad" : "warn"}>{c.urgency.toLowerCase().replace(/^\w/, (x) => x.toUpperCase())}</Chip>}
+      </>}
+      right={rent && c.release ? <Chip tone="plan" title={c.release.text}>Release cost {c.release.cost.toFixed(2)}</Chip> : outlookChip(c)}
+      move={<MoveLine out={c.drop.player} outSub={c.drop.team} into={c.add.player} intoSub={c.add.team} />}
+      figures={<>
+        <span title={c.badge_title}>Gain <b className="text-accent">{c.badge}</b></span>
+        <span>This GW {pts(c.drop.proj)} → <b className="text-text">{pts(c.add.proj)}</b></span>
+        {c.add.mgw != null && <span>{c.mgw_label} {c.drop.mgw?.toFixed(1) ?? "—"} → <b className="text-text">{c.add.mgw.toFixed(1)}</b></span>}
+      </>}
+      reason={c.rationale}
+      notes={(c.blocker || c.thin || c.outlook_reason || (rent && c.release)) && (
+        <div className="space-y-1 border-t border-border pt-2 text-xs">
+          {c.blocker && <div style={{ color: c.blocker.firm ? "#8ab4f8" : "#e0a33e" }}>{c.blocker.text}</div>}
+          {c.thin && <div className="text-[#e0a33e]">{c.thin}</div>}
+          {rent && c.release && <div className="text-[#8ab4f8]">{c.release.text}</div>}
+          {c.outlook_reason && <div className="text-muted">{rent && c.outlook ? `${c.outlook.label}: ` : ""}{c.outlook_reason}</div>}
+        </div>
+      )}
+    />
+  );
+}
+
+/** The order to enter claims on FPL, per lane, with a copy button. */
+function ClaimOrder({ plans }: { plans: Plan[] }) {
+  if (!plans.length) {
+    return (
+      <aside className="rounded-2xl border border-border bg-strip p-5 text-sm text-muted">
+        <div className="mb-1 font-semibold text-text">Your claim order</div>
+        With fewer than two moves in a lane there is no order to plan: enter the claim as shown.
+      </aside>
+    );
+  }
+  return (
+    <aside className="flex flex-col gap-4 rounded-2xl border border-gain-line bg-gain-bg p-5">
+      {plans.map((p) => {
+        const text = p.rows.map((r) => `${r.priority}. Claim ${r.add} (${r.add_team}), drop ${r.drop}`).join("\n");
+        return (
+          <div key={p.title} className="flex flex-col gap-2.5">
+            <div className="text-sm font-semibold text-gain-text">{p.title}</div>
+            {p.rows.map((r) => (
+              <div key={r.priority} className="flex items-baseline gap-2.5 text-[15px]">
+                <b className="w-5 shrink-0 text-accent">{r.priority}</b>
+                <span>Claim <b>{r.add}</b> <span className="text-muted">{r.add_team}</span>, drop {r.drop}
+                  {r.outlook && <span className="text-xs text-muted"> · {r.outlook}</span>}</span>
+              </div>
+            ))}
+            <details className="text-xs text-muted"><summary className="cursor-pointer">Why this order</summary><div className="mt-1"><Md text={p.caption} /></div></details>
+            <CopyButton text={text} label="Copy claim order" className={PRIMARY_BTN} />
+          </div>
+        );
+      })}
+    </aside>
+  );
+}
+
+function Select({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: [string, string][] }) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-xs text-muted">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="min-h-10 rounded-lg border border-border bg-panel px-2 text-base">
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function Chips({ options, value, onChange }: { options: string[]; value: string[]; onChange: (v: string[]) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {options.map((o) => {
+        const on = value.includes(o);
+        return (
+          <button key={o} aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== o) : [...value, o])}
+            className={`min-h-9 rounded-full px-3.5 text-[13px] font-semibold ${on ? "bg-[#1f2a3d] text-[#f4f6fa]" : "border border-border text-muted hover:text-text"}`}>
+            {o}
+          </button>
+        );
+      })}
     </div>
   );
+}
+
+function Details({ title, children, open }: { title: string; children: React.ReactNode; open?: boolean }) {
   return (
-    <div className="card">
-      <div className="mb-2 flex justify-between">
-        <div className="flex flex-wrap gap-2">
-          <span className="rounded-full bg-[#0f3460] px-3 py-0.5 text-sm font-bold">{c.position}</span>
-          {c.urgency && <span className="rounded-full px-3 py-0.5 text-sm font-bold text-white" style={{ background: c.urgency === "URGENT" ? "#dc3545" : "#ff9800" }}>{c.urgency}</span>}
-          {c.outlook && <span className="rounded-full px-3 py-0.5 text-sm font-bold" style={{ background: OUTLOOK[c.outlook.band]?.[0], color: OUTLOOK[c.outlook.band]?.[1] }}>{c.outlook.label}</span>}
-        </div>
-        <span title={c.badge_title} className="rounded-full bg-[#1a472a] px-3 py-0.5 text-sm font-bold text-accent-alt">{c.badge}</span>
-      </div>
-      <div className="flex items-center gap-4">
-        {side(c.drop, "DROP", "#e74c3c")}
-        <div className="text-2xl text-dim">→</div>
-        {side(c.add, "ADD", "#4ecca3", true)}
-      </div>
-      <div className="mt-2 border-t border-border pt-1.5 text-sm italic text-[#aaa]">{c.rationale}</div>
-      {c.blocker && <div className="mt-1 text-xs" style={{ color: c.blocker.firm ? "#8ab4f8" : "#e0a33e" }}>{c.blocker.text}</div>}
-      {c.thin && <div className="mt-1 text-xs text-[#e0a33e]">⚠ {c.thin}</div>}
-      {c.release && <div className="mt-1 text-xs text-[#8ab4f8]">{c.release.text}</div>}
-      {c.outlook_reason && <div className="mt-1 text-xs text-dim">{c.outlook_reason}</div>}
-    </div>
+    <details open={open} className="rounded-xl border border-border bg-strip px-4 py-3 text-sm">
+      <summary className="cursor-pointer font-semibold">{title}</summary>
+      <div className="mt-3 space-y-2">{children}</div>
+    </details>
   );
 }
 
@@ -337,14 +361,31 @@ function BoardSections({ b }: { b: Extract<Board, { status: "ok" }> }) {
   const nLocked = shown.filter((r) => String(r.Status ?? "").startsWith("🔒")).length;
   return (
     <>
-      <hr className="border-border" />
-      <Returning r={b.returning} />
-      <hr className="border-border" />
-      <section className="space-y-2">
-        <SectionTitle>Your Squad — {b.team_name}</SectionTitle>
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-[22px] font-bold">Available players</h2>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <Chips options={["GK", "DEF", "MID", "FWD"]} value={avPos} onChange={setAvPos} />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" aria-label="Search available players"
+              className="min-h-9 w-48 rounded-full border border-border bg-strip px-3.5 text-base" />
+          </div>
+        </div>
+        {!shown.length ? (
+          <Notice kind="info" text={avPos.length ? "No available players at the selected positions." : "Select at least one position to see the board."} />
+        ) : (
+          <>
+            <StyledTable table={{ columns: b.available.columns, rows: shown }} opts={{ positive: ["1GW", "ROS", "Transfer Score"], maxHeight: 500, format: pyFormats(b.available_formats) }} />
+            <Caption>
+              {shown.length !== avail.length ? `Showing ${shown.length} of ${avail.length} available players.` : `${avail.length} available players.`}
+              {nLocked > 0 && ` 🔒 ${nLocked} are locked: recently dropped or added, so they cannot be picked up until the next waiver deadline. They are ranked here for planning but never proposed.`}
+            </Caption>
+          </>
+        )}
+      </section>
+      <Details title={`Your squad · ${b.team_name}`}>
         {Object.keys(b.depth).length > 0 && (
-          <div className="card flex-row flex-wrap items-center gap-6 !py-2 text-sm">
-            <b className="text-muted">Squad Depth</b>
+          <div className="flex flex-wrap items-center gap-6 text-sm">
+            <b className="text-muted">Squad depth</b>
             {(["G", "D", "M", "F"] as const).map((p) => {
               const d = b.depth[p];
               if (!d || !d.total) return null;
@@ -364,26 +405,10 @@ function BoardSections({ b }: { b: Extract<Board, { status: "ok" }> }) {
         ) : (
           <Notice kind="info" text="No roster data available for this team." />
         )}
-      </section>
-      <hr className="border-border" />
-      <section className="space-y-2">
-        <SectionTitle>Available Players (ranked)</SectionTitle>
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search player" className="w-52 rounded-md border border-border bg-panel px-2 py-1.5" />
-          <Chips options={["GK", "DEF", "MID", "FWD"]} value={avPos} onChange={setAvPos} />
-        </div>
-        {!shown.length ? (
-          <Notice kind="info" text={avPos.length ? "No available players at the selected positions." : "Select at least one position to see the board."} />
-        ) : (
-          <>
-            <Caption>
-              {shown.length !== avail.length ? `Showing ${shown.length} of ${avail.length} available players.` : `${avail.length} available players.`}
-              {nLocked > 0 && ` 🔒 ${nLocked} are locked — recently dropped or added, so they cannot be picked up until the next waiver deadline. They are ranked here for waiver planning but are never proposed as transfers.`}
-            </Caption>
-            <StyledTable table={{ columns: b.available.columns, rows: shown }} opts={{ positive: ["1GW", "ROS", "Transfer Score"], maxHeight: 500, format: pyFormats(b.available_formats) }} />
-          </>
-        )}
-      </section>
+      </Details>
+      <Details title={`Returning from injury${b.returning.cards.length ? ` · ${b.returning.cards.length}` : ""}`}>
+        <Returning r={b.returning} />
+      </Details>
     </>
   );
 }
@@ -391,7 +416,6 @@ function BoardSections({ b }: { b: Extract<Board, { status: "ok" }> }) {
 function Returning({ r }: { r: Extract<Board, { status: "ok" }>["returning"] }) {
   return (
     <section className="space-y-2">
-      <SectionTitle>Returning from injury</SectionTitle>
       <Caption><Md text="Players who are **not playing now** but were productive regulars in their last full season -- and who you could still claim. Nothing else on this page can see them: the board above is built from Rotowire's weekly projections, and a player who has not featured is not in it. Ordered by **when you have to claim**, not by when he returns — the better a player is, the earlier the rest of the league takes him." /></Caption>
       {r.notes.map((n, i) => (n.kind === "warning" ? <Notice key={i} kind="warning" text={n.text} /> : <Caption key={i}>{n.text}</Caption>))}
       {!r.cards.length ? (
@@ -423,9 +447,7 @@ function ActivitySection() {
   const [type, setType] = useState("All");
   const [result, setResult] = useState("All");
   return (
-    <section className="space-y-3">
-      <hr className="border-border" />
-      <h2 className="text-2xl font-bold">📊 League Transfer Activity</h2>
+    <Details title="League transfer activity">
       <QueryState q={q} loading="Loading transactions…">
         {(a) => {
           if (!a.available) return <Notice kind="info" text="No transaction data available for this league." />;
@@ -458,6 +480,6 @@ function ActivitySection() {
           );
         }}
       </QueryState>
-    </section>
+    </Details>
   );
 }

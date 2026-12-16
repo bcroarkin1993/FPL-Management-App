@@ -480,3 +480,31 @@ proposal.
   trades of yours still lead the row.
 - `data_validation.check_trade_ideas` checks the positions match, no player
   appears twice, and the gain is between 0 and 15 a gameweek.
+
+### The Trade Analyzer ranks on the same engine (2026-12-16)
+
+The UX refresh made the Analyzer's proposal list use the My Week engine, so the
+two pages can no longer disagree about which trade is best.
+
+- `trade_service.xi_proposals` calls `find_trade_ideas(top=None,
+  per_opponent=XI_PER_OPPONENT, sizes=…)` on the inputs from
+  `trade_service.xi_trade_inputs`, which `week_service._trade_ideas` reads too.
+  The defaults (`per_opponent=1`, `top=3`) leave My Week byte-identical; golden
+  `draft.week` did not move.
+- **One proposal per headline player received** (the best-rated one you get).
+  Without this, an opponent's five slots filled with one move (Tarkowski for
+  De Cuyper) padded with a different bench filler each time, all at the same
+  gain.
+- Acceptance is read from their gain: `Likely` from `XI_LIKELY_THEIR_GAIN`
+  (0.5 a gameweek), otherwise `Toss-up`. **No veto risk.** A first version
+  charged "lopsidedness" (`my_gain` against `their_gain`), which put about 34% on
+  nearly every trade because their gain is usually close to zero. XI points say
+  nothing about how fair a trade looks to the rest of the league.
+- Per opponent with a proposal, `opponents` gives what they have **spare** (outside
+  their best XI, best first) and their **gap** (their weakest outfield XI line
+  against the league average, in expected points).
+- The weighted `trade_value` still drives the Explore tab and Buy low / Sell
+  high. The legacy Streamlit page still ranks on `recommended()` until it is
+  deleted after GW17.
+- `check_trade_ideas` runs on the proposals (logged), and
+  `tests/live/test_decision_ledger.py` checks them on the real league.

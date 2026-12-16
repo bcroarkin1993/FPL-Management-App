@@ -109,3 +109,66 @@ def test_plausibility_flags_a_mismatched_or_impossible_trade():
     assert check_trade_ideas([ok]) == []
     bad = dict(ok, receive=[{"code": 2, "position": "D"}], my_gain=40.0, their_gain=-1.0)
     assert len(check_trade_ideas([bad])) == 3
+
+
+def _two_holes():
+    """Their midfield has two holes my bench midfielders can fill, so several
+    trades with the one opponent lift my XI without weakening theirs."""
+    mine = _team(100)
+    theirs = _team(200, starters=5.0)
+    theirs[5] = (205, "M", 8.0)
+    theirs[6] = (206, "M", 1.0)
+    theirs[7] = (207, "M", 7.0)
+    theirs[8] = (208, "M", 1.0)
+    players, rosters = _setup(mine, theirs)
+    players.loc[113, "Rate"] = 3.5
+    return players, rosters
+
+
+def test_per_opponent_keeps_several_trades_best_first():
+    players, rosters = _two_holes()
+    one = T.find_trade_ideas(players, rosters, 1)
+    many = T.find_trade_ideas(players, rosters, 1, top=None, per_opponent=5)
+    assert len(one) == 1 and len(many) > 1
+    assert all(i["opp"] == 2 for i in many)
+    # The default keeps exactly the best of the many: My Week is unchanged.
+    assert many[0] == one[0]
+    gains = [i["my_gain"] for i in many]
+    assert gains == sorted(gains, reverse=True)
+    # One proposal per headline player received, not one move padded with fillers.
+    heads = [max(i["receive"], key=lambda p: p["rate"])["code"] for i in many]
+    assert len(set(heads)) == len(heads)
+    from scripts.common.data_validation import check_trade_ideas
+    assert check_trade_ideas(many) == []
+
+
+def test_sizes_limit_the_trade_shapes():
+    players, rosters = _two_holes()
+    both = T.find_trade_ideas(players, rosters, 1, top=None, per_opponent=5)
+    assert any(len(i["send"]) == 2 for i in both)
+    only_ones = T.find_trade_ideas(players, rosters, 1, top=None, per_opponent=5, sizes=(1,))
+    assert all(len(i["send"]) == 1 for i in only_ones)
+    only_twos = T.find_trade_ideas(players, rosters, 1, top=None, per_opponent=5, sizes=(2,))
+    assert only_twos and all(len(i["send"]) == 2 for i in only_twos)
+
+
+def test_xi_proposals_label_and_group_by_opponent(monkeypatch):
+    from scripts.draft import trade_service as S
+    players, rosters = _two_holes()
+    monkeypatch.setattr(S, "xi_trade_inputs", lambda *a, **k: {
+        "players": players, "rosters": rosters, "excluded": set(), "names": {2: "Them"}})
+    out = S.xi_proposals(1, 1, 17, {"x": 1}, ["1-for-1", "2-for-2"])
+    assert out["status"] == "ok" and out["proposals"]
+    p = out["proposals"][0]
+    assert p["trade_type"] == "%d-for-%d" % (len(p["send"]), len(p["send"]))
+    assert p["accept_label"] in ("Likely", "Toss-up")
+    assert {pl["position"] for pl in p["send"] + p["receive"]} <= {"GK", "DEF", "MID", "FWD"}
+    notes = out["opponents"][2]
+    assert notes["name"] == "Them" and isinstance(notes["spare"], list)
+
+
+def test_xi_proposals_that_could_not_run_are_unknown(monkeypatch):
+    from scripts.draft import trade_service as S
+    monkeypatch.setattr(S, "xi_trade_inputs", lambda *a, **k: None)
+    out = S.xi_proposals(1, 1, 17, {}, ["1-for-1"])
+    assert out["status"] == "unknown" and out["reason"] and out["proposals"] == []

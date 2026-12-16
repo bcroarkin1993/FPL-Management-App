@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections import Counter
 from itertools import combinations
-from typing import Dict, Iterable, List, Optional, Set
+from typing import Dict, Iterable, List, Optional, Sequence, Set
 
 import pandas as pd
 
@@ -91,8 +91,13 @@ def _starters(players: pd.DataFrame, codes: List[int]) -> pd.DataFrame:
 
 def find_trade_ideas(players: pd.DataFrame, rosters: Dict[int, List[int]], me: int,
                      excluded: Optional[Set[int]] = None, names: Optional[Dict[int, str]] = None,
-                     min_gain: float = MIN_GAIN_PER_GW, top: int = TOP_IDEAS) -> List[dict]:
-    """The best proposal per opponent, ranked by your XI's gain.
+                     min_gain: float = MIN_GAIN_PER_GW, top: Optional[int] = TOP_IDEAS,
+                     per_opponent: int = 1, sizes: Sequence[int] = (1, 2)) -> List[dict]:
+    """The best ``per_opponent`` proposals per opponent, ranked by your XI's gain.
+
+    My Week takes the defaults (one per opponent, the top three). The Trade
+    Analyzer asks for several per opponent and every opponent (``top=None``)
+    so it can show all the trades open with one manager.
 
     Pruned to what can gain: at least one player you receive must out-rate
     the weakest starter in your XI who could make way for him (your keeper
@@ -124,8 +129,13 @@ def find_trade_ideas(players: pd.DataFrame, rosters: Dict[int, List[int]], me: i
         tradeable_theirs = [c for c in theirs if c not in excluded]
         useful = [c for c in tradeable_theirs
                   if rate[c] > (floor_g if pos[c] == "G" else floor_out)]
-        best = None
-        for n in (1, 2):
+        # The best `per_opponent` found so far, at most one per headline
+        # player received (the best-rated one): otherwise one move fills every
+        # slot, padded with a different bench filler each time. A candidate
+        # must beat the one it would replace strictly, so with one kept the
+        # first best wins, as it always has.
+        found: Dict[int, dict] = {}
+        for n in sizes:
             for recv in combinations(tradeable_theirs, n):
                 if not any(r in useful for r in recv):
                     continue
@@ -135,20 +145,31 @@ def find_trade_ideas(players: pd.DataFrame, rosters: Dict[int, List[int]], me: i
                         continue
                     my_new = [c for c in mine if c not in send] + list(recv)
                     gain = xi_value(players, my_new) - my_value
-                    if gain < min_gain or (best is not None and gain <= best["my_gain"]):
+                    if gain < min_gain:
+                        continue
+                    head = max(recv, key=lambda c: rate[c])
+                    if head in found:
+                        rival = head
+                    elif len(found) >= per_opponent:
+                        rival = min(found, key=lambda h: found[h]["my_gain"])
+                    else:
+                        rival = None
+                    if rival is not None and gain <= found[rival]["my_gain"]:
                         continue
                     their_new = [c for c in theirs if c not in recv] + list(send)
                     their_gain = xi_value(players, their_new) - their_value
                     if their_gain < 0:
                         continue
-                    best = {"opp": opp, "opp_name": names.get(opp, str(opp)),
+                    idea = {"opp": opp, "opp_name": names.get(opp, str(opp)),
                             "send": [_card(players, c) for c in send],
                             "receive": [_card(players, c) for c in recv],
                             "my_gain": round(gain, 2), "their_gain": round(their_gain, 2)}
-        if best:
-            ideas.append(best)
+                    if rival is not None:
+                        del found[rival]
+                    found[head] = idea
+        ideas.extend(sorted(found.values(), key=lambda i: (-i["my_gain"], -i["their_gain"])))
     ideas.sort(key=lambda i: (-i["my_gain"], -i["their_gain"]))
-    return ideas[:top]
+    return ideas if top is None else ideas[:top]
 
 
 def _card(players: pd.DataFrame, code: int) -> dict:

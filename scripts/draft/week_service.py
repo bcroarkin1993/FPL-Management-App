@@ -413,16 +413,13 @@ def _trade_ideas(league_id, team_id, gw, window, states):
         return None
     try:
         from scripts.draft import trade_ideas
-        d2c = code_maps().draft_id_to_code
-        players = trade_ideas.player_frame(blended_pool(int(gw), config.ROTOWIRE_URL))
-        if not d2c or players.empty:
+        from scripts.draft.trade_service import xi_trade_inputs
+        inputs = xi_trade_inputs(league_id, gw, states)
+        if inputs is None:
             return None
-        details = get_draft_league_details(league_id) or {}
-        names = {int(e["entry_id"]): e.get("entry_name", "")
-                 for e in details.get("league_entries", []) if e.get("entry_id") is not None}
         return trade_ideas.find_trade_ideas(
-            players, trade_ideas.rosters_from_states(states, d2c), int(team_id),
-            excluded=trade_ideas.excluded_codes(states, d2c), names=names)
+            inputs["players"], inputs["rosters"], int(team_id),
+            excluded=inputs["excluded"], names=inputs["names"])
     except Exception as exc:
         _logger.warning("Could not search for trade ideas: %s", exc)
         return None

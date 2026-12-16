@@ -1894,6 +1894,9 @@ def _plan_view(plan: Optional[Dict], free_transfers: int, w_now: float, w_next3:
         view_legs.append({**{k: leg[k] for k in ("position", "out_player", "out_price",
                                                   "in_player", "in_price")},
                           "delta": delta,
+                          # Classic element ids, so a page can pre-fill the
+                          # pending-transfer log with this leg exactly.
+                          "out_id": leg.get("out_id"), "in_id": leg.get("in_id"),
                           "delta_text": ("±0.0 pts/GW" if delta is not None and round(delta, 1) == 0
                                          else f"{delta:+.1f} pts/GW" if delta is not None else "—"),
                           "hit": hits if (hits and i == len(legs)) else 0,

@@ -66,10 +66,14 @@ def page(fdr_weeks: Optional[int] = Query(None, ge=1, le=8),
     for _, row in squad.iterrows():
         reps = svc.replacements(ctx, a, row["Player"])
         comparison.append({
+            # Classic element ids: the page opens a comparison on a suggested
+            # pair by id, never by name.
+            "id": row.get("Player_ID"),
             "player": row["Player"], "name": svc.display_of(row), "team": row["Team"],
             "position": row["Position"], "price": row["now_cost"] / 10,
             "form": row["form"], "season_pts": row["total_points"],
-            "replacements": [{"player": r["Player"], "name": svc.display_of(r), "team": r["Team"],
+            "replacements": [{"id": r.get("Player_ID"),
+                              "player": r["Player"], "name": svc.display_of(r), "team": r["Team"],
                               "price": r["now_cost"] / 10, "form": r["form"],
                               "season_pts": r["total_points"], "ownership": r["selected_by_percent"],
                               "summary": svc.comparison_summary(ctx, row, r)}

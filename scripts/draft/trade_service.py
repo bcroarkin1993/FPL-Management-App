@@ -26,10 +26,12 @@ import numpy as np
 import pandas as pd
 
 import config
+from scripts.common.data_validation import check_trade_ideas, format_issues
 from scripts.common.display_names import display_of
 from scripts.common.error_helpers import get_logger
 from scripts.common.fpl_draft_api import (
     TRADE_SETTING_ADMIN_APPROVAL,
+    get_draft_league_details,
     get_draft_points_by_position,
     get_draft_transaction_window,
     get_fpl_player_mapping,
@@ -38,7 +40,10 @@ from scripts.common.fpl_draft_api import (
     trade_setting_label,
     trades_allowed,
 )
+from scripts.common.element_ids import code_maps
+from scripts.common.optimization import best_xi_index
 from scripts.common.player_matching import canonical_normalize
+from scripts.common.player_pool import blended_pool
 from scripts.common.text_helpers import format_deadline_stamp, format_time_until
 from scripts.common.utils import get_league_player_ownership, pull_fpl_player_stats
 from scripts.draft.waiver_core import (
@@ -48,6 +53,7 @@ from scripts.draft.waiver_core import (
     _min_max_norm,
     _next_waiver_deadline,
 )
+from scripts.draft import trade_ideas
 from scripts.fpl.player_stats_service import prepare_advanced_stats_df
 
 _logger = get_logger("fpl_app.draft.trade_analyzer")
@@ -1017,7 +1023,7 @@ def trade_context(league_id) -> Dict[str, Any]:
             "Trading is disabled in this league, so nothing here could be "
             "submitted. The rest of the page is hidden rather than recommending "
             "moves you cannot make.")}
-    return {"status": "ok", "rosters": rosters, "window": window,
+    return {"status": "ok", "rosters": rosters, "window": window, "states": states,
             "trades_code": trades_code, "pending_ids": _pending_trade_ids(states)}
 
 
@@ -1232,3 +1238,122 @@ def regression_watch(team_id, rosters) -> Dict[str, Any]:
 REGRESSION_FORMATS = {"GI-xGI": "{:+.1f}", "G-xG": "{:+.1f}", "A-xA": "{:+.1f}",
                       "Form": "{:.1f}", "Trade Value": "{:.2f}"}
 EXPLORE_FORMATS = {"Trade Value": "{:.2f}", "Form": "{:.1f}", "GI-xGI": "{:+.1f}"}
+
+
+# ---------------------------------------------------------------------------
+# Proposals ranked on each side's best XI, in expected points
+# ---------------------------------------------------------------------------
+#: Trades kept per opponent, so the page can show every trade open with one
+#: manager under the proposal that leads the list.
+XI_PER_OPPONENT = 5
+
+#: Their XI gains at least this a gameweek: the trade is clearly in their
+#: interest, so it reads "Likely". Anything from zero up is a toss-up (a trade
+#: that weakens them is never proposed).
+XI_LIKELY_THEIR_GAIN = 0.5
+
+_XI_POS = {"G": "GK", "D": "DEF", "M": "MID", "F": "FWD"}
+_XI_SIZES = {"1-for-1": 1, "2-for-2": 2}
+
+
+def xi_trade_inputs(league_id, gw, states) -> Optional[Dict[str, Any]]:
+    """The player frame, rosters (``{entry id: [codes]}``), excluded codes and
+    entry names ``trade_ideas.find_trade_ideas`` runs on, or None when any is
+    missing (no element states, no code map, no projections). None means the
+    search could not run, never that there is no trade worth making.
+
+    Draft My Week and the Trade Analyzer both read this, so the two can never
+    rank on different inputs.
+    """
+    if not states:
+        return None
+    d2c = code_maps().draft_id_to_code
+    players = trade_ideas.player_frame(blended_pool(int(gw), config.ROTOWIRE_URL))
+    if not d2c or players.empty:
+        return None
+    details = get_draft_league_details(league_id) or {}
+    names = {int(e["entry_id"]): e.get("entry_name", "")
+             for e in details.get("league_entries", []) if e.get("entry_id") is not None}
+    return {"players": players, "rosters": trade_ideas.rosters_from_states(states, d2c),
+            "excluded": trade_ideas.excluded_codes(states, d2c), "names": names}
+
+
+def _xi_by_position(players: pd.DataFrame, codes) -> Dict[str, float]:
+    """Expected points a gameweek of one team's best XI, per position."""
+    rows = players.loc[[c for c in codes if c in players.index]]
+    if rows.empty:
+        return {}
+    xi = rows.loc[best_xi_index(rows, "Rate")]
+    return {_XI_POS[p]: float(v) for p, v in xi.groupby("Position")["Rate"].sum().items()
+            if p in _XI_POS}
+
+
+def _opponent_notes(players, rosters, opp) -> Dict[str, Any]:
+    """What one opponent has spare (players outside their best XI, best first)
+    and where their XI is thinnest against the league, in expected points."""
+    codes = [c for c in rosters.get(opp, []) if c in players.index]
+    rows = players.loc[codes]
+    if rows.empty:
+        return {"spare": [], "gap": None}
+    xi = set(best_xi_index(rows, "Rate"))
+    bench = rows.loc[[c for c in rows.index if c not in xi]].sort_values("Rate", ascending=False)
+    spare = [{"name": r["Name"], "position": _XI_POS.get(r["Position"], r["Position"]),
+              "team": r["Team"], "rate": round(float(r["Rate"]), 2)}
+             for _, r in bench.head(4).iterrows()]
+    by_team = {t: _xi_by_position(players, c) for t, c in rosters.items()}
+    league = {pos: float(np.mean([v.get(pos, 0.0) for v in by_team.values()]))
+              for pos in _ALL_POSITIONS}
+    mine = by_team.get(opp, {})
+    diffs = {pos: mine.get(pos, 0.0) - league[pos] for pos in _ALL_POSITIONS if pos != "GK"}
+    pos = min(diffs, key=diffs.get) if diffs else None
+    gap = None if pos is None or diffs[pos] >= 0 else {
+        "position": pos, "below_league": round(-diffs[pos], 2)}
+    return {"spare": spare, "gap": gap}
+
+
+def xi_proposals(league_id, team_id, gw, states, trade_types) -> Dict[str, Any]:
+    """Every N-for-N trade (N in ``trade_types``) that lifts your best XI and does
+    not weaken theirs, ranked by your gain in expected points a gameweek.
+
+    ``status`` is ``ok`` or ``unknown`` (with ``reason``): unknown never reads as
+    "no trade worth making". Each proposal carries its size and an acceptance
+    label from their gain. No veto risk: a gain in XI points says nothing about
+    how fair a trade looks to the rest of the league. ``opponents``
+    holds, per manager with a proposal, their spare players and their gap.
+    """
+    sizes = sorted({_XI_SIZES[t] for t in trade_types if t in _XI_SIZES})
+    if not sizes:
+        return {"status": "ok", "proposals": [], "opponents": {}}
+    try:
+        inputs = xi_trade_inputs(league_id, gw, states)
+    except Exception as exc:
+        _logger.warning("Could not build the trade search inputs: %s", exc, exc_info=True)
+        inputs = None
+    if inputs is None:
+        return {"status": "unknown", "proposals": [], "opponents": {}, "reason": (
+            "The trade search could not run: projections, player ids or league "
+            "ownership are unavailable. This is not a verdict that no trade is worth making.")}
+    players, rosters = inputs["players"], inputs["rosters"]
+    if int(team_id) not in rosters:
+        return {"status": "unknown", "proposals": [], "opponents": {},
+                "reason": "Your squad was not found in the league's ownership data."}
+    ideas = trade_ideas.find_trade_ideas(
+        players, rosters, int(team_id), excluded=inputs["excluded"], names=inputs["names"],
+        top=None, per_opponent=XI_PER_OPPONENT, sizes=sizes)
+    proposals = []
+    for i in ideas:
+        n = len(i["send"])
+        proposals.append({
+            **{k: i[k] for k in ("opp", "opp_name", "my_gain", "their_gain")},
+            "send": [{**p, "position": _XI_POS.get(p["position"], p["position"])} for p in i["send"]],
+            "receive": [{**p, "position": _XI_POS.get(p["position"], p["position"])} for p in i["receive"]],
+            "trade_type": "%d-for-%d" % (n, n),
+            "accept_label": "Likely" if i["their_gain"] >= XI_LIKELY_THEIR_GAIN else "Toss-up",
+        })
+    issues = check_trade_ideas(proposals)
+    if issues:
+        _logger.warning("Trade proposals: %s", format_issues(issues))
+    opponents = {opp: {"name": inputs["names"].get(opp, str(opp)),
+                       **_opponent_notes(players, rosters, opp)}
+                 for opp in dict.fromkeys(p["opp"] for p in proposals)}
+    return {"status": "ok", "proposals": proposals, "opponents": opponents}
