@@ -11,9 +11,7 @@ Provides:
 import pandas as pd
 
 from scripts.common import season_sim
-from scripts.common.lazy_streamlit import st  # render helpers only; see lazy_streamlit
 from typing import Optional
-from scripts.common.styled_tables import render_styled_table
 
 
 def extract_draft_gw_scores(league_response: dict) -> pd.DataFrame:
@@ -395,85 +393,3 @@ def build_classic_h2h_weekly_scores(matches: list) -> pd.DataFrame:
     return pd.DataFrame(rows).sort_values(["Team", "Gameweek"])
 
 
-def format_streak_html(val: str) -> str:
-    """Wrap a streak string (e.g. '3W', '2L', '1D') in a colored HTML span."""
-    if not val or val == "-":
-        return val
-    last = val[-1]
-    if last == "W":
-        color = "#4CAF50"
-    elif last == "L":
-        color = "#f44336"
-    else:
-        color = "#9e9e9e"
-    return f'<span style="color:{color};font-weight:600">{val}</span>'
-
-
-def render_luck_adjusted_table(df: pd.DataFrame):
-    """
-    Render a luck-adjusted standings DataFrame with text color styling.
-
-    Applies text color gradients:
-    - Green for higher AP Win%, Avg Score, AP W (positive)
-    - Red for higher Avg GW Rank, AP L (negative — lower is better)
-    - Diverging on Luck +/- (positive = unlucky = red, negative = lucky = green)
-    """
-    if df.empty:
-        st.warning("Not enough match data to calculate luck-adjusted standings.")
-        return
-
-    # Reset index to avoid issues
-    if df.index.name:
-        df = df.reset_index()
-
-    positive_cols = [c for c in ['AP W', 'AP Win%', 'Avg Score'] if c in df.columns]
-    negative_cols = [c for c in ['AP L', 'Avg GW Rank'] if c in df.columns]
-
-    # Luck +/- : positive = unlucky (red), negative = lucky (green) → negative_color_cols
-    if 'Luck +/-' in df.columns:
-        negative_cols.append('Luck +/-')
-
-    col_fmts = {}
-    if 'AP Win%' in df.columns:
-        col_fmts['AP Win%'] = '{:.1f}%'
-    if 'Avg Score' in df.columns:
-        col_fmts['Avg Score'] = '{:.1f}'
-    if 'Avg GW Rank' in df.columns:
-        col_fmts['Avg GW Rank'] = '{:.2f}'
-
-    render_styled_table(
-        df,
-        col_formats=col_fmts,
-        positive_color_cols=positive_cols,
-        negative_color_cols=negative_cols,
-    )
-
-
-def render_standings_table(df: pd.DataFrame, is_h2h: bool = True):
-    """
-    Render a regular league standings DataFrame with text color styling.
-
-    Parameters:
-    - df: Standings DataFrame (already formatted for display, no internal IDs).
-    - is_h2h: True for H2H standings (W/D/L/PF/PA/Pts), False for Classic (GW Pts/Total Pts).
-    """
-    if df.empty:
-        st.info("No standings data available yet.")
-        return
-
-    # Reset index to avoid non-unique index issues
-    if df.index.name:
-        df = df.reset_index()
-
-    if is_h2h:
-        positive_cols = [c for c in ['W', 'PF', 'Pts'] if c in df.columns]
-        negative_cols = [c for c in ['L'] if c in df.columns]
-    else:
-        positive_cols = [c for c in ['Total Pts', 'GW Pts'] if c in df.columns]
-        negative_cols = []
-
-    render_styled_table(
-        df,
-        positive_color_cols=positive_cols,
-        negative_color_cols=negative_cols,
-    )

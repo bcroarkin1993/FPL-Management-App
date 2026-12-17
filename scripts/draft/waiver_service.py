@@ -577,20 +577,6 @@ def available_display(avail: pd.DataFrame) -> pd.DataFrame:
     return avail[cols].reset_index(drop=True).rename(columns={"Proj": "Proj Pts", "Proj_Src": "Src"})
 
 
-def available_caption(shown: pd.DataFrame, total: int) -> str:
-    """How many are shown, and how many of those are locked -- counted after
-    filtering, so the number matches the table on screen."""
-    n_locked = (int(shown.get("Status", pd.Series(dtype=str)).str.startswith("🔒").sum())
-                if "Status" in shown.columns else 0)
-    text = (f"Showing {len(shown)} of {total} available players."
-            if len(shown) != total else f"{total} available players.")
-    if n_locked:
-        text += (f" 🔒 {n_locked} are locked — recently dropped or added, so they "
-                 "cannot be picked up until the next waiver deadline. They are ranked here "
-                 "for waiver planning but are never proposed as transfers.")
-    return text
-
-
 # ---------------------------------------------------------------------------
 # The league's transfer activity
 # ---------------------------------------------------------------------------

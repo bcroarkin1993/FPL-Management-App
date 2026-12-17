@@ -52,26 +52,8 @@ MAX_SHOWN = 40
 
 def _quiet() -> None:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
-    for name in ("streamlit", "urllib3"):
+    for name in ("urllib3",):
         logging.getLogger(name).setLevel(logging.ERROR)
-
-
-def _quiet_streamlit() -> None:
-    # Streamlit attaches its own handler and level to each of its loggers, so the
-    # parent's level does not reach them. `set_log_level` covers the existing
-    # ones and the ones created later; the loop is a fallback if it moves.
-    # Streamlit re-applies its `logger.level` option whenever it parses its
-    # config, which is lazy -- so force the parse, then set the option itself.
-    try:
-        from streamlit import config as st_config, logger as st_logger
-        st_config.get_option("logger.level")
-        st_config.set_option("logger.level", "error")
-        st_logger.set_log_level("error")
-    except Exception:
-        pass
-    for name in list(logging.Logger.manager.loggerDict):
-        if name.startswith("streamlit"):
-            logging.getLogger(name).setLevel(logging.ERROR)
 
 
 def _import_app() -> None:
@@ -131,9 +113,7 @@ def _pin_config(meta: Dict[str, Any]) -> None:
 
 def _run(mode: str) -> Dict[str, Any]:
     _quiet()
-    _quiet_streamlit()        # before the app imports: some warn at import time
     _import_app()
-    _quiet_streamlit()        # and again for loggers those imports created
     from scripts.golden.figures import compute_golden
 
     if mode == replay.MODE_RECORD:

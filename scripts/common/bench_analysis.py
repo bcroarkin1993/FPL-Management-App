@@ -8,9 +8,6 @@ and a per-GW breakdown table.
 Also provides league-wide bench analysis functions for League Analysis pages.
 """
 
-import pandas as pd
-import plotly.graph_objects as go
-from scripts.common.lazy_streamlit import st  # render helpers only; see lazy_streamlit
 
 from scripts.common.memo import memo
 from scripts.common import charts
@@ -26,8 +23,6 @@ from scripts.common.fpl_draft_api import (
     _get_draft_gw_live_points,
     _get_draft_entry_full_picks_for_gw,
 )
-from scripts.common.styled_tables import render_styled_table
-from scripts.common.text_helpers import position_converter
 
 _logger = get_logger("fpl_app.bench_analysis")
 
@@ -362,17 +357,6 @@ def compute_draft_bench_data(entry_id, max_gw):
 _DARK_CHART_LAYOUT = charts.DARK_LAYOUT
 
 
-def _stat_card(label, value, accent="#00ff87"):
-    return (
-        f'<div style="border:1px solid #333;border-radius:10px;padding:16px;'
-        f'background:linear-gradient(135deg,#1a1a2e 0%,#16213e 100%);text-align:center;">'
-        f'<div style="color:#9ca3af;font-size:11px;text-transform:uppercase;'
-        f'letter-spacing:0.5px;margin-bottom:6px;">{label}</div>'
-        f'<div style="color:{accent};font-size:22px;font-weight:700;">{value}</div>'
-        f'</div>'
-    )
-
-
 BENCH_CHIP_SHORT = {"bboost": "BB", "3xc": "3xC", "freehit": "FH", "wildcard": "WC"}
 
 
@@ -400,59 +384,6 @@ def bench_view(bench_data):
             "total_points_lost": bench_data["total_points_lost"],
             "worst": None if worst is None else {"gw": worst["gw"], "points_lost": worst["points_lost"]},
             "chart": chart, "rows": rows}
-
-
-def render_bench_analysis(bench_data, is_classic=True):
-    """
-    Render bench analysis section with summary cards, bar chart, and per-GW table,
-    from ``bench_view`` -- the same figures the API serves.
-
-    Parameters:
-    - bench_data: dict from compute_classic_bench_data or compute_draft_bench_data
-    - is_classic: True for Classic (shows captain info), False for Draft
-    """
-    view = bench_view(bench_data)
-    if view is None:
-        st.info("No bench data available.")
-        return
-
-    col1, col2, col3, col4 = st.columns(4)
-    with col1:
-        st.markdown(_stat_card("Total Bench Pts", str(view["total_bench_pts"])), unsafe_allow_html=True)
-    with col2:
-        st.markdown(_stat_card("Avg Bench Pts/GW", f"{view['avg_bench_pts']:.1f}"), unsafe_allow_html=True)
-    with col3:
-        st.markdown(_stat_card("Total Pts Lost", str(view["total_points_lost"]), accent="#f87171"), unsafe_allow_html=True)
-    with col4:
-        worst = view["worst"]
-        worst_str = f"GW{worst['gw']}: {worst['points_lost']} pts" if worst else "N/A"
-        st.markdown(_stat_card("Worst Decision", worst_str, accent="#f87171"), unsafe_allow_html=True)
-
-    st.markdown("")  # spacer
-
-    if view["chart"]:
-        pts_lost = [c["points_lost"] for c in view["chart"]]
-        max_lost = max(pts_lost) if pts_lost else 1
-        colors = []
-        for c in view["chart"]:
-            if c["bench_boost"]:
-                colors.append("rgba(100,100,100,0.5)")
-            elif max_lost > 0:
-                ratio = c["points_lost"] / max_lost
-                colors.append(f"rgb({int(60 + 160 * ratio)},{int(200 - 140 * ratio)},60)")
-            else:
-                colors.append("rgb(60,200,60)")
-        fig = go.Figure(data=[go.Bar(
-            x=[c["gw"] for c in view["chart"]], y=pts_lost, marker_color=colors,
-            hovertemplate="GW %{x}: %{y} pts lost<extra></extra>",
-        )])
-        fig.add_hline(y=0, line_dash="dash", line_color="#666")
-        fig.update_layout(**_DARK_CHART_LAYOUT, title="Points Lost per Gameweek", height=350, showlegend=False)
-        fig.update_xaxes(title="Gameweek", dtick=1)
-        fig.update_yaxes(title="Points Lost")
-        st.plotly_chart(fig, use_container_width=True, theme=None)
-
-    render_styled_table(pd.DataFrame(view["rows"]), positive_color_cols=["Pts Lost"])
 
 
 # =============================================================================
@@ -583,119 +514,3 @@ def compute_classic_league_bench_data(team_ids, team_names_json, max_gw):
     return results
 
 
-def render_league_bench_analysis(league_data, is_classic=True):
-    """
-    Render league-wide bench analysis with summary cards, ranking table, and bar chart.
-
-    Parameters:
-    - league_data: list of dicts from compute_draft/classic_league_bench_data
-    - is_classic: True for Classic, False for Draft
-    """
-    if not league_data:
-        st.info("No bench data available.")
-        return
-
-    df = pd.DataFrame(league_data)
-
-    # --- Summary Cards ---
-    best_mgr = max(league_data, key=lambda r: r["Bench Mgmt Score"])
-    strongest_bench = max(league_data, key=lambda r: r["Avg Bench/GW"])
-    best_selector = max(league_data, key=lambda r: r["Selection %"])
-
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.markdown(
-            _stat_card("Best Bench Manager", f"{best_mgr['Team']}", accent="#00ff87"),
-            unsafe_allow_html=True,
-        )
-        st.caption(f"Score: {best_mgr['Bench Mgmt Score']}")
-    with col2:
-        st.markdown(
-            _stat_card("Strongest Bench", f"{strongest_bench['Team']}", accent="#60a5fa"),
-            unsafe_allow_html=True,
-        )
-        st.caption(f"Avg {strongest_bench['Avg Bench/GW']} pts/GW on bench")
-    with col3:
-        st.markdown(
-            _stat_card("Best Selector", f"{best_selector['Team']}", accent="#00ff87"),
-            unsafe_allow_html=True,
-        )
-        st.caption(f"{best_selector['Selection %']}% selection accuracy")
-
-    st.markdown("")  # spacer
-
-    # --- Ranking Table ---
-    table_df = df[["Team", "Bench Mgmt Score", "Selection %", "Bench Strength",
-                    "Avg Bench/GW", "Total Pts Lost", "Avg Lost/GW", "Worst GW"]].copy()
-    table_df.insert(0, "Rank", range(1, len(table_df) + 1))
-
-    render_styled_table(
-        table_df,
-        col_formats={
-            "Avg Bench/GW": "{:.1f}",
-            "Avg Lost/GW": "{:.1f}",
-            "Selection %": "{:.1f}%",
-            "Bench Mgmt Score": "{:.1f}",
-            "Bench Strength": "{:.1f}",
-        },
-        positive_color_cols=["Bench Mgmt Score", "Selection %", "Bench Strength"],
-        negative_color_cols=["Total Pts Lost"],
-    )
-
-    st.markdown("")  # spacer
-
-    # --- Bar Chart: Bench Management Score ---
-    chart_df = df.sort_values("Bench Mgmt Score", ascending=True)
-    min_score = chart_df["Bench Mgmt Score"].min() if len(chart_df) > 0 else 0
-    max_score = chart_df["Bench Mgmt Score"].max() if len(chart_df) > 0 else 1
-    score_range = max_score - min_score if max_score > min_score else 1
-
-    colors = []
-    for val in chart_df["Bench Mgmt Score"]:
-        # Normalize to 0-1 across the actual range for maximum color spread
-        ratio = (val - min_score) / score_range
-        # Two-segment gradient: dark red → amber → dark green (avoids muddy brown)
-        if ratio < 0.5:
-            t = ratio / 0.5  # 0→1 within first half
-            r = int(180 + 60 * t)   # 180 → 240 (red → amber)
-            g = int(40 + 140 * t)   # 40 → 180
-            b = int(30)
-        else:
-            t = (ratio - 0.5) / 0.5  # 0→1 within second half
-            r = int(240 - 210 * t)   # 240 → 30 (amber → green)
-            g = int(180 + 40 * t)    # 180 → 220
-            b = int(30 + 10 * t)     # 30 → 40
-        colors.append(f"rgb({r},{g},{b})")
-
-    # Build custom hover text with score breakdown
-    hover_texts = []
-    for _, row in chart_df.iterrows():
-        hover_texts.append(
-            f"<b>{row['Team']}</b><br>"
-            f"Score: {row['Bench Mgmt Score']}<br>"
-            f"Selection: {row['Selection %']}%<br>"
-            f"Bench Strength: {row['Bench Strength']}"
-        )
-
-    fig = go.Figure(data=[
-        go.Bar(
-            y=chart_df["Team"],
-            x=chart_df["Bench Mgmt Score"],
-            orientation="h",
-            marker_color=colors,
-            hovertemplate="%{customdata}<extra></extra>",
-            customdata=hover_texts,
-        )
-    ])
-
-    fig.update_layout(
-        **_DARK_CHART_LAYOUT,
-        title="Bench Management Score by Manager",
-        height=max(350, len(chart_df) * 40),
-        showlegend=False,
-        margin=dict(l=150),
-    )
-    fig.update_xaxes(title="Bench Mgmt Score")
-    fig.update_yaxes(title="")
-
-    st.plotly_chart(fig, use_container_width=True, theme=None)

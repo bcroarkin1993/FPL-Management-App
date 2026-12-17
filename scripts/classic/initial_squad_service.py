@@ -414,20 +414,6 @@ def _display_rows(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-_SCORE_COL_FORMATS = {
-    "Season": "{:.2f}", "Week1": "{:.2f}", "Fixture": "{:.2f}",
-    "Score": "{:.2f}", "Exp Pts/GW": "{:.2f}", "GW1 Proj": "{:.1f}",
-}
-
-
-
-
-SCORE_COL_FORMATS = {
-    "Season": "{:.2f}", "Week1": "{:.2f}", "Fixture": "{:.2f}",
-    "Score": "{:.2f}", "Exp Pts/GW": "{:.2f}", "GW1 Proj": "{:.1f}",
-}
-
-
 # ============================================================================
 # The page, as data
 # ============================================================================

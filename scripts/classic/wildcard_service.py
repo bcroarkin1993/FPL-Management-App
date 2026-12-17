@@ -62,21 +62,6 @@ def _format_money(value: float) -> str:
     return f"£{value:.1f}m"
 
 
-def _get_fdr_color(fdr: float) -> str:
-    """Get color for FDR value."""
-    fdr_int = int(round(fdr)) if not pd.isna(fdr) else 3
-    if fdr_int <= 1:
-        return "#00c853"
-    elif fdr_int <= 2:
-        return "#86efac"
-    elif fdr_int <= 3:
-        return "#ffc107"
-    elif fdr_int <= 4:
-        return "#ff9800"
-    else:
-        return "#dc3545"
-
-
 def _get_player_fdr_for_horizon(
     team_short: str,
     fdr_diffs: pd.DataFrame,
@@ -142,7 +127,6 @@ def _calculate_multi_gw_projection(
                 per_gw.append(0.0)
 
     return sum(per_gw), per_gw
-
 
 
 def _apply_blended_gw1(pool: pd.DataFrame, ffp_df) -> pd.DataFrame:

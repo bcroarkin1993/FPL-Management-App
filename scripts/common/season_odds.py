@@ -35,11 +35,9 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
-from scripts.common.lazy_streamlit import st  # render module; see lazy_streamlit
 
 from scripts.common import season_sim
 from scripts.common.data_validation import check_season_odds
-from scripts.common.styled_tables import render_styled_table
 
 _logger = logging.getLogger("fpl_app.season_odds")
 
@@ -104,41 +102,6 @@ def odds_table(result: OddsResult) -> Tuple[Optional[pd.DataFrame], Optional[str
     return table, None
 
 
-def _render(sim: pd.DataFrame, entry_names: Dict[Any, str], *,
-            playoff_places: int, sigma: float, sigma_n: int,
-            remaining: int, remaining_noun: str, played: int) -> None:
-    """The table plus the two things that keep it honest."""
-    result = OddsResult(sim=sim, names=entry_names, kwargs=dict(
-        playoff_places=playoff_places, sigma=sigma, sigma_n=sigma_n,
-        remaining=remaining, remaining_noun=remaining_noun, played=played))
-    table, error = odds_table(result)
-    if error:
-        st.warning("The simulation did not come out consistent, so it is "
-                   "not shown: %s" % error)
-        return
-    table = table.drop(columns=["entry"], errors="ignore")
-    top_col = "Top %d" % playoff_places
-    render_styled_table(
-        table,
-        col_formats={"Title": "{:.1f}%", top_col: "{:.1f}%", "Last": "{:.1f}%",
-                     "Proj Pts": "{:.1f}", "Avg Finish": "{:.2f}", "PPG": "{:.1f}"},
-        positive_color_cols=["Title", top_col],
-        text_align={c: "center" for c in table.columns if c != "Team"},
-    )
-    st.caption(caption_text(**result.kwargs))
-
-
-def render_odds(result: OddsResult) -> None:
-    """Render a computed result: a message instead of a table, or the table."""
-    if result.sim is None:
-        for kind, text in result.messages:
-            getattr(st, kind)(text)
-        return
-    _render(result.sim, result.names, **result.kwargs)
-    for kind, text in result.messages:
-        getattr(st, kind)(text)
-
-
 def _say(kind: str, text: str) -> OddsResult:
     return OddsResult(messages=[(kind, text)])
 
@@ -181,12 +144,6 @@ def compute_draft_season_odds(league_id: int, current_gw: int,
         playoff_places=playoff_places, sigma=sigma, sigma_n=sigma_n,
         remaining=len(remaining), remaining_noun="fixtures",
         played=int(sim["n_played"].max())))
-
-
-def render_draft_season_odds(league_id: int, current_gw: int,
-                             playoff_places: int = 3,
-                             n_sims: int = season_sim.DEFAULT_SIMS) -> None:
-    render_odds(compute_draft_season_odds(league_id, current_gw, playoff_places, n_sims))
 
 
 def compute_classic_h2h_season_odds(league_id: int, current_gw: int,
@@ -263,15 +220,6 @@ def compute_classic_h2h_season_odds(league_id: int, current_gw: int,
         played=int(sim["n_played"].max())))
 
 
-def render_classic_h2h_season_odds(league_id: int, current_gw: int,
-                                   standings_results: Sequence[Dict[str, Any]],
-                                   matches: Sequence[Dict[str, Any]],
-                                   playoff_places: int = 3,
-                                   n_sims: int = season_sim.DEFAULT_SIMS) -> None:
-    render_odds(compute_classic_h2h_season_odds(league_id, current_gw, standings_results,
-                                          matches, playoff_places, n_sims))
-
-
 def compute_classic_points_season_odds(league_id: int, current_gw: int,
                                        standings_df: pd.DataFrame,
                                        sigma_sample: Optional[pd.DataFrame] = None,
@@ -335,10 +283,3 @@ def compute_classic_points_season_odds(league_id: int, current_gw: int,
         remaining=gws_left, remaining_noun="gameweeks", played=played))
 
 
-def render_classic_points_season_odds(league_id: int, current_gw: int,
-                                      standings_df: pd.DataFrame,
-                                      sigma_sample: Optional[pd.DataFrame] = None,
-                                      playoff_places: int = 3,
-                                      n_sims: int = season_sim.DEFAULT_SIMS) -> None:
-    render_odds(compute_classic_points_season_odds(league_id, current_gw, standings_df,
-                                             sigma_sample, playoff_places, n_sims))

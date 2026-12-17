@@ -44,10 +44,6 @@ def chip_display(active_chip) -> str:
     return CHIP_NAMES.get(active_chip, active_chip.title())
 
 
-def format_money(value) -> str:
-    return "N/A" if value is None else f"£{value / 10:.1f}m"
-
-
 # ---------------------------------------------------------------- header
 def header(team_id) -> Optional[Dict[str, Any]]:
     entry = get_entry_details(team_id)

@@ -211,21 +211,6 @@ def watchlist(df: pd.DataFrame, n: int = 10) -> Optional[Dict[str, Any]]:
             "calibrating": int((states == "calibrating").sum())}
 
 
-def watchlist_note(locked: int, calibrating: int) -> str:
-    note = ("**100% is the threshold** — FPL's own published progress, not our "
-            "estimate. The rate beside it is net transfers an hour, which says "
-            "whether a player is accelerating or stalling; it is deliberately "
-            "not turned into a countdown, because FPL does not publish what "
-            "100% is worth in transfers.")
-    if locked:
-        note += (" %d player%s **locked** — already changed today, so cannot move "
-                 "again until FPL's next window." % (locked, "s are" if locked != 1 else " is"))
-    if calibrating:
-        note += (" %d **calibrating**, where FPL says its own figure is not yet "
-                 "settled." % calibrating)
-    return note
-
-
 # ---------------------------------------------------------------- history
 def gw_changes(df: pd.DataFrame) -> Dict[str, pd.DataFrame]:
     """This gameweek's changes so far, biggest first each way."""

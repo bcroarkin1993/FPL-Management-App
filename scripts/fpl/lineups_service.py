@@ -238,7 +238,6 @@ def build_player_index() -> PlayerIndex:
         return EMPTY_PLAYER_INDEX
 
 
-
 def start_likelihood_pct(pdata: dict) -> float:
     """How likely is this player to start, as 0-100?
 
@@ -279,31 +278,6 @@ def start_likelihood_pct(pdata: dict) -> float:
     return 80.0   # in Rotowire's XI but no starts yet -- a new signing
 
 
-def get_availability_color(status_bucket, play_pct=None):
-    """Returns color based on player availability status."""
-    if status_bucket == 'Out':
-        return '#e74c3c'  # Red
-    elif status_bucket == 'Doubtful':
-        return '#e67e22'  # Orange
-    elif status_bucket == 'Questionable':
-        return '#f1c40f'  # Yellow
-    elif status_bucket == 'Likely':
-        return '#2ecc71'  # Light green
-    else:  # Available
-        return '#27ae60'  # Green
-
-
-def get_form_color(form):
-    """Returns color based on player form rating."""
-    if form >= 6:
-        return '#27ae60'  # Green - excellent
-    elif form >= 4:
-        return '#2ecc71'  # Light green - good
-    elif form >= 2:
-        return '#f1c40f'  # Yellow - average
-    else:
-        return '#e74c3c'  # Red - poor
-
 _POS_GROUP = {
     'GK': 'GK',
     'DL': 'DEF', 'DC': 'DEF', 'DR': 'DEF', 'DML': 'DEF', 'DMR': 'DEF',
@@ -315,8 +289,6 @@ _POS_GROUP = {
 _POS_ORDER = {'GK': 0, 'DEF': 1, 'MID': 2, 'FWD': 3}
 
 _GROUP_COLOR = {'GK': '#f1c40f', 'DEF': '#3498db', 'MID': '#2ecc71', 'FWD': '#e74c3c'}
-
-
 
 
 # ============================================================================

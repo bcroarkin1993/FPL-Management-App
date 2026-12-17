@@ -84,7 +84,6 @@ from scripts.common.classic_squad import (
 )
 
 
-
 _logger = get_logger("fpl_app.classic_transfers")
 
 #: The API's stand-in for session state (one user, one process).
@@ -92,11 +91,7 @@ _API_STATE: Dict[str, Any] = {}
 
 
 def _store():
-    """The default state: this module's, for the API (one user, one process).
-
-    The legacy page passes its own session state explicitly, with
-    ``persist=True``; a service must not reach for Streamlit itself.
-    """
+    """The default state: this module's, for the API (one user, one process)."""
     return _API_STATE
 
 
@@ -104,7 +99,7 @@ _PENDING_KEY = "fpl_classic_pending_transfers"
 
 
 def _init_pending_state(_state=None) -> None:
-    """Populate session_state from file on first page load (or after hot-reload)."""
+    """Populate the state from file on first use (or after a reload)."""
     state = _store() if _state is None else _state
     if _PENDING_KEY not in state:
         state[_PENDING_KEY] = _load_pending_file()
@@ -112,7 +107,7 @@ def _init_pending_state(_state=None) -> None:
 
 def _get_pending_local(team_id, _state=None) -> list:
     """Return locally-logged pending transfers for this team.
-    _state is injectable for testing; production uses st.session_state.
+    _state is injectable for testing; production uses this module's state.
     """
     state = _store() if _state is None else _state
     return [t for t in state.get(_PENDING_KEY, [])
@@ -751,15 +746,6 @@ def _validate_pending_transfer(out_el: dict, in_el: dict, picks: list,
         return ("%s costs £%.1fm and you would have £%.1fm to spend."
                 % (in_el.get("web_name", "That player"), cost / 10, funds / 10))
     return None
-
-
-_W_NOW_KEY = "xfer_plan_w_now_pct"
-
-
-_W_NEXT3_KEY = "xfer_plan_w_next3_pct"
-
-
-_EXTRA_HITS_KEY = "xfer_plan_extra_hits"
 
 
 #: Bench players count for something, but only a little. At exactly 0 the solver
@@ -1535,7 +1521,6 @@ def _plan_card(drop_row, add_row, pos_labels: Dict, depth_map: Optional[Dict],
         "plan_funds": funds,
         "plan_outlay": outlay,
     }
-
 
 
 # ============================================================================

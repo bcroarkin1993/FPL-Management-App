@@ -10,18 +10,17 @@ same arguments. When Phase 2 extracts a page into a service, its function here
 switches to calling the service -- and the baseline must not move. That is the
 whole proof that an extraction was behaviour-neutral.
 
-Coverage grows by wave: Phase 0 freezes the projection engine and the two Home
-pages (with My Week), which is what the first React wave ports. Add a function
-here before porting a page, freeze, then port.
+What is left here is the projection engine, the two Home pages' services and a
+few counts. Every page is frozen as the API serves it in `api_figures`; the
+legacy app's render captures were deleted with it (Dec 2026). A new page adds
+its routes there and freezes on unchanged code before any refactor.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import asdict, is_dataclass
-import contextlib
 from typing import Any, Dict, Iterable, List, Optional
-from unittest import mock
 
 import pandas as pd
 
@@ -231,358 +230,16 @@ def classic_home_figures(g: Dict[str, Any], league_ids: List[int], team_id: Opti
             week_items(g, f"{p}.week.item", items)
 
 
-# ---------------------------------------------------------------------------
-# Projections Hub -- frozen as the legacy page renders it
-# ---------------------------------------------------------------------------
-#: (figure prefix, renderer name on scripts.fpl.player_projections, widget overrides)
-HUB_SECTIONS = (
-    ("blended", "render_blended_projections", {}),
-    ("rotowire", "render_rotowire_projections", {}),
-    ("ffp", "render_ffp_data", {}),
-    ("horizon_points", "render_horizon", {}),
-    ("horizon_fixtures", "render_horizon", {"horizon_view": "Fixtures"}),
-    ("goals", "render_goalscorer_odds", {}),
-    ("clean_sheets", "render_clean_sheet_odds", {}),
-    ("match_odds", "render_match_odds", {}),
-    ("accuracy", "render_accuracy", {}),
-)
-
-_TABLE_KWARGS = ("col_formats", "positive_color_cols", "negative_color_cols",
-                 "color_range_overrides", "color_values", "title")
-
-
-def capture_render(g: Dict[str, Any], p: str, module: str, renderer: str,
-                   overrides: Dict[str, Any], also_st: Iterable[str] = (),
-                   components: bool = False) -> None:
-    """Run ``module.renderer()`` against `FakeSt` and freeze what it draws.
-
-    Every table (all cells, plus its colour and format rules), every message,
-    block of markup and chart trace, in order, under ``p``. ``also_st`` names
-    further modules whose ``st`` the renderer draws through (a shared render
-    helper such as `scraping.render_ffp_status`). ``components`` also records
-    every ``components.html`` body the module draws (an iframe of cards).
-    """
-    import importlib
-    from scripts.golden.fake_st import FakeSt, StopRender
-
-    mod = importlib.import_module(module)
-    log: List[tuple] = []
-    fake = FakeSt(log, overrides)
-
-    def table(df, *a, **k):
-        log.append(("table", df, {key: k.get(key) for key in _TABLE_KWARGS
-                                  if k.get(key) is not None}))
-
-    patches = [mock.patch.object(mod, "st", fake)]
-    # Not every page draws a styled table (Projected Lineups does not).
-    if hasattr(mod, "render_styled_table"):
-        patches.append(mock.patch.object(mod, "render_styled_table", table))
-    for extra in also_st:
-        extra_mod = importlib.import_module(extra)
-        patches.append(mock.patch.object(extra_mod, "st", fake))
-        # A helper page module draws its own tables (Availability's Injuries
-        # tab is `fpl.injuries`); record them in the same log.
-        if extra_mod is not mod and hasattr(extra_mod, "render_styled_table"):
-            patches.append(mock.patch.object(extra_mod, "render_styled_table", table))
-    if components:
-        import types
-        patches.append(mock.patch.object(mod, "components", types.SimpleNamespace(
-            html=lambda body, height=None, **k: log.append(("html", str(body), height)))))
-    with contextlib.ExitStack() as stack:
-        for pt in patches:
-            stack.enter_context(pt)
-        try:
-            getattr(mod, renderer)()
-            g[f"{p}.status"] = "ok"
-        except StopRender:
-            g[f"{p}.status"] = "stopped"
-        except Exception as exc:  # a broken section is a figure
-            g[f"{p}.status"] = f"error: {type(exc).__name__}: {exc}"
-
-    n_table, text = 0, []
-    for entry in log:
-        if entry[0] == "table":
-            _, df, kwargs = entry
-            tp = f"{p}.table{n_table}"
-            frame_figures(g, tp, df.reset_index(drop=True))
-            for key, value in kwargs.items():
-                g[f"{tp}.{key}"] = scalar(value)
-            n_table += 1
-        else:
-            text.append(scalar(list(entry)))
-    g[f"{p}.tables"] = n_table
-    g[f"{p}.drawn"] = text
-
-
-def hub_figures(g: Dict[str, Any]) -> None:
-    """Every Hub section, through its legacy renderer (see `capture_render`).
-
-    The Hub assembled its boards inline in its render functions, so there was no
-    data function to freeze before extracting one. What is frozen is what the
-    page *draws*; the legacy page renders from the service once the logic moves,
-    so an unchanged recording proves the move changed nothing.
-    """
-    for name, renderer, overrides in HUB_SECTIONS:
-        capture_render(g, f"hub.{name}", "scripts.fpl.player_projections",
-                       renderer, overrides)
-
-
-#: The Waiver Wire's views: the defaults, and the rental lane over the full scan.
-WAIVER_VIEWS = (
-    ("default", {}),
-    ("rent_all", {"Hold for": "Just this week", "Show": "All improvements"}),
-)
-
-
-def waiver_figures(g: Dict[str, Any]) -> None:
-    """The Draft Waiver Wire as it renders, in each view of `WAIVER_VIEWS`."""
-    for name, overrides in WAIVER_VIEWS:
-        capture_render(g, f"waiver.{name}", "scripts.draft.waiver_wire",
-                       "show_waiver_wire_page", overrides,
-                       also_st=("scripts.common.scraping",))
-
-
-#: The Trade Analyzer's views: the defaults, and with 3-for-3 searched too.
-TRADE_VIEWS = (
-    ("default", {}),
-    ("all_sizes", {"ta_trade_types": ["1-for-1", "2-for-2", "3-for-3"]}),
-)
-
-
-def trade_figures(g: Dict[str, Any]) -> None:
-    """The Draft Trade Analyzer as it renders, in each view of `TRADE_VIEWS`."""
-    for name, overrides in TRADE_VIEWS:
-        capture_render(g, f"trade.{name}", "scripts.draft.trade_analyzer",
-                       "show_trade_analyzer_page", overrides)
-
-
-#: The Draft Helper as it renders before and after a transfer-news scan.
-HELPER_VIEWS = (("default", {}), ("scanned", {"\U0001F50D Scan transfer news": True}))
-
-
-def helper_figures(g: Dict[str, Any]) -> None:
-    """The Draft Helper board, in each view of `HELPER_VIEWS`.
-
-    The background prefetch is stubbed (its threads would fetch outside the
-    render, and so outside what a replay can serve) and the progress text's
-    clock is pinned, so "about Ns left" cannot vary between runs.
-    """
-    import types
-    stub = types.SimpleNamespace(time=lambda: 0.0)
-    for name, overrides in HELPER_VIEWS:
-        with mock.patch("scripts.draft.draft_helper.start_transfer_news_prefetch"), \
-             mock.patch("scripts.draft.draft_helper.start_club_news_prefetch"), \
-             mock.patch("scripts.draft.draft_helper.time", stub):
-            capture_render(g, f"helper.{name}", "scripts.draft.draft_helper",
-                           "show_draft_helper_page", overrides)
-
-
 def draft_fixture_figures(g: Dict[str, Any], league_id: int, gameweek: int) -> None:
-    """Draft Fixture Projections as it renders: the overview, and each
-    fixture's detail (lineups, bench, win bar, differentials, head-to-head)."""
+    """How many fixtures the Draft league has this gameweek (the pages
+    themselves are frozen through the API, `api.draft_fixtures.*`)."""
     from scripts.common.utils import get_gameweek_fixtures
     fixtures = list(get_gameweek_fixtures(league_id, gameweek) or [])
     g["draft_fixtures.count"] = len(fixtures)
-    for i, fixture in enumerate(fixtures or [None]):
-        capture_render(g, f"draft_fixtures.f{i}", "scripts.draft.fixture_projections",
-                       "show_fixtures_page",
-                       {"Select a fixture to analyze:": fixture} if fixture else {},
-                       also_st=("scripts.common.scraping", "scripts.common.fixture_helpers"),
-                       components=True)
-
-
-def classic_fixture_figures(g: Dict[str, Any], gameweek: int) -> None:
-    """Classic Fixture Projections as it renders, for every configured league:
-    the leaderboard of a total-points league, and the overview plus every
-    fixture's detail of an H2H one.
-
-    Each view names its league (the page otherwise opens on a random one) and,
-    for H2H, its fixture, so every capture is deterministic.
-    """
-    from scripts.classic import fixture_projections as fp
-    from scripts.common.utils import get_h2h_league_matches, get_league_standings
-    opts = fp._get_league_display_options()
-    g["classic_fixtures.leagues"] = len(opts)
-    for li, opt in enumerate(opts):
-        base = {"classic_proj_league_selector": opt["display"]}
-        league = (get_league_standings(opt["id"]) or {}).get("league", {})
-        h2h = league.get("league_type") == "s" or league.get("scoring") == "h"
-        fixtures = [None]
-        if h2h:
-            res = (get_h2h_league_matches(opt["id"], event=gameweek) or {}).get("results", [])
-            fixtures = [f"{m.get('entry_1_name', 'Unknown')} vs {m.get('entry_2_name', 'Unknown')}"
-                        for m in res if m.get("event") == gameweek
-                        and m.get("entry_1_entry") and m.get("entry_2_entry")] or [None]
-        for fi, fixture in enumerate(fixtures):
-            overrides = dict(base, **({"h2h_fixture_selector": fixture} if fixture else {}))
-            capture_render(g, f"classic_fixtures.l{li}.f{fi}",
-                           "scripts.classic.fixture_projections",
-                           "show_classic_fixture_projections_page", overrides,
-                           also_st=("scripts.common.scraping", "scripts.common.fixture_helpers"),
-                           components=True)
-
-
-#: Classic Transfer Suggestions, as it opens and with one -4 hit allowed (the
-#: planner's hit path). Overrides are by widget key.
-TRANSFER_VIEWS = (("default", {}), ("one_hit", {"xfer_plan_extra_hits": 1}))
-
-
-def transfers_figures(g: Dict[str, Any]) -> None:
-    """Classic Transfer Suggestions as it renders, in each `TRANSFER_VIEWS`."""
-    for name, overrides in TRANSFER_VIEWS:
-        capture_render(g, f"transfers.{name}", "scripts.classic.transfers",
-                       "show_classic_transfers_page", overrides,
-                       also_st=("scripts.common.scraping",))
-
-
-#: The Free Hit Optimizer after Calculate, with the formation left to the
-#: solver and fixed. The button is pressed by its label.
-FREE_HIT_VIEWS = (
-    ("auto", {"Calculate Optimal Squad": True}),
-    ("442", {"Calculate Optimal Squad": True, "Formation": "4-4-2"}),
-)
-
-
-def free_hit_figures(g: Dict[str, Any]) -> None:
-    """The Free Hit Optimizer as it renders, in each `FREE_HIT_VIEWS`."""
-    for name, overrides in FREE_HIT_VIEWS:
-        capture_render(g, f"free_hit.{name}", "scripts.classic.free_hit",
-                       "show_free_hit_page", overrides, also_st=("scripts.common.scraping",))
-
-
-WILDCARD_VIEWS = (
-    ("auto", {"Calculate Optimal Squad": True}),
-    ("h6_442", {"Calculate Optimal Squad": True, "Optimization Horizon (GWs)": 6, "Formation": "4-4-2"}),
-)
-
-
-def wildcard_figures(g: Dict[str, Any]) -> None:
-    """The Wildcard Optimizer as it renders, in each `WILDCARD_VIEWS`."""
-    for name, overrides in WILDCARD_VIEWS:
-        capture_render(g, f"wildcard.{name}", "scripts.classic.wildcard",
-                       "show_wildcard_page", overrides, also_st=("scripts.common.scraping",))
-
-
-CHIP_VIEWS = (
-    ("page", {}),
-    ("solved", {"chip_solve": True}),
-)
-
-
-def chip_figures(g: Dict[str, Any]) -> None:
-    """Chip Strategy as it renders, before and after the Free Hit / Wildcard
-    solve (`CHIP_VIEWS`)."""
-    for name, overrides in CHIP_VIEWS:
-        capture_render(g, f"chips.{name}", "scripts.classic.chip_strategy",
-                       "show_chip_strategy_page", overrides, also_st=("scripts.common.scraping",))
-
-
-INITIAL_SQUAD_VIEWS = (
-    ("default", {"Build Optimal Squad": True}),
-    ("h5_442", {"Build Optimal Squad": True, "Opening Fixture Horizon (GWs)": 5, "Formation": "4-4-2"}),
-)
-
-
-def initial_squad_figures(g: Dict[str, Any]) -> None:
-    """The Initial Squad Optimizer as it renders, in each `INITIAL_SQUAD_VIEWS`."""
-    for name, overrides in INITIAL_SQUAD_VIEWS:
-        capture_render(g, f"initial_squad.{name}", "scripts.classic.initial_squad",
-                       "show_initial_squad_optimizer_page", overrides,
-                       also_st=("scripts.common.scraping",))
-
-
-#: The team picker defaults to a random club, so the views pin one.
-FIXTURES_VIEWS = (
-    ("default", {"Select a team": "Arsenal"}),
-    ("filtered", {"Select a team": "Chelsea", "Filter clubs (optional)": ["Arsenal", "Chelsea"],
-                  "How many weeks?": 3}),
-)
-
-
-def fixtures_figures(g: Dict[str, Any]) -> None:
-    """Gameweek Fixtures as it renders, in each `FIXTURES_VIEWS`."""
-    for name, overrides in FIXTURES_VIEWS:
-        capture_render(g, f"fixtures.{name}", "scripts.fpl.fixtures",
-                       "show_club_fixtures_section", overrides)
-
-
-PLAYER_STATS_VIEWS = (
-    ("default", {}),
-    ("regression", {"Column Preset": "Regression", "Min Minutes": 450}),
-)
-
-
-def player_stats_figures(g: Dict[str, Any]) -> None:
-    """Player Statistics as it renders (all three tabs; `st.tabs` renders
-    every body), in each `PLAYER_STATS_VIEWS`."""
-    for name, overrides in PLAYER_STATS_VIEWS:
-        capture_render(g, f"player_stats.{name}", "scripts.fpl.player_statistics",
-                       "show_player_stats_page", overrides)
-
-
-def lineups_figures(g: Dict[str, Any]) -> None:
-    """Projected Lineups as it renders: every overview card and the first
-    matchup's drill-down."""
-    capture_render(g, "lineups.default", "scripts.fpl.projected_lineups",
-                   "show_projected_lineups", {}, also_st=("scripts.common.scraping",))
-
-
-def availability_figures(g: Dict[str, Any]) -> None:
-    """Availability as it renders: the window banner and all three tabs
-    (`st.tabs` renders every body), from whatever transfer news is cached."""
-    capture_render(g, "availability.default", "scripts.fpl.availability",
-                   "show_availability_page", {}, also_st=("scripts.fpl.injuries", "scripts.common.scraping"))
-
-
-def price_changes_figures(g: Dict[str, Any]) -> None:
-    """Price Changes as it renders: squad exposure, team value, the watchlist,
-    this gameweek's changes, season movers and transfer activity."""
-    capture_render(g, "prices.default", "scripts.fpl.price_changes",
-                   "show_price_changes_page", {})
-
-
-def gw_review_figures(g: Dict[str, Any]) -> None:
-    """Gameweek Review as it renders for the latest finished gameweek: top
-    performers, the Classic review (cards, squad, captain, optimal XI) and the
-    Draft review."""
-    capture_render(g, "gw_review.default", "scripts.fpl.gameweek_review",
-                   "show_gw_review_page", {})
-
-
-def team_analysis_figures(g: Dict[str, Any]) -> None:
-    """Both Team Analysis pages as they render: Draft for the first team in
-    the league's selector, Classic for the configured team at its latest
-    gameweek."""
-    capture_render(g, "team.draft", "scripts.draft.team_analysis",
-                   "show_team_stats_page", {}, also_st=("scripts.common.team_analysis_helpers",
-                                                        "scripts.common.bench_analysis"))
-    capture_render(g, "team.classic", "scripts.classic.team_analysis",
-                   "show_classic_team_analysis_page", {}, also_st=("scripts.common.team_analysis_helpers",
-                                                                   "scripts.common.bench_analysis"))
-
-
-def league_analysis_figures(g: Dict[str, Any]) -> None:
-    """Both League Analysis pages as they render (`st.tabs` renders every
-    body; the Classic Rival Tracker stays behind its button)."""
-    capture_render(g, "league.draft", "scripts.draft.league_analysis",
-                   "show_draft_league_analysis_page", {},
-                   also_st=("scripts.common.bench_analysis",))
-    capture_render(g, "league.classic", "scripts.classic.league_analysis",
-                   "show_classic_league_analysis_page", {},
-                   also_st=("scripts.common.bench_analysis",))
-
-
-def commish_figures(g: Dict[str, Any]) -> None:
-    """Commish Mode as it renders: the latest season's dashboard. Read-only:
-    every button is at its default, so nothing is saved."""
-    capture_render(g, "commish.default", "scripts.draft.commish_mode",
-                   "show_commish_mode_page", {})
 
 
 def alert_settings_figures(g: Dict[str, Any]) -> None:
-    """Alert Settings as it renders. Every button at its default, so nothing
-    is saved, checked or sent to Discord."""
-    capture_render(g, "alerts.default", "scripts.fpl.settings", "show_settings_page", {})
+    """The alert settings as stored (the page is frozen through the API)."""
     from scripts.common.alert_config import load_settings
 
     def flat(prefix: str, value: Any) -> None:
@@ -592,35 +249,6 @@ def alert_settings_figures(g: Dict[str, Any]) -> None:
         else:
             g[prefix] = scalar(value)
     flat("alerts.settings", load_settings())
-
-
-def league_setup_figures(g: Dict[str, Any]) -> None:
-    """League Setup as it renders (both locked views, both histories, the
-    account section). Buttons at their defaults; the sandbox's settings are a
-    copy, because the locked views archive a league that no longer resolves."""
-    capture_render(g, "setup.default", "scripts.fpl.league_setup", "show_league_setup_page", {})
-
-
-def app_home_figures(g: Dict[str, Any]) -> None:
-    """FPL App Home as it renders: hero, fixtures, league cards, in-form
-    players and the injury watchlist (all markup, recorded in order)."""
-    capture_render(g, "app_home.default", "main", "render_app_home", {})
-
-
-def wrapped_figures(g: Dict[str, Any]) -> None:
-    """Both Wrapped pages as they render: every archived League Wrapped
-    season (the archive is the live page's own serialised output), and the
-    current season, which is gated until GW38 is over. The sandbox's archive
-    folders are copies, so a completed season's auto-archive writes nowhere
-    real."""
-    from scripts.common.wrapped_archive import list_archived_seasons
-    capture_render(g, "wrapped.league.current", "scripts.draft.league_wrapped",
-                   "show_league_wrapped_page", {})
-    for season in list_archived_seasons():
-        capture_render(g, f"wrapped.league.{season}", "scripts.draft.league_wrapped",
-                       "show_league_wrapped_page", {"league_wrapped_season_select": season})
-    capture_render(g, "wrapped.team.current", "scripts.draft.season_wrapped",
-                   "show_season_wrapped_page", {})
 
 
 # ---------------------------------------------------------------------------
@@ -635,36 +263,13 @@ def compute_golden(meta: Dict[str, Any]) -> Dict[str, Any]:
                                              int(meta["draft_team_id"]), gw)
                           if meta.get("draft_league_id") and meta.get("draft_team_id")
                           else None),
-        "hub": lambda: hub_figures(g),
-        "waiver": lambda: (waiver_figures(g) if meta.get("draft_league_id") else None),
-        "trade": lambda: (trade_figures(g) if meta.get("draft_league_id") else None),
-        "helper": lambda: helper_figures(g),
-        "classic_fixtures": lambda: classic_fixture_figures(g, gw),
-        "free_hit": lambda: free_hit_figures(g),
-        "wildcard": lambda: wildcard_figures(g),
-        "chips": lambda: (chip_figures(g) if meta.get("classic_team_id") else None),
-        "initial_squad": lambda: initial_squad_figures(g),
-        "fixtures": lambda: fixtures_figures(g),
-        "player_stats": lambda: player_stats_figures(g),
-        "lineups": lambda: lineups_figures(g),
-        "availability": lambda: availability_figures(g),
-        "prices": lambda: price_changes_figures(g),
-        "gw_review": lambda: gw_review_figures(g),
-        "team": lambda: team_analysis_figures(g),
-        "league": lambda: league_analysis_figures(g),
-        "commish": lambda: commish_figures(g),
         "alerts": lambda: alert_settings_figures(g),
-        "setup": lambda: league_setup_figures(g),
-        "app_home": lambda: app_home_figures(g),
-        "wrapped": lambda: wrapped_figures(g),
-        "transfers": lambda: (transfers_figures(g) if meta.get("classic_team_id") else None),
         "draft_fixtures": lambda: (draft_fixture_figures(g, int(meta["draft_league_id"]), gw)
                                    if meta.get("draft_league_id") else None),
         "classic": lambda: classic_home_figures(
             g, [int(x) for x in meta.get("classic_league_ids") or []],
             meta.get("classic_team_id"), gw),
-        # Last, so nothing it caches can reach a legacy capture. These are the
-        # figures that outlive the legacy app (see api_figures).
+        # Every page, as React receives it (see api_figures).
         "api": lambda: api_figures(g),
     }
     import sys

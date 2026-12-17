@@ -4,7 +4,6 @@ Web Scraping & External Data Source Functions.
 Rotowire scraping, Fantasy Football Pundit data, and The Odds API integration.
 """
 
-import os
 import hashlib
 import threading
 import re
@@ -15,10 +14,8 @@ from bs4 import BeautifulSoup
 import numpy as np
 import pandas as pd
 import requests
-from scripts.common.lazy_streamlit import st  # render helpers only; see lazy_streamlit
 from scripts.common.memo import memo
 from typing import Optional
-from urllib.parse import urljoin
 
 import config
 from scripts.common.error_helpers import get_logger
@@ -1075,18 +1072,6 @@ def ffp_status_message(feed: "FFPFeed", expected_gw: Optional[int] = None,
         if feed.note:
             bits.append(feed.note)
     return ("caption", "Projections blended with " + " · ".join(bits) + ".")
-
-
-def render_ffp_status(feed: "FFPFeed", expected_gw: Optional[int] = None,
-                      contributed: bool = True) -> None:
-    """One line telling the reader which gameweek FFP contributed, if any.
-
-    Lives here, next to the feed, so every page says the same thing rather than
-    inventing its own wording -- see `ffp_status_message`.
-    """
-    msg = ffp_status_message(feed, expected_gw, contributed)
-    if msg:
-        getattr(st, msg[0])(msg[1])
 
 
 @memo(ttl=86400, show_spinner=False)

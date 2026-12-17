@@ -1,11 +1,10 @@
 """Golden figures from the API: what the React app is actually sent.
 
-The legacy Streamlit pages are frozen as they *render* (`figures.capture_render`
-through `fake_st`). Those captures go when the legacy app is removed after GW17,
-so before that happens every page is frozen a second time here, through the
-FastAPI app it is now served by. Frozen on unchanged code, the two sets sit side
-by side; the deletion is then proven to move nothing when every ``api.*`` figure
-survives it unchanged.
+Every page is frozen here, through the FastAPI app that serves it. Until the
+legacy Streamlit app was removed (Dec 2026) the pages were also frozen as they
+rendered there (`figures.capture_render` through `fake_st`); the two sets were
+frozen side by side on unchanged code, and the deletion was proven to move
+nothing because every ``api.*`` figure survived it unchanged.
 
 Driven through FastAPI's ``TestClient`` inside the harness's cassette, pinned
 clock and sandbox, so a route that reads something the recording lacks shows up
@@ -144,7 +143,7 @@ def _get(body: Any, *path: Any, default: Any = None) -> Any:
 
 
 # ---------------------------------------------------------------------------
-# Pages. Each mirrors the views its legacy capture froze (figures.*_VIEWS).
+# Pages. Each mirrors the views the legacy page offered.
 # ---------------------------------------------------------------------------
 def _classic_home(a: _Api) -> None:
     leagues = _get(a("leagues", "/api/classic/leagues"), "leagues", default=[])
@@ -212,8 +211,7 @@ def _waivers(a: _Api) -> None:
     ctx = a("context", "/api/draft/waivers/context") or {}
     a("board", "/api/draft/waivers/board")
     a("board_hide_locked", "/api/draft/waivers/board", hide_locked="true")
-    # The legacy views (figures.WAIVER_VIEWS): the defaults, and the rental
-    # lane over every improvement.
+    # The defaults, and the rental lane over every improvement.
     a("suggestions", "/api/draft/waivers/suggestions")
     a("suggestions_rent_all", "/api/draft/waivers/suggestions",
       hold="Just this week", view="All improvements")
@@ -232,6 +230,16 @@ def _trades(a: _Api) -> None:
 
 
 def _helper(a: _Api) -> None:
+    # `/board` reads transfer news from the cache only. Warm it with one
+    # unrecorded scan first, so the board is frozen as a user sees it after a
+    # scan rather than as whatever an earlier section happened to leave in the
+    # cache. (Until Dec 2026 the legacy Helper capture's "scanned" view ran
+    # before this section and did the warming implicitly; deleting it moved
+    # 3,576 board figures and nothing else.) The warm-up's risk result is
+    # dropped so the recorded board starts with no prior, as before.
+    from api.routers import draft_helper
+    a.client.request("POST", "/api/draft/helper/scan")
+    draft_helper.RISK_STATE.clear()
     a("board", "/api/draft/helper/board")
     a("scan", "/api/draft/helper/scan", method="POST")
 
@@ -398,8 +406,7 @@ def api_figures(g: Dict[str, Any]) -> None:
     from unittest import mock
 
     # The helper board starts background news prefetches; a thread racing the
-    # replay would make figures depend on timing (the legacy capture stubs the
-    # same two, see figures.helper_figures).
+    # replay would make figures depend on timing.
     with mock.patch("api.routers.draft_helper.start_transfer_news_prefetch"), \
             mock.patch("api.routers.draft_helper.start_club_news_prefetch"), \
             TestClient(app, raise_server_exceptions=False) as client:

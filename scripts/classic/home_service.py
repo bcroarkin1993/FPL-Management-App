@@ -18,7 +18,6 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 
 import config
-from scripts.common import cards
 from scripts.common.error_helpers import get_logger
 from scripts.common.fpl_classic_api import (
     get_all_h2h_league_matches,
@@ -41,6 +40,10 @@ from scripts.common.season_odds import (
 )
 
 _logger = get_logger("fpl_app.classic.home")
+
+#: Record-tile accents (the app's green pair, formerly `cards.ACCENT` / `ACCENT_ALT`).
+_ACCENT = "#00ff87"
+_ACCENT_ALT = "#4ecca3"
 
 CHIP_SHORT = {"wildcard": "WC", "freehit": "FH", "bboost": "BB", "3xc": "TC"}
 
@@ -125,6 +128,7 @@ def format_h2h_standings(standings_data: dict) -> pd.DataFrame:
         "Pts": entry.get("total", 0),
         "entry_id": entry.get("entry", 0),
     } for entry in results])
+
 
 
 def format_standings(data: dict) -> pd.DataFrame:
@@ -371,7 +375,7 @@ def _season_records(weekly_scores: pd.DataFrame) -> list:
     records = [
         ("Highest GW score", "%d pts" % int(best["Points"]),
          "%s (GW%d)" % (best["Team"], int(best["Gameweek"])),
-         "against %d" % int(best["Opp_Points"]), cards.ACCENT),
+         "against %d" % int(best["Opp_Points"]), _ACCENT),
         ("Lowest GW score", "%d pts" % int(worst["Points"]),
          "%s (GW%d)" % (worst["Team"], int(worst["Gameweek"])),
          "against %d" % int(worst["Opp_Points"]), "#f87171"),
@@ -383,7 +387,7 @@ def _season_records(weekly_scores: pd.DataFrame) -> list:
         records.append(
             ("Biggest win", "%d-%d" % (int(big["Points"]), int(big["Opp_Points"])),
              "%s (GW%d)" % (big["Team"], int(big["Gameweek"])),
-             "+%d margin" % int(big["Margin"]), cards.ACCENT_ALT))
+             "+%d margin" % int(big["Margin"]), _ACCENT_ALT))
         records.append(
             ("Closest win", "%d-%d" % (int(close["Points"]), int(close["Opp_Points"])),
              "%s (GW%d)" % (close["Team"], int(close["Gameweek"])),

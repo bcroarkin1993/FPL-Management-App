@@ -9,10 +9,8 @@ Provides:
 """
 
 import pandas as pd
-from scripts.common.lazy_streamlit import st  # render module; see lazy_streamlit
 from typing import Dict, List, Optional, Any
 
-from scripts.common.utils import get_classic_bootstrap_static
 from scripts.common.text_helpers import ordinal
 from scripts.common.memo import memo
 
@@ -325,7 +323,6 @@ def player_breakdown(players: list, names: Optional[Dict[int, str]] = None) -> p
     return out.sort_values(["_o", "Total Points"], ascending=[True, False]).drop(columns=["_o"])
 
 
-
 def mvp_stats(mvp: Optional[Dict], is_classic: bool = False) -> List[Dict[str, Any]]:
     """The MVP card's figures, chosen by position: what a goalkeeper or
     defender is paid for is clean sheets, saves and defensive contribution,
@@ -381,152 +378,6 @@ def season_highlights(
         "mvp_stats": mvp_stats(mvp, is_classic),
         "clubs": [] if clubs.empty else clubs.to_dict("records"),
     }
-
-
-def render_best_clubs_section(player_data: List[Dict], top_n: int = 3, min_height: int = 0):
-    """Render the Best Clubs section with styled cards."""
-    st.markdown("##### 🏆 Best Clubs")
-
-    clubs_df = get_best_clubs(player_data, top_n)
-
-    if clubs_df.empty:
-        st.info("No club data available yet.")
-        return
-
-    medals = {1: "🥇", 2: "🥈", 3: "🥉"}
-    colors = {1: "#ffd700", 2: "#c0c0c0", 3: "#cd7f32"}
-
-    # Build all clubs as single HTML block with more padding for height
-    clubs_html = ""
-    for _, row in clubs_df.iterrows():
-        rank = row['Rank']
-        medal = medals.get(rank, "")
-        color = colors.get(rank, "#666")
-
-        clubs_html += f'''<div style="display:flex;align-items:center;padding:10px 15px;margin-bottom:9px;background:linear-gradient(90deg,rgba(26,26,46,0.9) 0%,rgba(22,33,62,0.7) 100%);border-left:4px solid {color};border-radius:6px;">
-<span style="font-size:1.8em;margin-right:15px;">{medal}</span>
-<div style="flex:1;">
-<div style="color:#e0e0e0;font-weight:bold;font-size:1.1em;">{row['Club']}</div>
-<div style="color:#888;font-size:0.9em;margin-top:4px;">{row['Players']}</div>
-</div>
-<div style="color:{color};font-weight:bold;font-size:1.4em;">{row['Points']}</div>
-</div>'''
-
-    # Wrap in container with optional min-height
-    min_height_style = f"min-height:{min_height}px;" if min_height > 0 else ""
-    html = f'''<div style="border:1px solid #333;border-radius:10px;padding:15px;background:linear-gradient(135deg,#1a1a2e 0%,#16213e 100%);{min_height_style}">
-{clubs_html}
-</div>'''
-
-    st.markdown(html, unsafe_allow_html=True)
-
-
-def render_season_best_11(player_data: List[Dict]):
-    """Render the Season Best 11 section with formation display."""
-    st.markdown("##### ⭐ Season Best XI")
-
-    best_11 = get_season_best_11(player_data)
-
-    if not best_11['players']:
-        st.info("Not enough player data to form a Best XI.")
-        return
-
-    # Position colors
-    pos_colors = {'GK': '#f39c12', 'DEF': '#3498db', 'MID': '#2ecc71', 'FWD': '#e74c3c'}
-    pos_order = {'GK': 0, 'DEF': 1, 'MID': 2, 'FWD': 3}
-
-    # Sort players by position
-    sorted_players = sorted(best_11['players'], key=lambda x: (pos_order.get(x.get('position', 'FWD'), 4), -x.get('total_points', 0)))
-
-    # Build all player rows - centered name with good spacing
-    player_rows = ""
-    for p in sorted_players:
-        pos = p.get('position', '?')
-        color = pos_colors.get(pos, '#666')
-        player_name = p.get('display') or p.get('player', 'Unknown')
-        team = p.get('team', '???')
-        pts = p.get('total_points', 0)
-
-        player_rows += f'''<div style="display:flex;align-items:center;padding:8px 12px;margin-bottom:6px;background:rgba(255,255,255,0.05);border-radius:5px;">
-<span style="background:{color};color:#fff;padding:3px 8px;border-radius:4px;font-size:0.85em;font-weight:bold;min-width:36px;text-align:center;">{pos}</span>
-<span style="color:#e0e0e0;font-size:1.05em;flex:1;text-align:center;padding:0 10px;">{player_name}</span>
-<span style="color:#888;font-size:0.9em;min-width:40px;text-align:center;">{team}</span>
-<span style="color:#4ecca3;font-weight:bold;font-size:1.05em;min-width:40px;text-align:right;">{pts}</span>
-</div>'''
-
-    # Complete card HTML with min-height to match right column
-    html = f'''<div style="border:1px solid #333;border-radius:10px;padding:12px;background:linear-gradient(135deg,#1a1a2e 0%,#16213e 100%);min-height:450px;">
-<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;margin-bottom:10px;background:rgba(0,0,0,0.3);border-radius:6px;">
-<div><div style="color:#888;font-size:0.8em;">Formation</div><div style="color:#4ecca3;font-weight:bold;font-size:1.3em;">{best_11['formation']}</div></div>
-<div style="text-align:right;"><div style="color:#888;font-size:0.8em;">Total Points</div><div style="color:#ffd700;font-weight:bold;font-size:1.3em;">{best_11['total_points']}</div></div>
-</div>
-{player_rows}
-</div>'''
-
-    st.markdown(html, unsafe_allow_html=True)
-
-
-def render_team_mvp(
-    player_data: List[Dict],
-    bootstrap_data: Optional[Dict] = None,
-    team_id: Optional[int] = None,
-    is_classic: bool = False,
-    min_height: int = 0
-):
-    """Render the Team MVP section with stats card."""
-    st.markdown("##### 👑 Team MVP")
-
-    if is_classic and team_id:
-        mvp = get_classic_mvp_with_captain_stats(team_id, player_data, bootstrap_data)
-    else:
-        mvp = get_team_mvp(player_data, bootstrap_data)
-
-    if not mvp:
-        st.info("No MVP data available yet.")
-        return
-
-    stats_html = "".join(
-        f'''<div style="text-align:center;padding:8px 10px;"><div style="color:{x['colour']};font-size:1.5em;font-weight:bold;">{x['value']}</div><div style="color:#888;font-size:0.8em;">{x['label']}</div>{f'<div style="color:#666;font-size:0.7em;">{x["sub"]}</div>' if x["sub"] else ""}</div>'''
-        for x in mvp_stats(mvp, is_classic))
-
-    # MVP Card as single HTML string with optional min-height
-    min_height_style = f"min-height:{min_height}px;" if min_height > 0 else ""
-    html = f'''<div style="border:2px solid #ffd700;border-radius:12px;padding:20px;background:linear-gradient(135deg,#1a1a2e 0%,#16213e 100%);text-align:center;{min_height_style}">
-<div style="font-size:2.2em;margin-bottom:8px;">👑</div>
-<div style="color:#ffd700;font-size:1.4em;font-weight:bold;">{mvp['player']}</div>
-<div style="color:#aaa;font-size:0.95em;margin-bottom:15px;">{mvp['team']} • {mvp['position']}</div>
-<div style="display:flex;justify-content:space-around;flex-wrap:wrap;">{stats_html}</div>
-<div style="color:#666;font-size:0.75em;margin-top:12px;font-style:italic;">*Starts and the other figures are his season totals; Points are scored while on your team. A DC return is a match reaching the defensive-contribution threshold (2 pts).</div>
-</div>'''
-
-    st.markdown(html, unsafe_allow_html=True)
-
-
-def render_season_highlights(
-    player_data: List[Dict],
-    bootstrap_data: Optional[Dict] = None,
-    team_id: Optional[int] = None,
-    is_classic: bool = False
-):
-    """
-    Render the complete Season Highlights section with proper layout.
-
-    Layout: Best XI (left, tall) | MVP + Best Clubs stacked (right)
-    """
-    if not player_data:
-        st.info("Season highlights will appear once you have gameweek data.")
-        return
-
-    col_left, col_right = st.columns([1, 1])
-
-    with col_left:
-        render_season_best_11(player_data)
-
-    with col_right:
-        # MVP gets ~40% of height, Best Clubs gets ~60%
-        render_team_mvp(player_data, bootstrap_data, team_id, is_classic, min_height=180)
-        st.markdown("<div style='margin-top:20px;'></div>", unsafe_allow_html=True)
-        render_best_clubs_section(player_data, top_n=3, min_height=220)
 
 
 def build_classic_season_history_df(

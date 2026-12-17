@@ -1,28 +1,19 @@
-"""`@memo`: one caching decorator for code that runs with and without Streamlit.
+"""`@memo`: the in-process TTL cache for everything the API calls.
 
-The shared layer was cached with `@st.cache_data`, which ties every API fetch
-in `scripts/common/` to Streamlit. The FastAPI layer has to call the same
-functions, so caching cannot live in the UI framework.
+It replaced `@st.cache_data` in the shared layer during the React migration
+and keeps its semantics, so the rules written against it still hold:
+- **Value-keyed arguments**, including DataFrames.
+- **Parameters starting with `_` are not hashed.**
+- **Callers get a copy.** The stored value is pickled, so mutating a returned
+  frame cannot corrupt the cache: the `blended_pool` rule.
+- **Exceptions are never cached**, so a failure is retried on the next call.
+  A function that *returns* a failure sentinel still caches it, so "never
+  cache a failure as a success" is still the function's own job.
 
-- **Inside a Streamlit run** it delegates to `st.cache_data`, unchanged: the
-  same spinner, cache and `.clear()`, so the legacy app behaves exactly as
-  before. Its cache is per process, just as `st.cache_data`'s is.
-- **Anywhere else** (FastAPI, scripts, the golden harness) it keeps its own
-  TTL cache with `st.cache_data`'s semantics:
-  - **Value-keyed arguments**, including DataFrames.
-  - **Parameters starting with `_` are not hashed** (Streamlit's convention).
-  - **Callers get a copy.** The stored value is pickled, so mutating a returned
-    frame cannot corrupt the cache: the `blended_pool` rule.
-  - **Exceptions are never cached**, so a failure is retried on the next call.
-    A function that *returns* a failure sentinel still caches it, exactly as
-    it did under Streamlit, so the existing "never cache a failure as a
-    success" rules carry over unchanged.
+Until the legacy Streamlit app was removed (Dec 2026) it delegated to
+`st.cache_data` inside a Streamlit run; that branch is gone.
 
-The decorator itself never imports Streamlit at module level, so importing a
-memoised module does not import Streamlit.
-
-`FPL_MEMO_DISABLED=1` turns it into a pass-through. The test suite sets it,
-matching the pass-through `st.cache_data` that `tests/conftest.py` installs.
+`FPL_MEMO_DISABLED=1` turns it into a pass-through. The test suite sets it.
 """
 
 from __future__ import annotations
@@ -46,15 +37,6 @@ _REGISTRY_LOCK = threading.Lock()
 
 def _disabled() -> bool:
     return os.environ.get("FPL_MEMO_DISABLED") == "1"
-
-
-def _in_streamlit() -> bool:
-    """True only inside a `streamlit run` session, never merely when installed."""
-    try:
-        from streamlit import runtime
-        return runtime.exists()
-    except Exception:
-        return False
 
 
 def _seconds(ttl) -> Optional[float]:
@@ -119,20 +101,8 @@ class _Memoised:
         self.signature = inspect.signature(fn)
         self._entries: Dict[str, Tuple[float, bytes]] = {}
         self._lock = threading.Lock()
-        self._st_fn: Optional[Callable] = None
         functools.update_wrapper(self, fn)
 
-    # -- the Streamlit path --------------------------------------------------
-    def _streamlit_fn(self) -> Callable:
-        if self._st_fn is None:
-            import streamlit as st
-            kwargs = {"ttl": self.ttl, "show_spinner": self.show_spinner}
-            if self.max_entries is not None:
-                kwargs["max_entries"] = self.max_entries
-            self._st_fn = st.cache_data(**kwargs)(self.fn)
-        return self._st_fn
-
-    # -- the plain path ------------------------------------------------------
     def _key(self, args, kwargs) -> str:
         bound = self.signature.bind(*args, **kwargs)
         bound.apply_defaults()
@@ -147,8 +117,6 @@ class _Memoised:
     def __call__(self, *args, **kwargs):
         if _disabled():
             return self.fn(*args, **kwargs)
-        if _in_streamlit():
-            return self._streamlit_fn()(*args, **kwargs)
 
         key = self._key(args, kwargs)
         now = time.monotonic()
@@ -171,14 +139,9 @@ class _Memoised:
         return value
 
     def clear(self) -> None:
-        """Drop every cached result, on both paths."""
+        """Drop every cached result."""
         with self._lock:
             self._entries.clear()
-        if self._st_fn is not None:
-            try:
-                self._st_fn.clear()
-            except Exception:
-                pass
 
     def __get__(self, obj, objtype=None):  # support use on methods, as a function would
         if obj is None:
@@ -189,11 +152,11 @@ class _Memoised:
 def memo(ttl=None, *, show_spinner: Any = True, max_entries: Optional[int] = None):
     """Cache a function's result by argument value, for `ttl` seconds.
 
-    Same keyword names and defaults as `st.cache_data`, so a migration is a
-    rename: `@st.cache_data(ttl=300)` becomes `@memo(ttl=300)`.
+    Keyword names and defaults are `st.cache_data`'s, which it replaced;
+    `show_spinner` is accepted and ignored.
     """
     if callable(ttl) and not isinstance(ttl, (int, float)):
-        # Bare `@memo`, mirroring bare `@st.cache_data`.
+        # Bare `@memo`.
         return memo()(ttl)
 
     def decorate(fn: Callable) -> _Memoised:

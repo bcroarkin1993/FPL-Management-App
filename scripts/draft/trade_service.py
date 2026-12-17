@@ -59,7 +59,6 @@ from scripts.fpl.player_stats_service import prepare_advanced_stats_df
 _logger = get_logger("fpl_app.draft.trade_analyzer")
 
 _POS_SHORT_TO_DISPLAY = {"G": "GK", "D": "DEF", "M": "MID", "F": "FWD"}
-_POS_DISPLAY_TO_SHORT = {"GK": "G", "DEF": "D", "MID": "M", "FWD": "F"}
 
 # Standard Draft squad size per position
 _SQUAD_LIMITS = {"GK": 2, "DEF": 5, "MID": 5, "FWD": 3}
@@ -1175,21 +1174,6 @@ def recommended(team_id, a: Dict[str, Any], trade_types, trades_code) -> Dict[st
             break
         top.append(p)
     return {"proposals": top, "total_found": sum(len(v) for v in by_type.values())}
-
-
-def proposal_card(p: Dict[str, Any]) -> Dict[str, Any]:
-    """One proposal's card: both sides' players, acceptance, fairness, veto risk
-    (shown only from 5%) and the drop it would force on you."""
-    def player(pl):
-        return {"name": pl.get("display_name", pl["name"]), "position": pl.get("position", "?"),
-                "team": pl.get("team", "?"), "trade_value": pl.get("trade_value", 0),
-                "form": pl.get("form", 0), "gi_minus_xgi": pl.get("gi_minus_xgi", 0)}
-    veto = p.get("veto_risk", 0.0)
-    return {"trade_type": p["trade_type"], "opp_name": p["opp_name"],
-            "accept_label": p["accept_label"], "description": p.get("description", ""),
-            "send": [player(x) for x in p["send"]], "receive": [player(x) for x in p["receive"]],
-            "fairness": p["fairness"], "veto_risk": veto if veto >= 0.05 else None,
-            "drop_suggestion": p.get("drop_suggestion") or None}
 
 
 def explore_team(team_id, opp_id, a: Dict[str, Any]) -> Dict[str, Any]:
