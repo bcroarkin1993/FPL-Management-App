@@ -103,3 +103,36 @@ class TestTeamArchiveRoundTrip:
     def test_list_archived_teams_for_season_missing(self, tmp_path):
         with patch("scripts.common.wrapped_archive._team_archive_root", return_value=tmp_path):
             assert list_archived_teams_for_season("1999/00") == []
+
+
+class TestSyncConflictCopies:
+    """The repo sits in an iCloud-synced folder, which leaves copies named
+    ``<name> 2.json`` beside the original with the same contents. A copy keeps
+    ``_season`` / ``_team`` inside it, so it listed the season twice in the
+    golden replay (``api.wrapped.league.*.archived_seasons``, 16 Dec 2026)."""
+
+    def test_league_copy_is_not_a_second_season(self, tmp_path):
+        with patch("scripts.common.wrapped_archive._archive_dir", return_value=tmp_path):
+            save_archived_season("2025/26", {})
+            (tmp_path / "2025_26 2.json").write_text((tmp_path / "2025_26.json").read_text())
+            assert list_archived_seasons() == ["2025/26"]
+
+    def test_unlabelled_file_still_lists_under_its_name(self, tmp_path):
+        # The hand-transcribed archive predates `_season`.
+        (tmp_path / "2024_25.json").write_text("{}")
+        with patch("scripts.common.wrapped_archive._archive_dir", return_value=tmp_path):
+            assert list_archived_seasons() == ["2024/25"]
+
+    def test_team_season_folder_copy_is_not_a_second_season(self, tmp_path):
+        with patch("scripts.common.wrapped_archive._team_archive_root", return_value=tmp_path):
+            save_archived_team_season("2025/26", "Stoned Squirrels", {})
+            import shutil
+            shutil.copytree(tmp_path / "2025_26", tmp_path / "2025_26 2")
+            assert list_archived_team_wrapped_seasons() == ["2025/26"]
+
+    def test_team_copy_is_not_a_second_team(self, tmp_path):
+        with patch("scripts.common.wrapped_archive._team_archive_root", return_value=tmp_path):
+            save_archived_team_season("2025/26", "Stoned Squirrels", {})
+            d = tmp_path / "2025_26"
+            (d / "Stoned_Squirrels 2.json").write_text((d / "Stoned_Squirrels.json").read_text())
+            assert list_archived_teams_for_season("2025/26") == ["Stoned Squirrels"]

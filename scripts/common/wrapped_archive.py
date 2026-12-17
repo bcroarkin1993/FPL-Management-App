@@ -41,7 +41,12 @@ def _season_filename(season: str) -> str:
 
 
 def list_archived_seasons() -> list:
-    """Season labels ('YYYY/YY') with archived data, sorted."""
+    """Season labels ('YYYY/YY') with archived data, sorted.
+
+    A file counts only under its canonical name (`_season_filename`). The repo
+    sits in an iCloud-synced folder, which leaves conflict copies such as
+    ``2025_26 2.json``; a copy keeps ``_season`` inside, so it used to list the
+    season twice (seen once in the golden replay, 16 Dec 2026)."""
     d = _archive_dir()
     seasons = []
     for path in d.glob("*.json"):
@@ -51,6 +56,8 @@ def list_archived_seasons() -> list:
         except (json.JSONDecodeError, OSError):
             continue
         season = data.get("_season") or path.stem.replace("_", "/", 1)
+        if path.name != _season_filename(season):
+            continue
         seasons.append(season)
     return sorted(seasons)
 
@@ -135,6 +142,9 @@ def list_archived_team_wrapped_seasons() -> list:
         except (json.JSONDecodeError, OSError):
             continue
         season = data.get("_season") or season_dir.name.replace("_", "/", 1)
+        # Canonical folders only: see list_archived_seasons (sync conflict copies).
+        if season_dir.name != _season_dir_name(season):
+            continue
         seasons.append(season)
     return sorted(seasons)
 
@@ -153,6 +163,9 @@ def list_archived_teams_for_season(season: str) -> list:
         except (json.JSONDecodeError, OSError):
             continue
         team = data.get("_team") or path.stem.replace("_", " ")
+        # Canonical names only: see list_archived_seasons (sync conflict copies).
+        if path.name != _team_filename(team):
+            continue
         teams.append(team)
     return sorted(teams)
 
