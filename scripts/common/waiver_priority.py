@@ -603,7 +603,13 @@ def claim_outlook(
     }
 
 
-def rank_claim_plan(suggestions: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+CLAIM_SORT_WINDOW = "window"
+CLAIM_SORT_GW = "gw"
+_CLAIM_SORT_FIELD = {CLAIM_SORT_WINDOW: "gain_window", CLAIM_SORT_GW: "gain_gw"}
+
+
+def rank_claim_plan(suggestions: Sequence[Dict[str, Any]],
+                    key: str = CLAIM_SORT_WINDOW) -> List[Dict[str, Any]]:
     """Order suggestions into the priority list to submit to FPL.
 
     FPL asks you to rank your claims, and the instinct is to lead with something
@@ -630,7 +636,22 @@ def rank_claim_plan(suggestions: Sequence[Dict[str, Any]]) -> List[Dict[str, Any
     ``transaction_score`` remains the tie-break, so a gameweek with no published
     projections degrades to the previous ordering rather than to an arbitrary
     one.
+
+    ``key`` picks the gain: ``"window"`` (``gain_window``, expected points over
+    the next few gameweeks, the default) or ``"gw"`` (``gain_gw``, this
+    gameweek). Both are in the same unit for Hold and Rent claims, which is
+    what lets one list hold both; a row without them (an older caller) falls
+    back to ``points_gain``.
+
+    **Overlapping claims are kept, and marked.** Tel -> Vitor and Madueke ->
+    Vitor can both be submitted: if the first succeeds FPL skips the second,
+    because Vitor is gone. Each row's ``skipped_if`` lists the earlier rows that
+    would void it, as ``{"priority", "player", "why"}`` with ``why`` ``"taken"``
+    (same add) or ``"dropped"`` (same drop).
     """
+    if key not in _CLAIM_SORT_FIELD:
+        raise ValueError(f"Unknown claim sort {key!r}")
+    field = _CLAIM_SORT_FIELD[key]
     seen = set()
     rows = []
     for s in suggestions or []:
@@ -649,9 +670,20 @@ def rank_claim_plan(suggestions: Sequence[Dict[str, Any]]) -> List[Dict[str, Any
             return 0.0
 
     def _gain(row):
-        return (_number(row, "points_gain"), _number(row, "transaction_score"))
+        g = row.get(field)
+        gain = _number(row, field) if g is not None else _number(row, "points_gain")
+        return (gain, _number(row, "transaction_score"))
 
     rows.sort(key=_gain, reverse=True)
     for i, row in enumerate(rows, start=1):
         row["claim_priority"] = i
+        skipped = []
+        for prev in rows[:i - 1]:
+            if prev.get("add_player") == row.get("add_player"):
+                skipped.append({"priority": prev["claim_priority"],
+                                "player": row.get("add_player"), "why": "taken"})
+            elif prev.get("drop_player") == row.get("drop_player"):
+                skipped.append({"priority": prev["claim_priority"],
+                                "player": row.get("drop_player"), "why": "dropped"})
+        row["skipped_if"] = skipped
     return rows

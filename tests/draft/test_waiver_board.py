@@ -145,18 +145,19 @@ class TestTheCacheKeyIsPrimitivesOnly:
                              "sugg_view", "sugg_hold"}
 
 
-class TestTheLaneLimitIsPerLane:
-    """A flat slice lets the hold lane fill the quota and the rental lane
-    vanish -- the exact failure the two lanes exist to fix."""
+class TestTheLimitIsFlatOverOneList:
+    """Hold and Rent are ranked in one unit (`gain_window`), so the display
+    limit is a plain slice of the one list: a rental that misses the cut lost
+    to a bigger gain, not to a different scale."""
 
-    def test_both_lanes_survive_a_limit(self):
-        picks = ([{"lane": wc.LANE_HOLD, "points_gain": i} for i in range(5)]
-                 + [{"lane": wc.LANE_RENT, "points_gain": i} for i in range(5)])
+    def test_the_limit_slices_the_merged_order(self):
+        picks = [{"lane": wc.LANE_RENT, "gain_window": 3.0},
+                 {"lane": wc.LANE_HOLD, "gain_window": 2.0},
+                 {"lane": wc.LANE_HOLD, "gain_window": 1.0}]
         with patch.object(wc, "_compute_transfer_suggestions", return_value=(picks, [])):
             got, _, total = wc.search_board(_board(), positions=["M"], limit=2)
-        assert total == 10
-        assert sum(1 for x in got if x["lane"] == wc.LANE_HOLD) == 2
-        assert sum(1 for x in got if x["lane"] == wc.LANE_RENT) == 2
+        assert total == 3
+        assert [x["gain_window"] for x in got] == [3.0, 2.0]
 
 
 class TestTheBuilderActuallyRuns:

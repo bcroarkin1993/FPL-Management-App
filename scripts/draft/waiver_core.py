@@ -197,21 +197,6 @@ SUGGESTION_VIEW_OPTIONS = [
 ]
 SUGGESTION_VIEW_LIMITS = {"Top 5": 5, "Top 10": 10}
 
-# How long you intend to hold the player you claim. **This is the control the
-# page never had, and its absence was the bug.** `Transfer Score` is
-# `alpha * 1GW + (1 - alpha) * ROS`, which is a fixed, hidden choice of horizon
-# applied to every move -- and therefore optimal for neither of the two
-# transactions a manager actually makes.
-#
-# Measured live at GW10, ranking the same available midfielders on points over
-# an explicit horizon: 1GW gives Madueke, Estevao, Guimaraes; 6GW gives Ayari,
-# Bobb, Madueke. `Transfer Score` behaved like the 6GW end, which is why the
-# highest-projected available player in the game was suggested nowhere.
-HOLD_RENT = "Just this week"
-HOLD_BOTH = "Both"
-HOLD_KEEP = "Rest of season"
-HOLD_OPTIONS = [HOLD_BOTH, HOLD_RENT, HOLD_KEEP]
-HOLD_DEFAULT = HOLD_BOTH
 
 def _filter_by_position(df, labels):
     """Rows at the selected positions. Empty selection means empty board.
@@ -1542,10 +1527,20 @@ def _build_suggestion(worst_roster, best_avail, pos, txn_score, depth_map, _ef,
                          else round(float(release_cost), 2)),
         'position_floor': (None if floor is None else round(float(floor), 2)),
         'transaction_score': round(float(txn_score), 3),
-        # Expected points per gameweek this swap adds. The ranking currency --
-        # `transaction_score` is a percentile gap and is not comparable across
-        # positions. See `_claim_points_rate`.
+        # The lane's own gain: points per gameweek for Hold (see
+        # `_claim_points_rate`), total points over the window for Rent. The
+        # lane gates and `check_claim_lanes` read it; **nothing sorts on it**,
+        # because the two lanes' numbers are different quantities.
         'points_gain': round(float(points_gain), 2),
+        # The two figures every card shows and the list sorts on, in one unit
+        # for both lanes (expected points gained). `gain_gw` is this gameweek;
+        # `gain_window` is over the window -- Hold's per-GW rate times the
+        # window, Rent's rental gain as it stands (already a window total,
+        # charged for the release). See "One list" in waiver-wire.md.
+        'gain_gw': round(_add_proj - _drop_proj, 2),
+        'gain_window': round(float(points_gain) * (_HORIZON_GWS if lane == LANE_HOLD else 1), 2),
+        # Set on a Hold card when the rental search found the same swap.
+        'also_rent': False,
         'rationale': _build_rationale(worst_roster, best_avail),
         'urgency': compute_transfer_urgency(pos, depth_map) if depth_map else "",
     }
@@ -1666,7 +1661,8 @@ def _rent_lane_keeps_the_better_asset(drop_row, add_row,
 
 
 def _dedupe_across_lanes(suggestions):
-    """One card per (drop, add) pair, keeping the Hold one.
+    """One card per (drop, add) pair, keeping the Hold one and marking it
+    ``also_rent`` when the rental search found the same swap.
 
     Both lanes search the same roster against the same pool, so a swap that is
     good this week *and* for the rest of the season legitimately qualifies for
@@ -1674,16 +1670,31 @@ def _dedupe_across_lanes(suggestions):
 
     Hold wins because it is the stronger claim: "worth keeping" subsumes "worth
     renting", and the rent card would otherwise invite the manager to make a
-    lasting upgrade and then hand the player back. Relies on the caller having
-    already sorted Hold ahead of Rent, which the sort above guarantees.
+    lasting upgrade and then hand the player back. The rent copy is not thrown
+    away silently: the Hold card is marked ``also_rent`` and shows as
+    "Hold + Rent".
+
+    Only the *identical* pair is collapsed. Two cards that share one player --
+    Tel -> Vitor and Madueke -> Vitor -- are both kept: they are alternative
+    claims, and the claim order says which one FPL skips if the other succeeds.
+
+    Holds are taken first regardless of the incoming order, so the survivor
+    never depends on how the caller sorted.
     """
-    seen, kept = set(), []
-    for item in suggestions:
+    kept, by_key = [], {}
+    ordered = sorted(enumerate(suggestions),
+                     key=lambda t: (t[1].get("lane", LANE_HOLD) != LANE_HOLD, t[0]))
+    for _, item in ordered:
         key = (item.get("drop_player"), item.get("add_player"))
-        if key in seen:
+        if key in by_key:
+            if item.get("lane") == LANE_RENT:
+                by_key[key]["also_rent"] = True
             continue
-        seen.add(key)
+        by_key[key] = item
         kept.append(item)
+    # Back in the caller's order.
+    pos = {id(x): i for i, x in enumerate(suggestions)}
+    kept.sort(key=lambda x: pos[id(x)])
     return kept
 
 
@@ -2169,21 +2180,14 @@ def _compute_transfer_suggestions(
     # The percentile gap is the tie-break, so a gameweek with no projections
     # published degrades to exactly the old ordering rather than to an arbitrary
     # one.
-    # Sorted **within** lane, not across it. The two lanes' `points_gain` are
-    # different quantities -- the hold lane's is points per gameweek, the rental
-    # lane's is total points over the window -- so one sort over both would be
-    # the cross-position percentile mistake again, one level up. The renderer
-    # draws them as separate sections for the same reason.
-    suggestions.sort(key=lambda x: (x['lane'] != LANE_HOLD,
-                                    -x['points_gain'], -x['transaction_score']))
-    # After the sort, so Hold already leads, and before the per-lane truncation,
-    # so a deduped rent card frees its slot for the next one.
+    # **One list, sorted in one unit.** The lanes' own `points_gain` are
+    # different quantities -- per gameweek for Hold, a window total for Rent --
+    # so the sort is on `gain_window`, which puts both in expected points over
+    # the window. See "One list" in waiver-wire.md.
+    suggestions.sort(key=lambda x: (-x['gain_window'], -x['transaction_score']))
     suggestions = _dedupe_across_lanes(suggestions)
     if top_n is not None:
-        kept = []
-        for lane in (LANE_HOLD, LANE_RENT):
-            kept.extend([x for x in suggestions if x['lane'] == lane][:top_n])
-        suggestions = kept
+        suggestions = suggestions[:top_n]
     return suggestions, debug_rows
 
 def _build_waiver_context(
@@ -2833,18 +2837,15 @@ def search_board(board: WaiverBoard, *, positions=None, lanes=None,
 
     total_found = len(suggestions)
     if limit is not None:
-        # **Per lane, not across both.** A flat slice lets the hold lane fill
-        # the quota and the rental lane vanish -- the exact failure the two
-        # lanes exist to fix, re-created by a display limit.
-        kept = []
-        for lane in (LANE_HOLD, LANE_RENT):
-            kept.extend([x for x in suggestions if x["lane"] == lane][:limit])
-        suggestions = kept
+        # A flat slice: both lanes are ranked in the same unit (`gain_window`),
+        # so a rental that does not make the cut lost to a bigger gain, not to
+        # a different scale.
+        suggestions = suggestions[:limit]
     return suggestions, debug_rows, total_found
 
 
-def best_claim(board: WaiverBoard, *, lane=LANE_HOLD, positions=None):
-    """The single best claim, or None.
+def best_claim(board: WaiverBoard, *, lanes=None, positions=None):
+    """The single best claim -- the top of the Waiver Wire's one list -- or None.
 
     Routed **through** `search_board` deliberately. The locked-player filter
     and the cannot-play exclusion live *inside*
@@ -2855,7 +2856,7 @@ def best_claim(board: WaiverBoard, *, lane=LANE_HOLD, positions=None):
     """
     suggestions, _, _ = search_board(
         board, positions=positions or list(POSITION_LABEL_TO_CODE.values()),
-        lanes=(lane,), compact=False)
+        lanes=lanes, compact=False)
     return suggestions[0] if suggestions else None
 
 

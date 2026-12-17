@@ -159,17 +159,27 @@ class TestLaneSelection:
         for s in _run():
             assert s["lane"] in (cv.LANE_HOLD, cv.LANE_RENT)
 
-    def test_hold_cards_sort_before_rental_cards(self):
-        lanes = [s["lane"] for s in _run()]
-        assert lanes == sorted(lanes, key=lambda l: l != cv.LANE_HOLD)
+    def test_one_list_sorted_on_the_window_gain(self):
+        """Hold and Rent share one list, ordered by expected points over the
+        window -- never by lane, and never by the lane-native `points_gain`."""
+        sg = _run()
+        gains = [s["gain_window"] for s in sg]
+        assert gains == sorted(gains, reverse=True)
 
-    def test_top_n_is_applied_per_lane(self):
-        """A flat slice lets the hold lane fill the whole quota and the rental
-        lane vanish -- the exact failure this feature fixes, re-created by the
-        display limit."""
-        sg = _run(top_n=1)
-        assert len([s for s in sg if s["lane"] == cv.LANE_RENT]) == 1
-        assert len([s for s in sg if s["lane"] == cv.LANE_HOLD]) <= 1
+    def test_window_gain_puts_both_lanes_in_one_unit(self):
+        """Hold's `points_gain` is per gameweek, Rent's a window total. The
+        sort unit converts Hold and leaves Rent as it is."""
+        for s in _run():
+            if s["lane"] == cv.LANE_HOLD:
+                assert s["gain_window"] == pytest.approx(3 * s["points_gain"], abs=0.02)
+            else:
+                assert s["gain_window"] == pytest.approx(s["points_gain"], abs=0.01)
+            assert s["gain_gw"] == pytest.approx(s["add_proj_pts"] - s["drop_proj_pts"], abs=0.11)
+
+    def test_top_n_is_a_flat_slice_of_the_one_list(self):
+        full = _run()
+        assert [(s["drop_player"], s["add_player"]) for s in _run(top_n=1)] == \
+            [(s["drop_player"], s["add_player"]) for s in full[:1]]
 
 
 class TestTheCardNamesWhoseAbsenceItDependsOn:
@@ -431,6 +441,26 @@ class TestLaneVetoes:
         assert [k["lane"] for k in kept] == [LANE_HOLD, LANE_RENT]
         assert kept[0]["drop_player"] == "Trai Hume"
         assert kept[1]["drop_player"] == "Alex Iwobi"
+        # The rent copy is remembered, not silently lost: "Hold + Rent".
+        assert kept[0]["also_rent"] is True
+        assert not kept[1].get("also_rent")
+
+    def test_hold_survives_even_when_the_rent_copy_sorts_first(self):
+        """In one list a rental can outrank the same swap's Hold copy; the Hold
+        card must still be the one kept."""
+        hold = {"lane": LANE_HOLD, "drop_player": "H", "add_player": "C"}
+        rent = {"lane": LANE_RENT, "drop_player": "H", "add_player": "C"}
+        kept = _dedupe_across_lanes([rent, hold])
+        assert [k["lane"] for k in kept] == [LANE_HOLD]
+        assert kept[0]["also_rent"] is True
+
+    def test_sharing_one_player_keeps_both_claims(self):
+        """Tel -> Vitor (Hold) and Madueke -> Vitor (Rent) are alternative
+        claims, not duplicates: both stay, and the claim order marks which
+        one FPL skips."""
+        a = {"lane": LANE_HOLD, "drop_player": "Tel", "add_player": "Vitor"}
+        b = {"lane": LANE_RENT, "drop_player": "Madueke", "add_player": "Vitor"}
+        assert len(_dedupe_across_lanes([a, b])) == 2
 
     def test_a_different_add_for_the_same_drop_is_not_a_duplicate(self):
         a = {"lane": LANE_HOLD, "drop_player": "Trai Hume", "add_player": "A"}

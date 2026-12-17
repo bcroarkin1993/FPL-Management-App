@@ -421,6 +421,41 @@ class TestClaimPlan:
         assert rank_claim_plan([]) == []
         assert rank_claim_plan(None) == []
 
+    def _one_list(self):
+        return [
+            {"lane": "hold", "drop_player": "Tel", "add_player": "Vitor",
+             "points_gain": 0.7, "gain_window": 2.1, "gain_gw": 0.9},
+            {"lane": "hold", "drop_player": "Madueke", "add_player": "King",
+             "points_gain": 0.5, "gain_window": 1.5, "gain_gw": 0.4},
+            {"lane": "rent", "drop_player": "Madueke", "add_player": "Vitor",
+             "points_gain": 0.58, "gain_window": 0.58, "gain_gw": 1.6},
+        ]
+
+    def test_ranks_on_the_window_gain_not_the_lane_native_one(self):
+        """`points_gain` is per GW for Hold and a window total for Rent; the
+        plan sorts on `gain_window`, the unit they share."""
+        plan = rank_claim_plan(self._one_list())
+        assert [(r["drop_player"], r["add_player"]) for r in plan] == [
+            ("Tel", "Vitor"), ("Madueke", "King"), ("Madueke", "Vitor")]
+
+    def test_the_gw_key_ranks_on_this_gameweek(self):
+        plan = rank_claim_plan(self._one_list(), key="gw")
+        assert [r["add_player"] for r in plan] == ["Vitor", "Vitor", "King"]
+        assert plan[0]["drop_player"] == "Madueke"
+
+    def test_overlapping_claims_are_kept_and_marked(self):
+        """The rental needs Vitor (taken by #1) and Madueke (dropped by #2):
+        either success voids it, and the row says so."""
+        plan = rank_claim_plan(self._one_list())
+        assert plan[0]["skipped_if"] == [] and plan[1]["skipped_if"] == []
+        assert plan[2]["skipped_if"] == [
+            {"priority": 1, "player": "Vitor", "why": "taken"},
+            {"priority": 2, "player": "Madueke", "why": "dropped"}]
+
+    def test_an_unknown_key_is_refused(self):
+        with pytest.raises(ValueError):
+            rank_claim_plan(self._one_list(), key="season")
+
 
 class TestActionsImportPath:
     def test_the_model_is_importable_without_streamlit(self):

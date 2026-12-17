@@ -257,14 +257,19 @@ right.
   gameweek gate in the merges. `best_claim` routes through `search_board`.
 - Availability is charged once (inside `Proj`); "cannot play" is an exclusion, not
   a multiplier. A hold factor never exceeds 1.0.
-- **Two waiver lanes, never sorted together**: Hold (rest of season) and Rent (this
-  week, charged `release_cost` against the measured `waiver_floors`). No
+- **Two waiver lanes, one list**: Hold (rest of season) and Rent (this week,
+  charged `release_cost` against the measured `waiver_floors`) are *searched*
+  separately but shown and ranked together, only on `gain_window` / `gain_gw`
+  (expected points; Hold's per-GW `points_gain` × horizon). Never sort on the
+  lane-native `points_gain`. Overlapping claims stay (the claim order marks
+  `skipped_if`); an identical pair is one Hold card marked `also_rent`. No
   measurable floor (fewer than `MIN_FLOOR_POOL` available, or no claim history)
   means no rental advice. A rental is funded only from below the squad's median ROS.
 - The sanity veto (`transfer_sanity.sanity_check_suggestion`) is shared by both
   formats; both sides must resolve to the same column, and 0.0 and NaN are
   different claims.
-- A suggestion list must be jointly actionable: each drop and each add used once;
+- A suggestion list must be jointly actionable: each drop and each add used once
+  (per waiver lane: across lanes, overlaps are alternatives in one claim order);
   a multi-transfer plan is budget-legal as a whole.
 - **The Classic plan is two-period** (`transfers_service.lead_plan` →
   `solve_two_period_plan`): this week and next together, free transfers carried over

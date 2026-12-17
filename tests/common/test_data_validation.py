@@ -2073,6 +2073,29 @@ class TestCheckClaimLanes:
         """The floor describes *next* round's queue, which exists either way."""
         assert check_claim_lanes([self._rental()], free_agency=True) == []
 
+    def test_one_list_units_that_agree_are_clean(self):
+        hold = {"lane": "hold", "drop_player": "Tel", "add_player": "Vitor",
+                "points_gain": 0.7, "gain_window": 2.1, "gain_gw": 0.9}
+        rent = self._rental(gain_window=1.02, gain_gw=1.6)
+        assert check_claim_lanes([hold, rent]) == []
+
+    def test_a_hold_window_gain_left_per_gameweek_is_an_error(self):
+        """The unit mix-up that kept the lanes apart, now inside the one sort
+        key: a Hold's per-GW 0.7 sorted as if it were a 3-GW total, against a
+        rental's real 3-GW 1.02, puts the rental first."""
+        hold = {"lane": "hold", "drop_player": "Tel", "add_player": "Vitor",
+                "points_gain": 0.7, "gain_window": 0.7, "gain_gw": 0.9}
+        issues = check_claim_lanes([hold])
+        assert [i.severity for i in issues] == ["error"]
+        assert "does not follow" in issues[0].message
+
+    def test_an_implausible_gain_is_an_error(self):
+        hold = {"lane": "hold", "drop_player": "A", "add_player": "B",
+                "points_gain": 30.0, "gain_window": 90.0, "gain_gw": 31.0}
+        issues = check_claim_lanes([hold])
+        assert any("implausible gain_gw" in i.message for i in issues)
+        assert any("implausible gain_window" in i.message for i in issues)
+
 
 class TestCheckRosTerms:
     def test_healthy_terms_are_clean(self):

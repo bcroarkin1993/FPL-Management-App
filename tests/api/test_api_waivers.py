@@ -48,23 +48,42 @@ def test_an_unknown_view_is_refused(client):
     assert client.get("/api/draft/waivers/suggestions?team_id=1&view=Nope").status_code == 422
 
 
-def test_rent_and_hold_come_back_as_separate_lanes(client):
-    def card(lane, drop, add):
+def test_hold_and_rent_come_back_as_one_list_with_both_orders(client):
+    def card(lane, drop, add, gw, window, also_rent=False):
         return {"lane": lane, "transaction_score": 0.1, "points_gain": 1.0,
+                "gain_gw": gw, "gain_window": window, "also_rent": also_rent,
                 "drop_position": "M", "drop_player": drop, "drop_team": "A",
                 "add_player": add, "add_team": "B", "drop_value": 0.4,
                 "drop_season_pts": 10, "drop_injury": "Fit", "add_value": 0.6,
                 "add_form": 3.0, "add_injury": "Fit", "rationale": "r",
                 "drop_has_data": True, "add_has_data": True,
                 "drop_proj_pts": 2.0, "add_proj_pts": 3.0}
-    found = [card("hold", "A1", "B1"), card("rent", "A2", "B2")]
+    found = [card("hold", "Tel", "Vitor", 0.9, 2.1),
+             card("hold", "Hume", "Collins", 1.1, 2.4, also_rent=True),
+             card("rent", "Madueke", "Vitor", 1.6, 0.58)]
     with patch(f"{R}.build_waiver_board", return_value=_board()), \
-         patch(f"{R}.search_board", return_value=(found, [], 2)):
+         patch(f"{R}.search_board", return_value=(found, [], 3)):
         body = client.get("/api/draft/waivers/suggestions?team_id=1").json()
-    assert [c["add"]["player"] for c in body["hold"]] == ["B1"]
-    assert [c["add"]["player"] for c in body["rent"]] == ["B2"]
-    assert body["rent"][0]["badge"] == "+1.00 pts"          # window total
-    assert body["hold"][0]["badge"] == "+1.00 pts/GW"       # per gameweek
+    assert "hold" not in body and "rent" not in body
+    # The list arrives in the default (window) order, ranks under both sorts.
+    assert [c["add"]["player"] for c in body["cards"]] == ["Collins", "Vitor", "Vitor"]
+    assert [c["kind"] for c in body["cards"]] == ["both", "hold", "rent"]
+    by_drop = {c["drop"]["player"]: c for c in body["cards"]}
+    assert by_drop["Madueke"]["rank_gw"] == 1 and by_drop["Madueke"]["rank_window"] == 3
+    # One claim order per sort; the rental falls back behind the Hold on Vitor.
+    window = body["plans"]["window"]["rows"]
+    assert [r["drop"] for r in window] == ["Hume", "Tel", "Madueke"]
+    assert window[2]["skipped_if"] == "Skipped if #2 (Vitor taken) succeeds"
+    gw = body["plans"]["gw"]["rows"]
+    assert [r["drop"] for r in gw] == ["Madueke", "Hume", "Tel"]
+    assert gw[2]["skipped_if"] == "Skipped if #1 (Vitor taken) succeeds"
+
+
+def test_the_hold_param_is_gone(client):
+    with patch(f"{R}.build_waiver_board", return_value=_board()), \
+         patch(f"{R}.search_board", return_value=([], [], 0)) as sb:
+        client.get("/api/draft/waivers/suggestions?team_id=1")
+    assert "lanes" not in sb.call_args.kwargs
 
 
 def test_an_incumbent_back_next_gameweek_is_not_back_in_zero():

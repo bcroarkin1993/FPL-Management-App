@@ -616,12 +616,16 @@ def run_claim_search(league_id, team_id, current_gw) -> dict:
     plan = []
     try:
         from scripts.common.waiver_priority import rank_claim_plan
+        # The Waiver Wire's own list and default sort: expected points over
+        # the window, the one unit Hold and Rent share.
         for row in (rank_claim_plan(suggestions) or [])[:5]:
             plan.append({
                 "Priority": row.get("claim_priority"),
                 "Add": row.get("add_player"),
                 "Drop": row.get("drop_player"),
-                "Gain": round(float(row.get("points_gain") or 0.0), 2),
+                "Gain": round(float(row.get("gain_window") or 0.0), 2),
+                "Type": ("Hold + Rent" if row.get("also_rent") else
+                         "Rent" if row.get("lane") == "rent" else "Hold"),
             })
     except Exception as exc:
         _logger.warning("Could not rank the claim plan: %s", exc)

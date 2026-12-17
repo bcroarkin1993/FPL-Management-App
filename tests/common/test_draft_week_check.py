@@ -205,15 +205,28 @@ class TestIsAClaimWorthMaking:
         assert item.verdict == "Projections unavailable."
         assert item.evidence == {}
 
-    def test_the_lane_is_named(self):
+    def test_the_claim_type_is_named(self):
         hold = W.build_claim_item({"add_player": "A", "drop_player": "B",
                                    "points_gain": 3.0, "lane": "hold"},
                                   checked=True)
         rent = W.build_claim_item({"add_player": "A", "drop_player": "B",
                                    "points_gain": 3.0, "lane": "rent"},
                                   checked=True)
-        assert "rest of season" in hold.detail
-        assert "just this week" in rent.detail
+        both = W.build_claim_item({"add_player": "A", "drop_player": "B",
+                                   "points_gain": 3.0, "lane": "hold",
+                                   "also_rent": True}, checked=True)
+        assert hold.detail.startswith("hold")
+        assert "rent" in rent.detail
+        assert "rental" in both.detail
+
+    def test_the_gain_is_read_in_window_units(self):
+        """Hold's `points_gain` is per gameweek; the item reads `gain_window`,
+        the Waiver Wire's sort unit, so a Hold and a Rent are judged alike."""
+        item = W.build_claim_item({"add_player": "A", "drop_player": "B",
+                                   "points_gain": 0.9, "gain_window": 2.7,
+                                   "lane": "hold"}, checked=True)
+        assert item.evidence["best_gain"] == pytest.approx(2.7)
+        assert item.status == W.STATUS_ACT
 
 
 class TestTrades:

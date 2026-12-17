@@ -211,10 +211,9 @@ def _waivers(a: _Api) -> None:
     ctx = a("context", "/api/draft/waivers/context") or {}
     a("board", "/api/draft/waivers/board")
     a("board_hide_locked", "/api/draft/waivers/board", hide_locked="true")
-    # The defaults, and the rental lane over every improvement.
+    # The defaults, and every improvement (Hold and Rent in one list).
     a("suggestions", "/api/draft/waivers/suggestions")
-    a("suggestions_rent_all", "/api/draft/waivers/suggestions",
-      hold="Just this week", view="All improvements")
+    a("suggestions_all", "/api/draft/waivers/suggestions", view="All improvements")
     a("activity", "/api/draft/waivers/activity")
 
 

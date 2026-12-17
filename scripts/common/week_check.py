@@ -953,18 +953,25 @@ def build_claim_item(claim: Optional[dict] = None,
                         evidence={"checked": True, "pool": pool_size,
                                   "best_gain": None})
 
-    gain = float(claim.get("points_gain") or 0.0)
+    # `gain_window` is the Waiver Wire's sort unit -- expected points over the
+    # window, the same for Hold and Rent -- and the unit `MIN_INTERESTING_GAIN`
+    # is stated in. `points_gain` is lane-native (per GW for Hold), so it is
+    # only the fallback for a claim built before the field existed.
+    _g = claim.get("gain_window")
+    gain = float((_g if _g is not None else claim.get("points_gain")) or 0.0)
     lane = claim.get("lane") or ""
     band = claim.get("outlook_band") or ""
     evidence = {"checked": True, "pool": pool_size,
                 "best_gain": round(gain, 2), "lane": lane, "band": band,
                 "add": claim.get("add_player"), "drop": claim.get("drop_player")}
 
-    verdict = ("Claim **%s** for **%s** (+%.1f)."
+    verdict = ("Claim **%s** for **%s** (+%.1f pts over the next few GWs)."
                % (claim.get("add_player"), claim.get("drop_player"), gain))
     bits = []
-    if lane:
-        bits.append("rest of season" if "hold" in str(lane).lower() else "just this week")
+    if claim.get("also_rent"):
+        bits.append("hold, also a good rental")
+    elif lane:
+        bits.append("hold" if "hold" in str(lane).lower() else "rent: one week")
     if band:
         bits.append(str(band).replace("_", " "))
     detail = " · ".join(bits)

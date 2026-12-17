@@ -171,3 +171,23 @@ class TestTheRosTermsCarryInformation:
                                        ros=scored["ROS"], weights={"ROS": 1.0}))
         spread = float(scored["ROS"].max() - scored["ROS"].min())
         assert spread > 0.05, "ROS is flat across 200 players (spread %.4f)" % spread
+
+
+class TestTheOneListIsInOneUnit:
+    def test_every_live_claim_has_consistent_gains(self):
+        """Hold and Rent share one list sorted on `gain_window`. On the live
+        board every card's window gain must follow from its own lane-native
+        gain, and the list must be in that order."""
+        import scripts.draft.waiver_core as ww
+        lid, me = config.FPL_DRAFT_LEAGUE_ID, config.FPL_DRAFT_TEAM_ID
+        if not lid or not me:
+            pytest.skip("no Draft league configured")
+        board = skip_if_unreachable(
+            lambda: ww.build_waiver_board(lid, int(me)),
+            "waiver board")
+        if not board.ok:
+            pytest.skip("waiver board unavailable: %s" % (board.notes,))
+        found, _, _ = ww.search_board(board, positions=["G", "D", "M", "F"], compact=False)
+        raise_on_error(check_claim_lanes(found))
+        gains = [s["gain_window"] for s in found]
+        assert gains == sorted(gains, reverse=True)

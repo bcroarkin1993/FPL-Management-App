@@ -19,16 +19,12 @@ from fastapi import APIRouter, HTTPException, Query
 
 import config
 from api.serialize import jsonable, table
-from scripts.common.claim_value import LANE_HOLD, LANE_RENT
 from scripts.common.fpl_draft_api import TRANSACTION_MODE_FREE_AGENCY
 from scripts.common.scraping import ffp_status_message
+from scripts.common.waiver_priority import CLAIM_SORT_GW, CLAIM_SORT_WINDOW
 from scripts.draft import waiver_service as svc
 from scripts.draft.waiver_core import (
     BOARD_NO_PROJECTIONS,
-    HOLD_DEFAULT,
-    HOLD_KEEP,
-    HOLD_OPTIONS,
-    HOLD_RENT,
     POSITION_LABEL_TO_CODE,
     SUGGESTION_VIEW_BEST_PER_POS,
     SUGGESTION_VIEW_DEFAULT,
@@ -76,7 +72,6 @@ def context() -> dict:
                                         if opts else None),
         "owned_names": svc.owned_name_count(ctx["ownership"]),
         "views": SUGGESTION_VIEW_OPTIONS, "default_view": SUGGESTION_VIEW_DEFAULT,
-        "holds": HOLD_OPTIONS, "default_hold": HOLD_DEFAULT,
         "positions": list(POSITION_LABEL_TO_CODE.keys()),
         "defaults": {"lookahead": config.UPCOMING_WEEKS_DEFAULT,
                      "form_weeks": config.FORM_LOOKBACK_WEEKS},
@@ -131,37 +126,33 @@ def board(team_id: Optional[int] = None, lookahead: int = Query(None, ge=1, le=8
 
 @router.get("/suggestions")
 def suggestions(team_id: Optional[int] = None, positions: str = "G,D,M,F",
-                hold: str = HOLD_DEFAULT, view: str = SUGGESTION_VIEW_DEFAULT,
+                view: str = SUGGESTION_VIEW_DEFAULT,
                 lookahead: int = Query(None, ge=1, le=8),
                 form_weeks: int = Query(None, ge=1, le=5)) -> dict:
-    """Claim suggestions for the chosen positions, horizon and view, as cards
-    split by lane, with each lane's claim plan."""
-    if hold not in HOLD_OPTIONS or view not in SUGGESTION_VIEW_OPTIONS:
-        raise HTTPException(422, "Unknown hold or view option.")
+    """Claim suggestions for the chosen positions and view: one list of cards,
+    Hold and Rent together, with the claim order under each sort."""
+    if view not in SUGGESTION_VIEW_OPTIONS:
+        raise HTTPException(422, "Unknown view option.")
     b, team_id = _board(team_id, lookahead or config.UPCOMING_WEEKS_DEFAULT,
                         form_weeks or config.FORM_LOOKBACK_WEEKS)
     failed = _board_status(b)
     if failed:
         return jsonable(failed)
     pos = [p for p in positions.split(",") if p in ("G", "D", "M", "F")]
-    lanes = {HOLD_RENT: (LANE_RENT,), HOLD_KEEP: (LANE_HOLD,)}.get(hold, (LANE_HOLD, LANE_RENT))
-    found, debug, total = search_board(b, positions=pos, lanes=lanes,
+    found, debug, total = search_board(b, positions=pos,
                                        compact=(view == SUGGESTION_VIEW_BEST_PER_POS),
                                        limit=SUGGESTION_VIEW_LIMITS.get(view))
     window = b.transaction_window or {}
     free_agency = window.get("mode") == TRANSACTION_MODE_FREE_AGENCY
     waiver_gw = window.get("next_event") or window.get("current_event")
     mgw = svc.mgw_label(b.current_gw)
-    by_lane = svc.lanes(found)
     return jsonable({
         "status": "ok", "positions": pos,
         "note": svc.suggestions_note(found, total, free_agency, waiver_gw) if found else None,
         "total_found": total,
-        "hold": [svc.suggestion_card(s, mgw) for s in by_lane[LANE_HOLD]],
-        "rent": [svc.suggestion_card(s, mgw) for s in by_lane[LANE_RENT]],
-        "plans": [p for p in (svc.claim_plan(found, LANE_HOLD, free_agency, "rest of season"),
-                              svc.claim_plan(found, LANE_RENT, free_agency, "just this week"))
-                  if p],
+        "cards": svc.ranked_cards(found, mgw),
+        "plans": {key: svc.claim_plan(found, key, free_agency)
+                  for key in (CLAIM_SORT_WINDOW, CLAIM_SORT_GW)},
         "debug": svc.debug_summary(debug),
     })
 

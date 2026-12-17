@@ -58,6 +58,8 @@ from scripts.common.waiver_priority import (
     expected_taken_at_position,
     managers_ahead,
     my_waiver_pick,
+    CLAIM_SORT_GW,
+    CLAIM_SORT_WINDOW,
     rank_claim_plan,
 )
 from scripts.draft.waiver_core import (
@@ -275,10 +277,15 @@ def suggestions_note(suggestions, total_found=None, free_agency=False,
     else:
         note = f"{shown} improving move{'s' if shown != 1 else ''} found."
     if len(suggestions) > 1:
-        note += (" Each player appears once, so these can all be made — the best "
+        note += (" Within each kind of claim each player appears once, so a "
+                 "Hold and a Rent card may share a player: they are alternatives, "
+                 "and the claim order marks which one FPL skips. The best "
                  "target goes to the player you most want to replace, and the "
                  "next drop takes the next-best target. They are ordered by the "
-                 "**expected points** the swap adds per gameweek, which is the "
+                 "**expected points** the swap adds over the next few gameweeks "
+                 "(or this gameweek, if you switch the sort) -- a keeper counts "
+                 "his whole window, a one-week rental is charged for the player "
+                 "he costs you -- which is the "
                  "only way a goalkeeper move and a forward move can be compared "
                  "— so a big upgrade over a weak player outranks a smaller one "
                  "over a player who is already decent, even where the incoming "
@@ -299,13 +306,6 @@ def suggestions_note(suggestions, total_found=None, free_agency=False,
 def mgw_label(current_gw) -> str:
     window = min(3, max(1, 38 - current_gw)) if current_gw > 0 else 3
     return "Next GW" if window == 1 else f"Next {window} GW"
-
-
-def lanes(suggestions) -> Dict[str, list]:
-    """Hold and rent are different questions in different currencies -- per
-    gameweek and over the window -- so they are never one list."""
-    return {LANE_HOLD: [x for x in suggestions if x.get('lane', LANE_HOLD) == LANE_HOLD],
-            LANE_RENT: [x for x in suggestions if x.get('lane') == LANE_RENT]}
 
 
 def suggestion_card(s: Dict[str, Any], mgw: str) -> Dict[str, Any]:
@@ -375,7 +375,11 @@ def suggestion_card(s: Dict[str, Any], mgw: str) -> Dict[str, Any]:
     drop.update(value=s['drop_value'], season_pts=s['drop_season_pts'])
     add.update(value=s['add_value'], season_pts=s.get('add_season_pts', 0), form=s['add_form'])
     band = s.get('outlook_band', '')
-    return {"lane": s.get('lane', LANE_HOLD), "position": pos_label, "badge": badge,
+    kind = ("both" if s.get('also_rent') else
+            "rent" if is_rent else "hold")
+    return {"lane": s.get('lane', LANE_HOLD), "kind": kind,
+            "gain_gw": s.get('gain_gw'), "gain_window": s.get('gain_window'),
+            "position": pos_label, "badge": badge,
             "badge_title": badge_title, "urgency": s.get('urgency', '') or None,
             "outlook": ({"band": band, "label": OUTLOOK_LABELS[band]}
                         if band in OUTLOOK_LABELS else None),
@@ -384,19 +388,21 @@ def suggestion_card(s: Dict[str, Any], mgw: str) -> Dict[str, Any]:
             "blocker": blocker, "thin": thin, "release": release}
 
 
-def claim_plan(suggestions, lane, free_agency=False, lane_label="") -> Optional[Dict[str, Any]]:
-    """The order to submit claims in, for one lane -- or None under two moves.
+def claim_plan(suggestions, key=CLAIM_SORT_WINDOW, free_agency=False) -> Optional[Dict[str, Any]]:
+    """The one order to submit claims in -- or None under two moves.
 
+    FPL takes a single priority list per manager, so Hold and Rent claims share
+    it, ranked by ``key`` (``"window"`` or ``"gw"``; both in expected points).
     A failed claim costs nothing and only a success rotates you, so long shots
-    belong at the top; ``rank_claim_plan`` carries that rule. In free agency
-    there is no queue, so the list is a pickup order instead.
+    belong at the top; ``rank_claim_plan`` carries that rule and marks each row
+    an earlier success would void. In free agency there is no queue, so the
+    list is a pickup order instead.
     """
-    plan = rank_claim_plan([x for x in suggestions if x.get('lane', LANE_HOLD) == lane])
+    plan = rank_claim_plan(suggestions, key=key)
     if len(plan) < 2:
         return None
-    suffix = f" — {lane_label}" if lane_label else ""
-    title = (f"Suggested pickup order ({len(plan)} moves){suffix}" if free_agency
-             else f"Suggested claim order ({len(plan)} requests){suffix}")
+    title = (f"Suggested pickup order ({len(plan)} moves)" if free_agency
+             else f"Suggested claim order ({len(plan)} requests)")
     caption = (
         "Free agency is open, so each of these processes the moment you make "
         "it — there is no waiver priority to spend and nobody to beat. Work "
@@ -405,12 +411,40 @@ def claim_plan(suggestions, lane, free_agency=False, lane_label="") -> Optional[
         if free_agency else
         "Submit these in this order. A failed claim does not cost your waiver "
         "priority, so the long shots belong at the top — only a claim that "
-        "**succeeds** moves you to the back of the queue.")
+        "**succeeds** moves you to the back of the queue. Claims that share a "
+        "player are alternatives: once one succeeds, FPL skips the rest.")
+
+    def skip_text(row):
+        parts = [f"#{x['priority']} ({x['player']} "
+                 f"{'taken' if x['why'] == 'taken' else 'already dropped'})"
+                 for x in row.get("skipped_if") or []]
+        return f"Skipped if {' or '.join(parts)} succeeds" if parts else None
+
     return {"title": title, "caption": caption, "rows": [
         {"priority": row["claim_priority"], "drop": row["drop_player"],
          "add": row["add_player"], "add_team": row["add_team"],
+         "kind": ("both" if row.get("also_rent") else
+                  "rent" if row.get("lane") == LANE_RENT else "hold"),
+         "skipped_if": skip_text(row),
          "outlook": OUTLOOK_LABELS.get(row.get("outlook_band", ""), "")}
         for row in plan]}
+
+
+def ranked_cards(suggestions, mgw) -> List[Dict[str, Any]]:
+    """Every suggestion's card, each carrying its rank under both sorts.
+
+    Ranks travel with the data: React picks which rank to order by and never
+    re-sorts on its own. The list itself is in the default (window) order.
+
+    The ranks are the claim plan's own priorities, so a card and its row in
+    the claim order can never disagree, ties included.
+    """
+    pair = lambda x: (x.get("drop_player"), x.get("add_player"))
+    cards = {pair(s): suggestion_card(s, mgw) for s in suggestions}
+    for key in (CLAIM_SORT_WINDOW, CLAIM_SORT_GW):
+        for row in rank_claim_plan(suggestions, key=key):
+            cards[pair(row)][f"rank_{key}"] = row["claim_priority"]
+    return sorted(cards.values(), key=lambda c: c[f"rank_{CLAIM_SORT_WINDOW}"])
 
 
 def debug_summary(debug_rows) -> Optional[Dict[str, Any]]:

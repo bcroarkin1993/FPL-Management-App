@@ -13,12 +13,14 @@ export type NoteKind = "info" | "warning" | "success" | "caption";
 export interface Note { kind: NoteKind | string; text: string }
 
 /** A pill. Tones are the app's: gain (green), plan (blue), warn (amber),
- *  bad (red), muted, and solid for a chip's own colour. */
+ *  bad (red), both (violet: a claim good as a Hold and a Rent), muted, and
+ *  solid for a chip's own colour. */
 const TONE: Record<string, string> = {
   gain: "bg-[#1d3b2e] text-[#6ff0b4]",
   plan: "bg-[#1a2a44] text-[#9cc0ff]",
   warn: "bg-[#2b2412] text-[#ffcc66]",
   bad: "bg-[#3a1a1f] text-[#ff9aa4]",
+  both: "bg-[#2a2342] text-[#c9b3ff]",
   muted: "bg-[#1a2333] text-[#c9d0dc]",
   dim: "bg-[#1a2333] text-muted",
   later: "border border-dashed border-[#4b5563] text-muted",
@@ -112,13 +114,12 @@ export function MoveLine({ position, out, outSub, into, intoSub, dim = false }: 
 }
 
 /** One move: chips on top, the move, figures, an optional reason line.
- *  ``variant`` "rent" is the blue one-week lane; "pencilled" is dashed. */
+ *  ``variant`` "pencilled" is dashed. */
 export function MoveCard({ chips, right, move, figures, reason, notes, variant = "default", onClick, selected }: {
   chips?: ReactNode; right?: ReactNode; move: ReactNode; figures?: ReactNode; reason?: ReactNode;
-  notes?: ReactNode; variant?: "default" | "rent" | "pencilled"; onClick?: () => void; selected?: boolean;
+  notes?: ReactNode; variant?: "default" | "pencilled"; onClick?: () => void; selected?: boolean;
 }) {
-  const skin = variant === "rent" ? "border-[#2a3c66] bg-[#131b2c]"
-    : variant === "pencilled" ? "border-dashed border-[#2f6b52] bg-transparent"
+  const skin = variant === "pencilled" ? "border-dashed border-[#2f6b52] bg-transparent"
     : selected ? "border-gain-line bg-gain-bg" : "border-border bg-strip";
   const body = (
     <>

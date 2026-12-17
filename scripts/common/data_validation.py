@@ -3576,7 +3576,8 @@ def check_claim_lanes(suggestions: Optional[Sequence[dict]],
                       floors: Optional[Dict[str, float]] = None,
                       available_by_position: Optional[Dict[str, int]] = None,
                       free_agency: bool = False,
-                      min_floor_pool: int = 5) -> List[Issue]:
+                      min_floor_pool: int = 5,
+                      horizon: int = 3) -> List[Issue]:
     """Are these rent/hold waiver suggestions ones a manager could act on?
 
     The rental lane prices a one-week claim as "this gameweek's gain, less what
@@ -3632,6 +3633,38 @@ def check_claim_lanes(suggestions: Optional[Sequence[dict]],
                 "omit the position so the rental lane switches off there."))
 
     rentals = [s for s in suggestions if (s or {}).get("lane") == "rent"]
+    # **One list, one unit.** Hold and Rent share the Waiver Wire's list and
+    # are sorted on `gain_window` (expected points over the window): Hold's
+    # per-gameweek `points_gain` times the horizon, Rent's window total as it
+    # stands. A card whose `gain_window` does not follow from its own
+    # `points_gain` is the unit mix-up that made the lanes unsortable in the
+    # first place, now inside the one sort key.
+    for s in suggestions:
+        s = s or {}
+        gw, win, pg = s.get("gain_gw"), s.get("gain_window"), s.get("points_gain")
+        if win is None and gw is None:
+            continue
+        name = "%s -> %s" % (s.get("drop_player"), s.get("add_player"))
+        for label, val, bound in (("gain_gw", gw, 20.0), ("gain_window", win, 20.0 * horizon)):
+            if val is None or not math.isfinite(float(val)) or abs(float(val)) > bound:
+                issues.append(Issue(
+                    check, "error",
+                    "Claim %s has an implausible %s (%s)." % (name, label, val),
+                    "No swap gains or loses more than about %.0f expected points "
+                    "over that span; a value outside it is a broken projection "
+                    "or a crossed unit." % bound))
+        if win is not None and pg is not None:
+            expect = float(pg) * (horizon if s.get("lane", "hold") == "hold" else 1)
+            if abs(float(win) - expect) > 0.05:
+                issues.append(Issue(
+                    check, "error",
+                    "Claim %s: gain_window %.2f does not follow from its %s "
+                    "points_gain %.2f (expected %.2f)."
+                    % (name, float(win), s.get("lane", "hold"), float(pg), expect),
+                    "Hold's points_gain is per gameweek and must be multiplied by "
+                    "the horizon; Rent's is already a window total. Mixing them "
+                    "sorts a per-GW figure against a 3-GW one."))
+
     for s in rentals:
         gain = s.get("points_gain")
         if gain is None or float(gain) <= 0:

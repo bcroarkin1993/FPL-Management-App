@@ -409,10 +409,10 @@ function WeekDetail({ week }: { week: DraftWeek }) {
         <>
           <h4 className="mb-2 font-semibold">Suggested claim order</h4>
           <StyledTable
-            table={{ columns: ["Priority", "Add", "Drop", "Gain"], rows: week.claim_plan }}
+            table={{ columns: ["Priority", "Add", "Drop", "Type", "Gain"], rows: week.claim_plan }}
             opts={{ positive: ["Gain"], left: ["Add", "Drop"], sortable: false, format: { Gain: (v) => (v >= 0 ? "+" : "") + v.toFixed(1) } }}
           />
-          <Caption>A failed claim costs nothing — only a successful one sends you to the back of the queue — so put the long shots first.</Caption>
+          <Caption>Gain is expected points over the next three gameweeks, the Waiver Wire's default sort. A failed claim costs nothing — only a successful one sends you to the back of the queue — so put the long shots first.</Caption>
         </>
       )}
     </div>

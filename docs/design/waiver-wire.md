@@ -587,14 +587,12 @@ the one with a big this-week number and a thin future -- so the window excluded
 him by construction. The sanity veto still applies: it compares raw observables
 and is as able to catch a nonsense one-week swap as a season-long one.
 
-**Sorted within lane, never across it.** The hold lane's `points_gain` is points
-*per gameweek* and the rental lane's is *total points over the window* -- two
-numbers that look alike and are not comparable, which is the cross-position
-percentile mistake one level up. The display limit is applied per lane too: a
-flat `suggestions[:10]` lets the hold lane fill the quota and the rental lane
-vanish, re-creating the exact failure the feature fixes. `rank_claim_plan()` is
-likewise built per lane, since a rental and a season-long claim are not one
-priority order.
+**Sorted within lane, never across it** -- *superseded by "One list" below.*
+The hold lane's `points_gain` is points *per gameweek* and the rental lane's is
+*total points over the window*, so the two were never sorted together and each
+lane had its own display limit and claim plan. That reasoning was right about
+the units and wrong about the remedy: the lanes now share one list, sorted on a
+field that puts both in the same unit.
 
 **`RENTAL_MIN_GAIN` (0.5 points) is a display floor, not a significance claim.**
 The projections underneath carry an MAE around 2.5 points per player, so a
@@ -613,6 +611,59 @@ lane is unchanged (Ayari, Bobb, Bassey) and the rental lane adds three moves:
 over Hume at +0.61. It correctly refuses Tel (release cost 0.88, gain -0.41) and
 is near-indifferent on Dewsbury-Hall (+0.17) -- refusing the expensive drops is
 what makes the lane trustworthy.
+
+#### One list (Dec 2026)
+
+`gain_gw` / `gain_window` (`_build_suggestion`), `_dedupe_across_lanes()`,
+`rank_claim_plan(key=)`, `waiver_service.ranked_cards()` / `claim_plan()`,
+`check_claim_lanes()`.
+
+**Reported from the app: the two columns were clunky, and a claim is a claim.**
+"A waiver update is the same to me: what needs to be done this week." A rental
+is reviewed next week anyway, since it is the obvious swap-out candidate then.
+The split was also wrong about the platform: **FPL takes one priority list per
+manager**, and the page handed over two claim orders with a caption telling the
+manager to merge them by hand.
+
+**The only thing keeping the lanes apart was the unit**, and that is fixable
+without touching either lane's search or gates. Every suggestion now carries two
+figures in expected points gained:
+
+- `gain_gw` = `Proj(add) - Proj(drop)`, this gameweek, the same for both lanes.
+- `gain_window`: Hold's per-GW `points_gain x _HORIZON_GWS` (its rate is
+  `Proj_Next3 / 3`, so this is the `Proj_Next3` difference); Rent's
+  `rental_gain` as it stands, already a window total charged for the release.
+
+The list sorts on `gain_window` by default (the page can switch to `gain_gw`).
+This *is* the balance between the two kinds: a Hold carries his future, a Rent
+pays for the player he costs you, so a strong rental outranks a weak hold and a
+marginal one does not. `points_gain` stays lane-native, because the lane gates
+and `check_claim_lanes` read it, and **nothing sorts on it** any more. The
+display limit is a flat slice of the merged order.
+
+**Overlaps are kept, deliberately.** Each lane still uses each drop and add once,
+but across lanes Tel -> Vitor (Hold) and Madueke -> Vitor (Rent) both appear.
+They are alternatives, and the claim order is where that resolves: FPL works down
+the list and skips a claim whose player is gone. `rank_claim_plan()` stamps each
+row with `skipped_if`, the earlier priorities that share its add ("Vitor taken")
+or its drop ("Madueke already dropped"). The **identical** pair is still one card,
+the Hold one, now marked `also_rent` ("Hold + Rent") instead of the rent copy
+being dropped silently. Hold wins that pair even when the rent copy sorts first.
+
+The card ranks under both sorts come from `rank_claim_plan` itself
+(`ranked_cards`), so a card's number and its row in the claim order cannot
+disagree, ties included. The **Hold for** control is gone: both lanes are always
+searched. Draft My Week reads the same list and unit; it had been ranking Hold's
+per-GW gains against Rent's window totals in one plan, the exact mix-up the lanes
+were split to avoid. `MIN_INTERESTING_GAIN` is stated in window points, so the
+claim row now flags a claim worth 2+ points over the window, where before a Hold
+needed 2+ points *per gameweek*.
+
+`check_claim_lanes()` errors when a card's `gain_window` does not follow from its
+own `points_gain` and lane, or when either gain is outside wide bounds.
+
+**Next (open):** ranking by ΔP(win) in this week's H2H matchup, as a third sort,
+so a must-win week can prefer a strong rental. See ROADMAP.
 
 #### A deputy starts only while the man ahead of him is out
 
