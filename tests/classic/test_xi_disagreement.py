@@ -14,9 +14,7 @@ still says the sources disagree, which is why his number sits between the two.
 import re
 
 import pandas as pd
-import pytest
 
-from scripts.classic.fixture_projections import _xi_split_badge
 from scripts.classic.fixture_service import _XI_SOURCE_LABELS, xi_split_sources
 
 
@@ -59,21 +57,6 @@ class TestItFlagsOnlyRealDisagreement:
         assert xi_split_sources(_row()) == []
         assert xi_split_sources(_row(Start_XI__rotowire=float("nan"),
                                      Start_XI__sportsgambler=float("nan"))) == []
-
-
-class TestTheLegacyBadge:
-    """Deleted with the legacy page after GW17."""
-
-    def test_it_renders_one_balanced_element(self):
-        """It is injected into a `components.html` card whose height is computed
-        in Python, so it must stay inline and self-closing."""
-        got = _xi_split_badge(_row(Start_XI__rotowire=0.0,
-                                   Start_XI__sportsgambler=1.0))
-        assert "Rotowire" in got and "xi-split" in got
-        assert got.count("<span") == 1 and got.count("</span>") == 1
-        assert "\n" not in got
-        assert _xi_split_badge(_row(Start_XI__rotowire=1.0,
-                                    Start_XI__sportsgambler=1.0)) == ""
 
 
 def test_the_labels_match_the_sources_the_engine_is_actually_given():

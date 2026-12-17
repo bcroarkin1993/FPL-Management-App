@@ -5,7 +5,7 @@ Tests the optimal lineup algorithm and bench data computation functions.
 """
 
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from scripts.common.bench_analysis import (
     find_optimal_gw_lineup,
@@ -13,7 +13,6 @@ from scripts.common.bench_analysis import (
     compute_draft_bench_data,
     compute_draft_league_bench_data,
     compute_classic_league_bench_data,
-    render_league_bench_analysis,
     _summarize_bench_data,
     _normalize_league_bench_results,
 )
@@ -519,50 +518,3 @@ class TestComputeClassicLeagueBenchData:
 # TestRenderLeagueBenchAnalysis
 # =============================================================================
 
-class TestRenderLeagueBenchAnalysis:
-
-    @patch("scripts.common.bench_analysis.st")
-    @patch("scripts.common.bench_analysis.render_styled_table")
-    def test_renders_without_error(self, mock_table, mock_st):
-        """Verify render function doesn't raise with valid input."""
-        # st.columns(3) must return 3 context managers
-        mock_col = MagicMock()
-        mock_col.__enter__ = MagicMock(return_value=None)
-        mock_col.__exit__ = MagicMock(return_value=False)
-        mock_st.columns.return_value = [mock_col, mock_col, mock_col]
-
-        league_data = [
-            {
-                "Team": "Team A",
-                "Total Bench Pts": 100,
-                "Avg Bench/GW": 10.0,
-                "Total Pts Lost": 30,
-                "Avg Lost/GW": 3.0,
-                "Selection %": 95.0,
-                "Bench Strength": 0.0,
-                "Bench Mgmt Score": 60.0,
-                "Worst GW": "GW5: 8 pts",
-            },
-            {
-                "Team": "Team B",
-                "Total Bench Pts": 150,
-                "Avg Bench/GW": 15.0,
-                "Total Pts Lost": 50,
-                "Avg Lost/GW": 5.0,
-                "Selection %": 90.0,
-                "Bench Strength": 100.0,
-                "Bench Mgmt Score": 40.0,
-                "Worst GW": "GW3: 12 pts",
-            },
-        ]
-
-        # Should not raise
-        render_league_bench_analysis(league_data, is_classic=True)
-
-        # Verify table was rendered
-        mock_table.assert_called_once()
-
-    @patch("scripts.common.bench_analysis.st")
-    def test_empty_data(self, mock_st):
-        render_league_bench_analysis([], is_classic=True)
-        mock_st.info.assert_called_once()

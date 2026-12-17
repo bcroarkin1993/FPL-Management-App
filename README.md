@@ -175,8 +175,7 @@ FPL_CLASSIC_TEAM_ID=456789  # Your Classic team ID
 ```
 
 The first run installs the web app's packages (`npm install`, so Node 20+ is
-needed). The original Streamlit app still runs for now with `./app legacy`
-(http://localhost:8501); every page there links to its counterpart in the new app.
+needed).
 
 ---
 

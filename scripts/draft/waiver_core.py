@@ -144,7 +144,7 @@ from scripts.common.display_names import (
     display_series,
 )
 from scripts.common.player_matching import canonical_normalize
-from scripts.common.text_helpers import (compact_html, format_deadline_stamp,
+from scripts.common.text_helpers import (format_deadline_stamp,
                                          format_time_until)
 from scripts.common.transfer_sanity import (horizon_column, horizon_points,
                                              sanity_check_suggestion)

@@ -23,22 +23,18 @@ SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 DRAFT_BOOTSTRAP = "draft.premierleague.com/api/bootstrap-static"
 
 #: Pages whose frames are joined to Classic-keyed data, so they must not read
-#: the Draft bootstrap at all. `fpl/injuries.py` is the one that regressed: it
-#: built the availability frame from the Draft bootstrap for a year, and
-#: `availability.py`, `projected_lineups.py` and its own `_attach_pl_injuries`
-#: all join that frame's `Player_ID` against the Classic bootstrap.
+#: the Draft bootstrap at all. The legacy `fpl/injuries.py` page is the one that
+#: regressed: it built the availability frame from the Draft bootstrap for a
+#: year, and the Availability and Lineups pages join that frame's `Player_ID`
+#: against the Classic bootstrap. The pages are gone; their services remain.
 #:
 #: Deliberately not every module. `fpl_draft_api.py`, `element_ids.py`,
-#: `waiver_alerts.py` and `draft/waiver_wire.py` read the Draft bootstrap
+#: `waiver_alerts.py` and `draft/waiver_core.py` read the Draft bootstrap
 #: legitimately -- the first two to speak to the Draft API and bridge away from
 #: it, the others for league and club data that carries no element id.
 CLASSIC_KEYED_PAGES = [
-    SCRIPTS / "fpl" / "injuries.py",
     SCRIPTS / "fpl" / "availability_service.py",
-    SCRIPTS / "fpl" / "availability.py",
-    SCRIPTS / "fpl" / "projected_lineups.py",
     SCRIPTS / "fpl" / "lineups_service.py",
-    SCRIPTS / "fpl" / "gameweek_review.py",
     SCRIPTS / "fpl" / "gameweek_review_service.py",
 ]
 

@@ -1,12 +1,10 @@
 /**
  * Every page of the app, ported or not -- the sidebar is this list.
  *
- * Mirrors `main.SECTIONS`. A page whose `path` is null has not been ported
- * yet; the sidebar sends it to the legacy Streamlit app, which stays fully
- * working until the last page moves (Phase 6).
+ * Section and page labels are the legacy Streamlit app's (`main.SECTIONS`,
+ * removed Dec 2026): My Week items still name their fix by them, and
+ * `routeFor` maps each to its route. Every page has a `path`.
  */
-
-export const LEGACY_URL = "http://localhost:8501";
 
 export interface PageDef {
   label: string;

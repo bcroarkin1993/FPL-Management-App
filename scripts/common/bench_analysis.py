@@ -10,7 +10,6 @@ Also provides league-wide bench analysis functions for League Analysis pages.
 
 
 from scripts.common.memo import memo
-from scripts.common import charts
 from scripts.common.error_helpers import get_logger
 from scripts.common.fpl_classic_api import (
     get_classic_bootstrap_static,
@@ -350,11 +349,6 @@ def compute_draft_bench_data(entry_id, max_gw):
 # =============================================================================
 # RENDERING
 # =============================================================================
-
-# One of nine page-local copies of this dict, in five variants. This one was
-# byte-identical to two others, so the alias is a provable no-op --
-# scripts/common/charts.py carries the rationale and the two that diverged.
-_DARK_CHART_LAYOUT = charts.DARK_LAYOUT
 
 
 BENCH_CHIP_SHORT = {"bboost": "BB", "3xc": "3xC", "freehit": "FH", "wildcard": "WC"}

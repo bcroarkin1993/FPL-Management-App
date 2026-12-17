@@ -31,7 +31,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 #: Modules whose patch targets are guarded. The pair that split is the point;
 #: add a module here when tests start patching it.
 GUARDED = {
-    "scripts.draft.waiver_wire": ROOT / "scripts" / "draft" / "waiver_wire.py",
     "scripts.draft.waiver_core": ROOT / "scripts" / "draft" / "waiver_core.py",
 }
 
@@ -127,6 +126,7 @@ def test_the_guard_can_actually_see_a_patch():
     for f in sorted((ROOT / "tests").rglob("*.py")):
         text = f.read_text(errors="ignore")
         found += list(_patch_calls(ast.parse(text), _alias_map(text)))
-    assert len(found) >= 15, (
+    # 10 when the legacy Waiver Wire page's patches went with it (Dec 2026).
+    assert len(found) >= 8, (
         "the AST walker found only %d guarded patch targets; the suite has "
-        "many more, so the parsing has stopped matching" % len(found))
+        "more, so the parsing has stopped matching" % len(found))

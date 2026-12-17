@@ -47,7 +47,7 @@ from scripts.common.optimization import (
     solve_two_period_plan,
 )
 from scripts.common.display_names import display_of, display_series
-from scripts.common.text_helpers import compact_html, to_display_name
+from scripts.common.text_helpers import to_display_name
 from scripts.common.transfer_sanity import (horizon_column, horizon_points,
                                              sanity_check_suggestion)
 from scripts.common.analytics import (

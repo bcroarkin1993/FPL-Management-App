@@ -20,7 +20,7 @@ A Fantasy Premier League (FPL) management app supporting both **Draft** and
 **Classic** formats. Integrates the FPL APIs with Rotowire, Fantasy Football
 Pundit, Sportsgambler, premierleague.com and The Odds API to provide projections,
 analytics, transfer/waiver suggestions and optimization tools. The UI is React +
-FastAPI; the legacy Streamlit app is still runnable until after GW17.
+FastAPI; the legacy Streamlit app was removed after GW17 (Dec 2026).
 
 ## Commands
 
@@ -31,7 +31,6 @@ FastAPI; the legacy Streamlit app is still runnable until after GW17.
 
 # Run the app
 ./app                         # FastAPI on 127.0.0.1:8100 + React on :5180 (= ./app dev)
-./app legacy                  # the legacy Streamlit app on :8501, until it is removed
 ./app check                   # offline tests + golden check + tsc + web build
 
 # Run Discord waiver alerts (used by GitHub Actions)
@@ -60,32 +59,27 @@ FPL Draft API ───────────┐
 FPL Classic API ─────────┤
 Rotowire (article + XIs) ┤
 Sportsgambler XIs ───────┼─> scripts/common/ (fetch, resolve ids, blend) ─> <page>_service.py ─> api/routers ─> web/ (React)
-Fantasy Football Pundit ─┤                                                                   └─> legacy Streamlit page
+Fantasy Football Pundit ─┤
 premierleague.com ───────┤
 The Odds API ────────────┘
 ```
 
-### React migration — services, API, web
+### Services, API, web
 
-Every page is ported (Phase 5 done). Cutover (Phase 6) keeps the Streamlit app as
-`./app legacy` through GW17; it is removed before the GW18 deadline (29 Dec 2026),
-along with `main.py`, the `show_*_page` modules, the HTML builders and the
-`mock_streamlit` tests. Each legacy page links to its counterpart via
-`main.NEW_APP_ROUTES`. Classic Home was the first port and is the pattern:
+The React migration is finished: every page was ported, and the Streamlit app
+(`main.py`, the `show_*_page` modules, the HTML builders, the `mock_streamlit`
+tests and `streamlit` itself) was removed after GW17. Classic Home is the pattern:
 
 ```
 web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
-    --> scripts/classic/home_service.py, week_service.py  <-- scripts/classic/home.py (Streamlit)
+    --> scripts/classic/home_service.py, week_service.py
 ```
 
-- **A page's logic lives in `<page>_service.py`**, which neither imports Streamlit
-  nor renders. The legacy page, the API and `scripts/golden/figures.py` all call
-  it, so the frontends cannot disagree about a number. An unchanged golden
-  baseline proves an extraction moved nothing.
-- **Compute is split from render** wherever a renderer held logic (e.g.
-  `season_odds.compute_*` → `OddsResult` → `render_odds`). A page whose logic was
-  inline in its renderers is frozen as rendered first, via
-  `scripts/golden/fake_st.py` (see `figures.hub_figures`).
+- **A page's logic lives in `<page>_service.py`**, which never renders. The API
+  and `scripts/golden/api_figures.py` both call it. An unchanged golden baseline
+  proves a refactor moved nothing.
+- **Nothing imports Streamlit** (`test_streamlit_free.py`: every module under
+  `scripts/` and `api/` imports in a fresh interpreter with it blocked).
 - **`api/serialize.py` is the only JSON conversion** (NaN → null, numpy → Python,
   naive timestamps → UTC). Routers return through `jsonable` / `table`.
 - **"Could not check" is never an all-clear over HTTP**: unreadable standings are
@@ -94,19 +88,21 @@ web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
   Vite server that drifts to the next port proxies to the wrong API.
 - **web/** is Vite + React 19 + TS + Tailwind v4 + TanStack Query (one query per
   page section) + TanStack Table. `web/src/lib/colors.ts` ports
-  `styled_tables.value_rgb` exactly; `web/src/lib/pages.ts` mirrors `main.SECTIONS`.
+  `styled_tables.value_rgb` exactly; `web/src/lib/pages.ts` keeps the legacy
+  section/page labels, which My Week items name their fix by (`routeFor`).
   Shared across formats: `api/routers/_shared.py` and `web/src/components/home.tsx`.
-- **Services emit plain text** (`—`, `**bold**`); the legacy page adds markup. When
-  that moves golden figures, compare them entity-decoded.
+- **Services emit plain text** (`—`, `**bold**`), never HTML entities; React
+  prints strings as text.
 - **Ranks travel with the data**: the Hub's `#` / `Pos RK` come from the service,
   taken over the whole board; React only filters. Re-ranking means refetching.
 - **Plotly is a partial bundle** (`web/src/lib/plotly.ts`: scatter, bar, box,
   pie). **A new trace type must be registered there** or it renders empty. The
   build needs `global: "globalThis"` in `vite.config.ts` (`define` and
   `optimizeDeps`) or every chart is blank while the build passes.
-- **Page modules outside `scripts/common` that still use `st.cache_data`** do not
-  cache under the API (the waiver board rebuilt ~15s per call). Move a module to
-  `@memo` when its API lands.
+- **Cache with `@memo`** (`scripts/common/memo.py`): in-process TTL cache, value-keyed
+  arguments, `_`-prefixed params unkeyed, results pickled, exceptions never
+  cached, `clear_all()`. Pass primitives, not frames, and do not vary incidental
+  arguments (e.g. timeouts) between callers.
 - Draft's gated claim search is kept per `(league, team, gameweek)` in
   `draft.week_service.CLAIM_RESULTS`; its row stays `unknown` until it has run.
 
@@ -118,20 +114,19 @@ web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
   `ROTOWIRE_URL` and the four league/team ID attributes resolve on first access
   (locked `league_settings.json` beats `.env`). Holds the projection weights, the
   start floors/priors and other fitted constants.
-- **scripts/common/** (Streamlit-free, see "Code hygiene"): the FPL API clients
+- **scripts/common/**: the FPL API clients
   (`fpl_draft_api`, `fpl_classic_api`), `scraping`, `analytics`
   (`compute_player_scores`, `blend_projections_onto`, the FFP merges),
   `projection_engine` / `projection_sources` (pure), `element_ids`,
   `name_matching` / `player_matching`, `display_names`, `data_validation`,
   `team_strength`, `injury_helpers`, `claim_value`, `chips`, `season_sim`,
   `week_check`, `player_pool` (`blended_pool`, `squad_frame`), `classic_squad`,
-  `optimization` (`solve_squad_ilp`, `best_xi_index`), `charts`, `cards`,
+  `optimization` (`solve_squad_ilp`, `best_xi_index`),
   `transfer_risk` / `transfer_odds`, `waiver_alerts`, `memo`.
   `utils.py` is a thin re-export shim.
-- **Pages**: `scripts/draft/`, `scripts/classic/`, `scripts/fpl/`, each with a
-  `*_service.py` and (until cutover) a Streamlit `show_*_page()`.
-  `scripts/draft/waiver_core.py` is the claim engine; `waiver_wire.py` renders it.
-- **api/** (FastAPI routers), **web/** (React), **main.py** (legacy entry point).
+- **Pages**: `scripts/draft/`, `scripts/classic/`, `scripts/fpl/`, one
+  `*_service.py` per page. `scripts/draft/waiver_core.py` is the claim engine.
+- **api/** (FastAPI routers), **web/** (React).
 
 ### External data sources
 
@@ -343,24 +338,8 @@ right.
 
 ### Code hygiene
 
-- **`scripts/common/` is Streamlit-free** (enforced by `test_streamlit_free.py` in a
-  fresh interpreter, transitive imports included). Cache with `@memo`
-  (`scripts/common/memo.py`: `st.cache_data` inside Streamlit, its own TTL cache
-  elsewhere; `_`-prefixed params unkeyed; results pickled; exceptions never
-  cached; `clear_all()`). Render through
-  `from scripts.common.lazy_streamlit import st`.
-- Streamlit hashes every argument into a cache key: pass primitives, not frames,
-  and do not vary incidental arguments (e.g. timeouts) between callers.
 - **`df.get(col)` is not a safe accessor** (returns None or a scalar). Use
   `analytics.numeric_col(df, col, default)`.
-- **HTML cards go through `text_helpers.compact_html()`**: a blank line ends a
-  Markdown HTML block and dumps the closing tags as text. Build cards with
-  `scripts/common/cards.py`.
-- **Dark backgrounds need an explicit light `color`** on every element.
-- Plotly theme: `charts.dark_layout(**overrides)` / `compact_layout()`. Never pass
-  `**DARK_LAYOUT` together with `xaxis=` (TypeError); use `fig.update_xaxes`.
-  `test_chart_theme.py` guards against a page-local copy.
-- `Styler.apply` crashes on a non-unique index: `reset_index()` first.
 - Seed any Monte Carlo or jitter so a rerun does not change the answer.
 - Stats helpers are hand-rolled (Spearman, AUC): scipy is not a dependency.
 - Match processing: skip a fixture only when **both** scores are 0 and it is unplayed.
@@ -375,12 +354,11 @@ right.
   exception chain); anything else fails as a code bug. `tests/live/conftest.py`
   clears the gameweek/URL pins and restores real fetchers inside a session
   fixture, never at module scope.
-- `tests/conftest.py` makes `st.cache_data` a pass-through, sets
-  `FPL_MEMO_DISABLED=1`, stubs both XI fetchers and `classic_id_names`, and
-  redirects `league_settings.json`. Leaving a fetcher live puts the offline suite
-  on the network (+20–40s). Fixture elements must carry `code`.
-- **`mock_streamlit` buttons are always truthy and fire**: redirect any file a
-  button writes (confirm-XI, pending transfers, settings).
+- `tests/conftest.py` sets `FPL_MEMO_DISABLED=1`, stubs both XI fetchers and
+  `classic_id_names`, and redirects `league_settings.json` and every other user
+  file (credentials, pending transfers, confirmations, Wrapped archives). Leaving
+  a fetcher live puts the offline suite on the network (+20–40s). Fixture
+  elements must carry `code`.
 - **Patch where the name is resolved.** After moving a function, patches on the old
   module silently do nothing; `test_patch_targets_bite.py` checks it. Assert a
   patched fixture is really used (e.g. pool is the fixture's 40 players, not merely
@@ -394,13 +372,14 @@ right.
 ## Golden numbers
 
 `scripts/golden/` replays recorded HTTP (`Cassette`, patched below `requests`)
-with a pinned clock and a sandboxed cache/archive, and diffs ~208,000 figures keyed
+with a pinned clock and a sandboxed cache/archive, and diffs ~148,000 figures keyed
 on ids (never names). **Run `--check` before and after every refactor that should
-move no number**; before porting a page, add its figures and re-freeze on the
-unchanged code. The `api.*` sections (`scripts/golden/api_figures.py`) freeze
-every page through the API and are the gate that outlives the legacy app: when
-the legacy render captures are deleted, no `api.*` figure may move. `.golden/`
-is gitignored (it holds league data), so the baseline is per machine.
+move no number**; before adding or reshaping a page, add its routes to
+`scripts/golden/api_figures.py` and re-freeze on the unchanged code. The `api.*`
+sections freeze every page as React receives it. **A section must not depend on
+what an earlier one left in a cache**: the Helper board once froze news a deleted
+legacy section had warmed (see testing.md). `.golden/` is gitignored (it holds
+league data), so the baseline is per machine.
 → `docs/design/testing.md`
 
 ## Design docs
@@ -475,9 +454,6 @@ The `dev` branch exists but is optional.
 
 Full tables, including everything completed: `docs/ROADMAP.md`.
 
-- **React + FastAPI migration**: Phase 6 cutover in progress. After GW17, delete the
-  legacy Streamlit pages, `main.py`, HTML builders and `mock_streamlit` tests, and
-  drop `streamlit` from requirements (before the GW18 deadline, 29 Dec 2026).
 - **Projection accuracy, Phase 4b**: an odds-derived source is still open;
   Rotowire's weight is held while MAE and rank correlation disagree; start
   constants refit once revision-5 snapshots accrue.

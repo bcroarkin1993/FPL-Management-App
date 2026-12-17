@@ -70,11 +70,11 @@ MAX_BANKED_FREE_TRANSFERS = 5
 _OUT_STATUSES = {"i", "s", "u", "n"}
 
 #: Navigation targets. A page label alone is ambiguous -- Availability lives
-#: under FPL App Home while Transfer Suggestions is Classic -- and the strip's
-#: "Open" buttons drive `main.py`'s `_pending_nav_section` / `_pending_nav_page`,
-#: which need both. The labels must match `main.SECTIONS` exactly, two spaces
-#: after the emoji included; `test_every_item_points_at_a_real_page` asserts it,
-#: because a renamed page would otherwise turn every button into a no-op.
+#: under FPL App Home while Transfer Suggestions is Classic -- and React's
+#: `routeFor` (web/src/lib/pages.ts) resolves the pair to a route. The labels
+#: must match pages.ts exactly, two spaces after the emoji included;
+#: `test_every_item_points_at_a_real_page` asserts it, because a renamed page
+#: would otherwise turn every link into plain text.
 SECTION_FPL = "\u26bd  FPL App Home"
 SECTION_CLASSIC = "\U0001f3c6  Classic"
 SECTION_DRAFT = "\U0001f4cb  Draft"

@@ -2,9 +2,8 @@
 the service level.
 
 `projections_service` decides what each says; the API ships those dicts and
-React draws them. The legacy page's HTML wrappers are tested in
-`test_player_projections.py` and are deleted with it after GW17, so the
-decisions are pinned here, on the functions that outlive it.
+React draws them. (The legacy page's HTML wrappers were deleted with the
+Streamlit app in Dec 2026; the decisions are pinned here.)
 """
 
 from unittest.mock import patch
@@ -551,3 +550,44 @@ class TestXiRowNamesUnpublishedFixtures:
         from scripts.common.rotowire_lineups import LineupXI
         xi = LineupXI(set(range(176)), {"C%d" % i for i in range(16)}, 16)
         assert self._xi_rows(xi)["note"] == "16/20 clubs complete - no benchings at the rest"
+
+
+class TestRotowireWaitingRow:
+    """Rotowire publishes GW N+1's article a day or two after GW N's deadline.
+    That is the normal state for part of every week, so the row must read as
+    waiting rather than as an outage -- and only when discovery says so.
+    (Ported from the legacy page's tests, Dec 2026.)"""
+
+    def _rows(self, note):
+        import config
+        blended = pd.DataFrame({"Proj_Src": ["FFP"], "Proj": [1.0]})
+        feed = type("F", (), {"ok": True, "gameweek": 13, "updated": None,
+                              "provenance": "site", "df": pd.DataFrame({"a": [1]}),
+                              "is_stale": lambda self, gw: False})()
+        with patch.object(config, "rotowire_article_note", return_value=note), \
+             patch.object(svc, "_lineup_xis", return_value={}, create=True):
+            return svc._source_rows(pd.DataFrame(), feed, blended, 13)
+
+    def test_the_rotowire_row_is_waiting_only_when_discovery_says_so(self):
+        rows = self._rows("Rotowire has not published its GW13 rankings yet (latest is GW12).")
+        rw = [r for r in rows if r["short"] == "Rotowire"][0]
+        assert rw["waiting"] and rw["status"].startswith("\U0001F7E1")
+        assert "GW13" in rw["note"]
+        rw = [r for r in self._rows("") if r["short"] == "Rotowire"][0]
+        assert not rw["waiting"] and "Unavailable" in rw["status"]
+
+
+class TestAccuracyEmptyState:
+    """With no scoreable gameweek the Accuracy tab must explain *why*: which
+    halves of the archive exist. It is the most-seen state the tab has.
+    (Ported from the legacy page's tests, Dec 2026.)"""
+
+    def test_the_overview_names_which_halves_exist(self, monkeypatch):
+        monkeypatch.setattr(svc.projection_accuracy, "score_archive",
+                            lambda **k: pd.DataFrame())
+        monkeypatch.setattr(svc.projection_archive, "list_pre", lambda: [4])
+        monkeypatch.setattr(svc.projection_archive, "list_actuals", lambda: [1, 2])
+        ov = svc.accuracy_overview()
+        assert ov["empty"] is True
+        assert ov["pre"] == [4] and ov["actuals"] == [1, 2]
+        assert "No gameweek yet" in ov["note"]

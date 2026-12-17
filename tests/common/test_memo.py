@@ -22,7 +22,6 @@ from scripts.common.memo import memo
 def enabled(monkeypatch):
     # conftest disables memo suite-wide; these tests are about it running.
     monkeypatch.delenv("FPL_MEMO_DISABLED", raising=False)
-    monkeypatch.setattr(memo_mod, "_in_streamlit", lambda: False)
 
 
 def _counted(**kw):
@@ -148,25 +147,6 @@ def test_disabled_is_a_pass_through(monkeypatch):
     f(1)
     f(1)
     assert len(calls) == 2
-
-
-def test_inside_a_streamlit_run_it_delegates_to_st_cache_data(monkeypatch):
-    import streamlit as st
-    seen = {}
-
-    def fake_cache_data(**kwargs):
-        seen.update(kwargs)
-        return lambda fn: (lambda *a, **k: ("via streamlit", fn(*a, **k)))
-
-    monkeypatch.setattr(memo_mod, "_in_streamlit", lambda: True)
-    monkeypatch.setattr(st, "cache_data", fake_cache_data)
-
-    @memo(ttl=300, show_spinner=False)
-    def f(x):
-        return x
-
-    assert f(3) == ("via streamlit", 3)
-    assert seen == {"ttl": 300.0, "show_spinner": False}
 
 
 def test_keeps_the_wrapped_name_for_patching_and_debugging():

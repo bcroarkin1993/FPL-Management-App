@@ -5,11 +5,10 @@
  */
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink } from "lucide-react";
 import type { Data } from "plotly.js";
 import { get, type Odds, type Table, type WeekItem } from "../lib/api";
 import { STATUS_STYLE } from "../lib/colors";
-import { LEGACY_URL, routeFor } from "../lib/pages";
+import { routeFor } from "../lib/pages";
 import StyledTable from "./StyledTable";
 import Chart from "./Chart";
 import { Caption, Md, Notice, QueryState } from "./ui";
@@ -88,7 +87,8 @@ export function WeekAlerts({ items, stamp }: { items: WeekItem[]; stamp: string 
   );
 }
 
-/** The link that fixes a flagged row: the ported page, or the legacy app. */
+/** The link that fixes a flagged row. Every page has a route; a label that
+ *  matches none (a renamed page) shows as text rather than a dead link. */
 export function OpenRowLink({ item, className }: { item: WeekItem; className: string }) {
   const route = routeFor(item.section, item.page);
   const label = item.page.trim();
@@ -97,9 +97,7 @@ export function OpenRowLink({ item, className }: { item: WeekItem; className: st
       {label}
     </a>
   ) : (
-    <a href={LEGACY_URL} target="_blank" rel="noreferrer" className={className} title="Opens the legacy app">
-      {label} <ExternalLink size={11} />
-    </a>
+    <span className={className}>{label}</span>
   );
 }
 

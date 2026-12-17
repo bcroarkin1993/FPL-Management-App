@@ -10,9 +10,7 @@ silently disappeared from My Leagues with nothing shown in its place.
 
 from unittest.mock import patch
 
-import pytest
 
-import main
 from scripts.fpl import app_home_service
 
 
@@ -80,36 +78,6 @@ class TestDraftCard:
         details = {"league": {"name": "Empty"}, "league_entries": [], "standings": []}
         with patch.object(app_home_service, "get_draft_league_details", return_value=details):
             assert app_home_service.draft_card(11347) is None
-
-    def test_the_legacy_card_still_renders(self):
-        """Deleted with `main.py` after GW17."""
-        with patch.object(app_home_service, "get_draft_league_details", return_value=_draft_details([1, 2, 3, 4])):
-            html = main._build_draft_snapshot(11347)
-        assert "standings-row" in html and "🥇" in html
-        with patch.object(app_home_service, "get_draft_league_details", return_value=_draft_details([None] * 10)):
-            assert "Season not started yet" in main._build_draft_snapshot(11347)
-
-
-class TestLeagueCardHtml:
-    """Legacy HTML; deleted with `main.py` after GW17."""
-
-    def test_null_rank_renders_without_raising(self):
-        rows = [(None, "Team A", "0", "0W 0D 0L", False),
-                (None, "Team B", "0", "0W 0D 0L", True)]
-        html = main._build_league_card_html("League", rows, "📋")
-        assert "Team A" in html and "Team B" in html
-
-    def test_null_rank_gets_no_medal(self):
-        html = main._build_league_card_html(
-            "League", [(None, "Team A", "0", None, False)], "📋"
-        )
-        assert "🥇" not in html
-
-    @pytest.mark.parametrize("rank,medal", [(1, "🥇"), (2, "🥈"), (3, "🥉")])
-    def test_podium_ranks_get_medals(self, rank, medal):
-        rows = [(r, "Team %d" % r, "0", None, False) for r in (1, 2, 3)]
-        html = main._build_league_card_html("League", rows, "📋")
-        assert medal in html
 
 
 class TestLeagueCardsAreResilient:

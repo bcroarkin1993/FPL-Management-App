@@ -1,7 +1,7 @@
 """The grouped sidebar must reach every page, once.
 
-web/src/lib/pages.ts keeps SECTIONS (the registry that mirrors the legacy
-app) and builds the sidebar from separate groups. A page added to one and
+web/src/lib/pages.ts keeps SECTIONS (the registry, in the legacy app's
+labels) and builds the sidebar from separate groups. A page added to one and
 not the other would be unreachable from the menu, or listed twice."""
 
 import re

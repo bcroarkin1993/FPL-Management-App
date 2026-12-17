@@ -64,9 +64,3 @@ def test_the_engine_does_not_use_streamlit_at_all():
     assert imports == []
 
 
-def test_the_page_still_owns_the_rendering():
-    """The counterpart: the split is only meaningful if the page kept it."""
-    wire = ast.parse((ROOT / "scripts" / "draft" / "waiver_wire.py").read_text())
-    used = {a for a, _ in _streamlit_attrs(wire)}
-    assert "stop" in used, "waiver_wire should now own the st.stop() calls"
-    assert used & {"error", "caption"}, "waiver_wire should own the messaging"

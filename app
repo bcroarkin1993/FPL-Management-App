@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# One entry point for both frontends during the React migration.
+# One entry point for the app: FastAPI + React.
 #
 #   ./app dev      API on :8100 (reloading) + React on :5180   -- the new app
 #   ./app api      API only
 #   ./app web      React dev server only (expects the API on :8100)
-#   ./app legacy   Streamlit on :8501                          -- the legacy app
 #   ./app check    offline tests, golden check, typecheck, web build
 #   ./app setup    venv + requirements, .env from .env.example, pre-push hook
 #
@@ -32,7 +31,7 @@ case "${1:-dev}" in
     ;;
   api) api ;;
   web) web ;;
-  legacy) exec venv/bin/streamlit run main.py ;;
+  legacy) echo "The Streamlit app was removed in Dec 2026 (after GW17). Run ./app for the React app." >&2; exit 2 ;;
   setup)
     python3.12 -m venv venv
     venv/bin/pip install -r requirements.txt
@@ -45,5 +44,5 @@ case "${1:-dev}" in
     "$PY" scripts/golden_numbers.py --check
     (cd web && npx tsc --noEmit && npm run build)
     ;;
-  *) sed -n '2,11p' "$0"; exit 2 ;;
+  *) sed -n '2,10p' "$0"; exit 2 ;;
 esac

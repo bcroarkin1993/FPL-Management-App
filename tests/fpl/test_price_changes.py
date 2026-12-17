@@ -128,14 +128,6 @@ class TestWatchRows:
         assert [r["flag"]["text"] for r in got] == ["LOCKED", "CALIBRATING"]
         assert [r["state"] for r in got] == ["locked", "calibrating"]
 
-    def test_the_legacy_html_is_balanced(self):
-        """Deleted with the legacy page after GW17."""
-        from scripts.fpl.price_changes import _watchlist_html
-        html = _watchlist_html(self._rows())
-        assert html.count("<div") == html.count("</div>")
-        assert html.count("<span") == html.count("</span>")
-        assert "pc-fill-rise" in html and "pc-fill-fall" in html
-
 
 class TestFormatting:
     def test_price(self):

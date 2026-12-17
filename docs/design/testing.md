@@ -155,8 +155,7 @@ reaches a legacy capture.
 - **No writing route runs**: settings, confirm-XI, commish dues and season,
   pending transfers and League Setup stay out. So does Availability's news
   scan, which fetches outside the recording and writes the news cache. The
-  Draft Helper's background prefetches are stubbed, as the legacy capture
-  stubs them. Run-to-run diffs are zero and cassette misses are zero.
+  Draft Helper's background prefetches are stubbed. Run-to-run diffs are zero and cassette misses are zero.
 - Freezing them moved no existing figure: the first `--check` showed 129,802
   additions and nothing changed or removed. The baseline is ~194k figures and
   replays in ~65s.
@@ -173,13 +172,34 @@ reaches a legacy capture.
 When the legacy app goes, the 29 render sections are deleted with it, and
 `--check` must show only those removals: no `api.*` figure may move.
 
+**The deletion (Dec 2026, after GW17).** `fake_st`, `capture_render` and every
+render section went with the Streamlit app; `figures.py` keeps the engine, the
+two Home services, the alert settings and the Draft fixture count, and
+`api_figures` freezes the rest. The first `--check` did **not** show only
+removals: 3,576 `api.helper.board` figures moved (and nothing else). The board
+had lost its Rotowire and risk columns.
+
+The cause was ordering, not code. `GET /api/draft/helper/board` reads transfer
+news **from the cache only**; the scan is a separate `POST`. The baseline was
+frozen after the legacy Helper capture's "scanned" view had already fetched the
+news into the sandbox cache, so `api.helper.board` silently froze a warm-cache
+board. With that section gone the board ran cold. The fix makes the dependency
+explicit: `_helper` now runs one unrecorded `POST /scan` and clears
+`RISK_STATE` before freezing the board. With that, **0 `api.*` figures moved**
+and the 59,581 legacy render keys were the only difference; the baseline was then
+re-frozen (147,696 figures, ~57s).
+
+The rule it leaves: **a golden section must not depend on what an earlier
+section left in a cache.** If a route reads a cache another route fills, the
+driver fills it itself, in the open.
+
 ### Test layers
 
 | Layer | Location | Runs | Catches |
 |-------|----------|------|---------|
 | Unit tests for the checks | `tests/common/test_data_validation.py` | Always, offline | A check silently ceasing to fire. Every "bad data" fixture is a real number the app actually displayed. |
 | Live plausibility | `tests/live/` | Default run; skips offline | Upstream sources changing shape. Contract: **unreachable → SKIP, reachable but implausible → FAIL.** |
-| Page wiring | `tests/draft/test_fixture_page_wiring.py`, `tests/common/test_matchup_wiring.py`, `tests/common/test_element_id_wiring.py` | Always, offline | Two callsites of the same function being fed different inputs (the Fixtures Overview omitting `ffp_df`); a merged frame that never reaches `attach_matchups`; a merged frame that drops the element id, so everything keyed on it is silently skipped. Plausibility can't catch any of these — both numbers are individually plausible. |
+| Page wiring | `tests/common/test_matchup_wiring.py`, `tests/common/test_element_id_wiring.py`, `tests/common/test_projection_wiring.py` | Always, offline | Two callsites of the same function being fed different inputs (the legacy Fixtures Overview omitting `ffp_df`); a merged frame that never reaches `attach_matchups`; a merged frame that drops the element id, so everything keyed on it is silently skipped. Plausibility can't catch any of these — both numbers are individually plausible. The guards now list `draft/fixture_service.py`, which took over the deleted page's merge. |
 
 `tests/live/conftest.py` clears the `FPL_CURRENT_GAMEWEEK` / `ROTOWIRE_URL` pins that
 the root conftest sets, so live tests resolve real config. Everything there is

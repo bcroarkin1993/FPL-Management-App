@@ -35,7 +35,7 @@ MERGE = "merge_fpl_players_and_projections"
 #: survive the merge. `merge_fpl_players_and_projections` takes a matched row's
 #: name from the *projection* source, so nothing survives unless asked for.
 BLENDING_PAGES = [
-    SCRIPTS / "draft" / "fixture_projections.py",
+    SCRIPTS / "draft" / "fixture_service.py",
     SCRIPTS / "draft" / "team_analysis_service.py",
 ]
 

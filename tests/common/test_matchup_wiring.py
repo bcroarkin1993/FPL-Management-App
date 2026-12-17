@@ -57,7 +57,7 @@ def _attached(tree):
 #: Matchup empty rather than "N/A", so a page missing from this list shows no
 #: fixture instead of asserting a wrong one.
 MATCHUP_PAGES = [
-    SCRIPTS / "draft" / "fixture_projections.py",
+    SCRIPTS / "draft" / "fixture_service.py",
     SCRIPTS / "draft" / "team_analysis_service.py",
 ]
 

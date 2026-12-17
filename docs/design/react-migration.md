@@ -4,11 +4,11 @@ _Moved verbatim from CLAUDE.md on 2026-12-11. The rules distilled from it are in
 
 ### React migration — services, API, web
 
-Every page is ported end to end (Phase 5 finished with Season Wrapped); the cutover keeps the Streamlit app runnable as `./app legacy` for three gameweeks (GW15-GW17; removal once GW17 finishes, before the GW18 deadline on 29 Dec 2026), each of its pages linking to its counterpart via `main.NEW_APP_ROUTES`. Classic Home was the first port and is the pattern every other page followed:
+Every page is ported end to end (Phase 5 finished with Season Wrapped). The cutover kept the Streamlit app runnable as `./app legacy` for three gameweeks (GW15-GW17), each of its pages linking to its counterpart; it was then removed (Phase 6 part 2, below). Classic Home was the first port and is the pattern every other page followed:
 
 ```
 web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
-    --> scripts/classic/home_service.py, week_service.py  <-- scripts/classic/home.py (Streamlit)
+    --> scripts/classic/home_service.py, week_service.py
 ```
 
 **Removal prep (Dec 2026).** Phase A makes the deletion mechanical:
@@ -74,6 +74,41 @@ medians, the seeded jitter, the far split and the owned overlay joined on
 The rules are tested in `tests/fpl/test_projections_hub_service.py`. Before
 this the selection was TypeScript with no test runner, and its only tests
 were the legacy chart tests that Phase B deletes.
+
+**Phase 6 part 2: the legacy app removed** (after GW17, Dec 2026). Built on
+`feature/remove-legacy-streamlit`, merged once GW17 finished.
+
+- **Deleted:** the 31 legacy modules the guard found (every `show_*_page`
+  module, both My Week strips, Projected Lineups, the Fixtures club section),
+  `main.py`, `lazy_streamlit`, `pdf_export.py` (React prints Wrapped through the
+  browser), every `RENDER` function, and `memo`'s Streamlit branch. `memo` is
+  now only its own TTL cache. About 18,000 lines.
+- **Orphans, decided by rule.** Names the deletion left without a caller were
+  found by diffing an orphan scan of `main` against the branch, so nothing that
+  was already dead got swept in. Presentation went: style constants, colours,
+  captions, notes, card builders, session-state keys, `cards.py`,
+  `compact_html` and `charts.py`. `home_service` kept the two record-tile
+  accents, inlined. **Logic stayed**, though nothing calls it now:
+  `filter_board`, `build_h2h_points_matrix`, `filter_feed`, `fdr_summary`,
+  `sortable_columns`, `gw_list`, `join_names`, `_name_filter`,
+  `waiver_core._filter_by_position`, `rotowire_lineups.scrape_*`. Those are a
+  separate decision.
+- **Tests:** 295 legacy render and smoke tests went, and mixed files lost
+  only their legacy classes. Two behaviours still covered only by a legacy
+  page test were ported onto the service first: the Rotowire "waiting" row, and
+  the Accuracy tab's empty state naming which archive halves exist. The wiring
+  guards now list `draft/fixture_service.py` in the deleted page's place, and it
+  passes both. `test_no_legacy_page_imports.py` was folded into
+  `test_streamlit_free.py`: every module under `scripts/` and `api/` imports in a
+  fresh interpreter with Streamlit blocked, and no file in `api/`, `scripts/`,
+  `tests/` or `config.py` imports it at all.
+- **Golden:** see testing.md, "The deletion". One section had depended on a
+  cache a legacy section warmed; made explicit, then 0 `api.*` figures moved.
+- **Dependencies:** `streamlit` and the 25 packages only it needed were dropped
+  (found from the installed metadata graph, rooted at what the code imports).
+  A fresh venv from `requirements.txt` alone runs the offline suite.
+- **React:** a My Week row whose label matches no route used to link to
+  `localhost:8501`. It now shows as text. No page had a null `path`.
 
 
 - **A page's logic lives in a `<page>_service.py`** that neither imports
