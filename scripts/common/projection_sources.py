@@ -105,11 +105,11 @@ class SourceResult(NamedTuple):
 # map by header text instead -- resilient to Rotowire adding, removing, or
 # reordering columns, not just these two known shapes.
 _ROTOWIRE_HEADER_ALIASES = {
-    'Overall Rank': ('overall rank', 'rank'),
-    'FW Rank': ('fw rank',),
-    'MID Rank': ('mid rank',),
-    'DEF Rank': ('def rank',),
-    'GK Rank': ('gk rank',),
+    'Overall Rank': ('overall rank', 'overall', 'rank'),
+    'FW Rank': ('fw rank', 'fw', 'fwd'),
+    'MID Rank': ('mid rank', 'mid'),
+    'DEF Rank': ('def rank', 'def'),
+    'GK Rank': ('gk rank', 'gk', 'gkp'),
     'Player': ('player',),
     'Team': ('team',),
     'Matchup': ('matchup',),
@@ -132,17 +132,50 @@ def _map_rotowire_header_row(header_cells):
     return mapping
 
 
+#: The position-rank column that is filled, as an FPL position code.
+_RANK_POSITION = {'FW Rank': 'F', 'MID Rank': 'M', 'DEF Rank': 'D', 'GK Rank': 'G'}
+
+
+def _team_from_matchup(matchup) -> str:
+    """The player's own club from "MCI v. HUL" / "HUL at MCI": the first code."""
+    m = _ARTICLE_MATCHUP_RE.match(str(matchup or ""))
+    return m.group(1).upper() if m else ""
+
+
+def _position_from_rank_cells(ranks: dict) -> str:
+    """``F/M/D/G`` from the one filled position-rank cell; "" unless exactly one."""
+    filled = [pos for field, pos in _RANK_POSITION.items()
+              if str(ranks.get(field, "") or "").strip()]
+    return filled[0] if len(filled) == 1 else ""
+
+
 def _rotowire_row_from_header_map(cells, header_map, safe_numeric):
     """Build a canonical row dict from a <td> row using a header->index map.
     Returns None if the row can't be resolved to at least Player + Team
-    (e.g. a stray header/subtitle row inside <tbody>)."""
+    (e.g. a stray header/subtitle row inside <tbody>).
+
+    From GW16 (2026-12) Rotowire dropped the Team and Pos columns and shortened
+    the rank headers to ``FW / MID / DEF / GK``. Both are still in the row:
+    the Matchup is always written from the player's side ("MUN at ARS" is a
+    Man Utd player), and exactly one position-rank cell is filled. They are
+    derived only when the column is absent, and a row neither can resolve is
+    skipped -- a guessed club would mis-gate the omission signal's club
+    coverage, so this fails closed.
+    """
     def get(field, default=""):
         idx = header_map.get(field)
         return cells[idx] if idx is not None and idx < len(cells) else default
 
-    player, team = get('Player'), get('Team')
+    player = get('Player')
+    team = get('Team') if 'Team' in header_map else _team_from_matchup(get('Matchup'))
     if not player or not team:
         return None
+
+    position = get('Position')
+    if 'Position' not in header_map and set(_RANK_POSITION) & set(header_map):
+        position = _position_from_rank_cells({f: get(f) for f in _RANK_POSITION})
+        if not position:
+            return None
 
     return {
         'Overall Rank': get('Overall Rank'),
@@ -153,7 +186,7 @@ def _rotowire_row_from_header_map(cells, header_map, safe_numeric):
         'Player': player,
         'Team': team,
         'Matchup': get('Matchup'),
-        'Position': get('Position'),
+        'Position': position,
         'Price': safe_numeric(get('Price')),
         'TSB %': get('TSB %'),
         'Points': safe_numeric(get('Points')),
@@ -280,10 +313,11 @@ def fetch_rotowire_projections(url, limit=None, html=None):
 
     thead = table.find("thead")
     header_map = {}
+    header_cells = []
     if thead:
         header_cells = [th.get_text(strip=True) for th in thead.find_all("th")]
         header_map = _map_rotowire_header_row(header_cells)
-        if 'Player' not in header_map or 'Team' not in header_map:
+        if 'Player' not in header_map or not ({'Team', 'Matchup'} & set(header_map)):
             _logger.warning(
                 "Rotowire: <thead> found but couldn't resolve Player/Team columns from %s -- "
                 "falling back to legacy positional parsing.",
@@ -339,7 +373,8 @@ def fetch_rotowire_projections(url, limit=None, html=None):
         _logger.debug("Rotowire: Skipped %d rows with unexpected structure", skipped_rows)
 
     if not data:
-        _logger.warning("Rotowire: No valid player data extracted from %s", url)
+        _logger.warning("Rotowire: No valid player data extracted from %s (table headers: %s)",
+                        url, header_cells or "none")
         return pd.DataFrame()
 
     # Create DataFrame

@@ -36,6 +36,30 @@ WEEKLY_TABLE_HTML = """
 </body></html>
 """
 
+# GW16 (2026-12): Rotowire dropped the Team and Pos columns and shortened the
+# rank headers. Real rows from the GW16 article, trimmed; one per position and
+# an away row, since the club is read from the Matchup's first code.
+NO_TEAM_COLUMN_TABLE_HTML = """
+<html><body>
+<table class="ck-table-resized">
+  <thead><tr>
+    <th>Overall</th><th>FW</th><th>MID</th><th>DEF</th><th>GK</th>
+    <th>Player</th><th>Matchup</th><th>Price</th><th>TSB%</th><th>Pts</th>
+  </tr></thead>
+  <tbody>
+    <tr><td>1</td><td>1</td><td></td><td></td><td></td>
+        <td>Erling Haaland</td><td>MCI v. HUL</td><td>15.8</td><td>78.1</td><td>7.52</td></tr>
+    <tr><td>2</td><td></td><td></td><td>1</td><td></td>
+        <td>Maxim De Cuyper</td><td>BHA v. IPS</td><td>5.7</td><td>53.5</td><td>6.82</td></tr>
+    <tr><td>40</td><td></td><td>9</td><td></td><td></td>
+        <td>Bruno Fernandes</td><td>MUN at ARS</td><td>11.7</td><td>20.7</td><td>4.56</td></tr>
+    <tr><td>60</td><td></td><td></td><td></td><td>3</td>
+        <td>Dean Henderson</td><td>CRY at SUN</td><td>5.0</td><td>10.0</td><td>4.10</td></tr>
+  </tbody>
+</table>
+</body></html>
+"""
+
 PREVIEW_TABLE_HTML = """
 <html><body>
 <table class="ck-table-resized">
@@ -182,6 +206,56 @@ class TestGetRotowireProjections:
         with patch("scripts.common.scraping.requests.get", side_effect=requests.ConnectionError("network down")):
             df = get_rotowire_player_projections("https://example.com/fails")
         assert df.empty
+
+
+class TestRotowireTableWithoutTeamColumn:
+    """GW16's table has no Team or Pos column. Both are still in the row, and a
+    table that does carry them keeps using them (see the weekly-format test)."""
+
+    def _parse(self):
+        with patch("scripts.common.scraping.requests.get",
+                   return_value=_mock_response(NO_TEAM_COLUMN_TABLE_HTML)):
+            return get_rotowire_player_projections("https://example.com/gw16")
+
+    def test_short_headers_map(self):
+        mapping = _map_rotowire_header_row(
+            ["Overall", "FW", "MID", "DEF", "GK", "Player", "Matchup", "Price", "TSB%", "Pts"])
+        assert mapping["Overall Rank"] == 0
+        assert (mapping["FW Rank"], mapping["MID Rank"], mapping["DEF Rank"], mapping["GK Rank"]) == (1, 2, 3, 4)
+        assert "Team" not in mapping and "Position" not in mapping
+
+    def test_every_row_parses(self):
+        df = self._parse()
+        assert len(df) == 4
+
+    def test_team_is_the_first_code_of_the_matchup_home_and_away(self):
+        team = self._parse().set_index("Player")["Team"].to_dict()
+        assert team == {"Erling Haaland": "MCI", "Maxim De Cuyper": "BHA",
+                        "Bruno Fernandes": "MUN", "Dean Henderson": "CRY"}
+
+    def test_position_is_the_filled_rank_column(self):
+        pos = self._parse().set_index("Player")["Position"].to_dict()
+        assert pos == {"Erling Haaland": "F", "Maxim De Cuyper": "D",
+                       "Bruno Fernandes": "M", "Dean Henderson": "G"}
+
+    def test_points_and_pos_rank(self):
+        bruno = self._parse().set_index("Player").loc["Bruno Fernandes"]
+        assert bruno["Points"] == 4.56
+        assert bruno["Pos Rank"] == 9
+
+    def test_article_fixture_pairs_read_home_first(self):
+        from scripts.common.projection_sources import article_fixture_pairs
+        pairs = article_fixture_pairs(self._parse())
+        assert ("ARS", "MUN") in pairs and ("SUN", "CRY") in pairs and ("MCI", "HUL") in pairs
+
+    def test_unreadable_matchup_or_ambiguous_position_is_skipped(self):
+        """Fail closed: a guessed club would mis-gate Rotowire's club coverage."""
+        header_map = _map_rotowire_header_row(
+            ["Overall", "FW", "MID", "DEF", "GK", "Player", "Matchup", "Price", "TSB%", "Pts"])
+        no_club = ["1", "1", "", "", "", "Haaland", "TBD", "15.8", "78.1", "7.52"]
+        two_positions = ["1", "1", "2", "", "", "Haaland", "MCI v. HUL", "15.8", "78.1", "7.52"]
+        assert _rotowire_row_from_header_map(no_club, header_map, _safe_numeric) is None
+        assert _rotowire_row_from_header_map(two_positions, header_map, _safe_numeric) is None
 
 
 class TestRotowireRangeArticleIsRefused:
