@@ -290,6 +290,10 @@ class LineupScrape(NamedTuple):
     #: list for the gameweek. The filter fails *open* (an unreadable list or an
     #: unmapped label keeps the matchup), and this says whether it had to.
     fixtures_verified: bool = False
+    #: This gameweek's fixtures the page lists but has no XI for yet, as
+    #: ``"ARS v MUN"``. Sportsgambler adds each XI a few days before kickoff,
+    #: so a late fixture is a timing gap, not a parse failure.
+    pending_fixtures: tuple = ()
 
 
 def scrape_lineups(url, gameweek=None) -> LineupScrape:
@@ -495,6 +499,8 @@ class LineupXI(NamedTuple):
     #: be describing different weeks, which is what lets
     #: ``check_lineup_consensus`` tell drift from honest disagreement.
     fixtures_verified: bool = False
+    #: See ``LineupScrape.pending_fixtures``.
+    pending_fixtures: tuple = ()
 
     @property
     def ok(self) -> bool:

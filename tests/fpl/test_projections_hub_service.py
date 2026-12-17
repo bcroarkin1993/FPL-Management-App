@@ -514,3 +514,40 @@ class TestOwnedOverlay:
         """P4 is not expected to start, so he has no lane position to sit over."""
         owned = svc.strip_chart(_chart_board(), {"draft": [1004]})["owned"]
         assert owned == []
+
+
+class TestXiRowNamesUnpublishedFixtures:
+    """A short XI source says which fixtures it has not published yet."""
+
+    def _xi_rows(self, xi):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import pandas as pd
+        from scripts.fpl import projections_service as ps
+        feed = SimpleNamespace(ok=False, df=pd.DataFrame(), gameweek=None,
+                               provenance="", updated=None,
+                               is_stale=lambda gw: False)
+        blended = pd.DataFrame({"Proj_Src": ["FFP"]})
+        with patch.object(ps.analytics, "_lineup_xis", lambda: {"sportsgambler": xi}), \
+                patch.object(ps, "get_rotowire_article_updated", lambda url: None):
+            rows = ps._source_rows(pd.DataFrame({"Player": ["x"]}), feed, blended, 16)
+        return next(r for r in rows if r["short"] == "SG XIs")
+
+    def test_short_coverage_names_the_pending_fixtures(self):
+        from scripts.common.rotowire_lineups import LineupXI
+        xi = LineupXI(set(range(176)), {"C%d" % i for i in range(16)}, 16,
+                      pending_fixtures=("ARS v MUN", "CHE v AVL"))
+        row = self._xi_rows(xi)
+        assert row["note"] == ("16/20 clubs complete - no benchings at the rest "
+                               "(ARS v MUN, CHE v AVL not published yet)")
+
+    def test_nothing_published_yet_is_waiting_not_down(self):
+        from scripts.common.rotowire_lineups import LineupXI
+        row = self._xi_rows(LineupXI(set(), set(), 16, pending_fixtures=("ARS v MUN",)))
+        assert row["waiting"] and row["status"].startswith("\U0001F7E1")
+        assert "not published yet (ARS v MUN)" in row["note"]
+
+    def test_no_pending_keeps_the_old_wording(self):
+        from scripts.common.rotowire_lineups import LineupXI
+        xi = LineupXI(set(range(176)), {"C%d" % i for i in range(16)}, 16)
+        assert self._xi_rows(xi)["note"] == "16/20 clubs complete - no benchings at the rest"

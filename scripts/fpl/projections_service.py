@@ -354,17 +354,25 @@ def _source_rows(rotowire_df, feed, blended, current_gw):
         xi = _xis.get(_src)
         n_starters = len(getattr(xi, "player_ids", ()) or ()) if xi else 0
         n_clubs = len(getattr(xi, "clubs", ()) or ()) if xi else 0
-        if not n_starters:
+        pending = tuple(getattr(xi, "pending_fixtures", ()) or ()) if xi else ()
+        if not n_starters and pending:
+            xi_note = ("not published yet (%s) - the other XI source stands alone"
+                       % ", ".join(pending))
+        elif not n_starters:
             xi_note = "unavailable - the other XI source stands alone"
         elif n_clubs < 20:
             # A club short of a complete XI can promote its starters but bench
             # nobody, so say so rather than showing a green tick for a signal
             # that is working in one direction only.
             xi_note = "%d/20 clubs complete - no benchings at the rest" % n_clubs
+            if pending:
+                # Listed by the source but no XI yet: a timing gap, not a fault.
+                xi_note += " (%s not published yet)" % ", ".join(pending)
         else:
             xi_note = ""
         rows.append(_row(_label, _short, bool(n_starters), n_starters,
-                         xi_note, None, "__start_only__"))
+                         xi_note, None, "__start_only__",
+                         waiting=not n_starters and bool(pending)))
     return rows
 
 

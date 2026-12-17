@@ -16,9 +16,22 @@ from unittest.mock import patch
 from scripts.common import sportsgambler_lineups as sg
 
 
-def _index_html(rows):
-    """The lineups index. `rows` is ``[(fixture_id, home, away)]``."""
-    blocks = []
+def _index_html(rows, unpublished=()):
+    """The lineups index. `rows` is ``[(fixture_id, home, away)]``.
+
+    `unpublished` is ``[(home, away)]`` listed with no lineup yet: the live
+    page (2026-12-17, ARS v MUN and CHE v AVL) shows such a row with no
+    toggle button at all.
+    """
+    blocks = [f"""
+        <div class="table-row-loneups"><div class="lineup-row">
+          <div class="fxs-info"><span class="fxs-time">16:30</span></div>
+          <div class="fxs-game">
+            <span class="fxs-team home">{home}</span>
+            <span class="vs-teams"> vs </span>
+            <span class="fxs-team">{away}</span>
+          </div>
+        </div></div>""" for home, away in unpublished]
     for fixture_id, home, away in rows:
         blocks.append(f"""
         <div class="table-row-loneups"><div class="lineup-row">
@@ -210,6 +223,51 @@ class TestScrapingEndToEnd:
             scrape = sg.scrape_lineups("https://host/lineups/", 8)
         assert scrape.players.empty and scrape.matchups == []
         assert list(scrape.players.columns) == ["Team", "Position", "Player", "MatchupIndex"]
+
+
+class TestUnpublishedFixtures:
+    """A fixture listed with no lineup yet is a timing gap, and the status
+    line names it rather than leaving "16/20 clubs" unexplained."""
+
+    PAIRS = {("AVL", "MCI"), ("ARS", "MUN"), ("CHE", "AVL")}
+
+    def _scrape(self, rows, unpublished, per_fixture):
+        class _Resp:
+            def __init__(self, text):
+                self.text = text
+
+        def _get(url, session=None, **kwargs):
+            if url.endswith("lineups-load2.php"):
+                return _Resp(per_fixture.get((kwargs.get("params") or {}).get("id"), ""))
+            return _Resp(_index_html(rows, unpublished))
+
+        with patch.object(sg, "_get", _get), \
+                patch.object(sg, "_gameweek_fixture_pairs", lambda gw: self.PAIRS):
+            return sg.scrape_lineups("https://host/lineups/", 16)
+
+    def test_parse_index_does_not_see_them(self):
+        html = _index_html([("1", "Aston Villa", "Man City")], [("Arsenal", "Man United")])
+        assert sg.parse_index(html) == [("1", "Aston Villa", "Man City")]
+        assert sg.parse_unpublished(html) == [("Arsenal", "Man United")]
+
+    def test_this_gameweeks_are_named_and_other_weeks_ignored(self):
+        scrape = self._scrape(
+            [("1", "Aston Villa", "Man City")],
+            [("Arsenal", "Man United"), ("Chelsea", "Aston Villa"), ("Man United", "Coventry")],
+            {"1": _fixture_html(ELEVEN, ELEVEN)})
+        assert scrape.pending_fixtures == ("ARS v MUN", "CHE v AVL")
+        assert len(scrape.players) == 22
+
+    def test_named_when_nothing_is_published_yet(self):
+        scrape = self._scrape([("9", "Liverpool", "Arsenal")],
+                              [("Arsenal", "Man United")], {})
+        assert scrape.players.empty
+        assert scrape.pending_fixtures == ("ARS v MUN",)
+
+    def test_none_pending_is_empty(self):
+        scrape = self._scrape([("1", "Aston Villa", "Man City")], [],
+                              {"1": _fixture_html(ELEVEN, ELEVEN)})
+        assert scrape.pending_fixtures == ()
 
 
 class TestFetchNeverRaises:

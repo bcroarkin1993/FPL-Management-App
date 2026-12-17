@@ -165,6 +165,39 @@ def parse_index(html: str) -> List[Tuple[str, str, str]]:
     return rows
 
 
+def parse_unpublished(html: str) -> List[Tuple[str, str]]:
+    """``[(home_label, away_label)]`` for fixtures listed with no lineup yet.
+
+    The page lists a fixture before it publishes its XI; until then the row
+    has no ``lineups-toggle-button``, so ``parse_index`` cannot see it. Read
+    separately so "not published yet" can be told apart from "unreadable".
+    """
+    rows: List[Tuple[str, str]] = []
+    if not html:
+        return rows
+    soup = BeautifulSoup(html, "html.parser")
+    for row in soup.select("div.lineup-row"):
+        if row.select_one("a.lineups-toggle-button") is not None:
+            continue
+        teams = [e.get_text(" ", strip=True) for e in row.select(".fxs-team")]
+        if len(teams) == 2 and all(teams):
+            rows.append((teams[0], teams[1]))
+    return rows
+
+
+def _pending_in_gameweek(unpublished, fixture_pairs) -> tuple:
+    """This gameweek's unpublished fixtures as ``"ARS v MUN"``, in page order."""
+    out = []
+    for home, away in unpublished:
+        h = TEAM_FULL_TO_SHORT.get(str(home).strip())
+        a = TEAM_FULL_TO_SHORT.get(str(away).strip())
+        if h and a and (h, a) in (fixture_pairs or ()):
+            label = "%s v %s" % (h, a)
+            if label not in out:
+                out.append(label)
+    return tuple(out)
+
+
 def _fixtures_in_gameweek(
     index: Sequence[Tuple[str, str, str]],
     fixture_pairs,
@@ -231,7 +264,7 @@ def scrape_lineups(url: str, gameweek: Optional[int] = None) -> LineupScrape:
     measured with. Deriving a position from the ``.players-line`` index is
     formation-dependent guesswork for no gain.
     """
-    def _empty(note: str, source_fixtures: int = 0) -> LineupScrape:
+    def _empty(note: str, source_fixtures: int = 0, pending=()) -> LineupScrape:
         """An empty scrape that says *why*.
 
         The three ways this returns nothing mean opposite things, and returning
@@ -241,7 +274,7 @@ def scrape_lineups(url: str, gameweek: Optional[int] = None) -> LineupScrape:
         state between gameweeks and for the whole of an international break.
         """
         return LineupScrape(pd.DataFrame(columns=LINEUP_COLUMNS), [], note,
-                            source_fixtures)
+                            source_fixtures, pending_fixtures=tuple(pending))
 
     root = _site_root(url)
     if not root:
@@ -255,7 +288,9 @@ def scrape_lineups(url: str, gameweek: Optional[int] = None) -> LineupScrape:
         _logger.warning("Sportsgambler: no fixtures parsed from the lineups index.")
         return _empty("Sportsgambler's lineups index parsed no fixtures at all.")
 
-    wanted = _fixtures_in_gameweek(index, _gameweek_fixture_pairs(gameweek))
+    fixture_pairs = _gameweek_fixture_pairs(gameweek)
+    wanted = _fixtures_in_gameweek(index, fixture_pairs)
+    pending = _pending_in_gameweek(parse_unpublished(index_resp.text), fixture_pairs)
     if not wanted:
         # The page is healthy -- it listed fixtures and their labels resolved;
         # none of them is the gameweek we asked about. Deliberately fail closed
@@ -264,7 +299,7 @@ def scrape_lineups(url: str, gameweek: Optional[int] = None) -> LineupScrape:
         return _empty(
             "Sportsgambler lists %d fixture(s) but none in GW%s -- it has not "
             "published this gameweek yet." % (len(index), gameweek),
-            source_fixtures=len(index))
+            source_fixtures=len(index), pending=pending)
 
     ajax = root + _AJAX_PATH
     with requests.Session() as session:
@@ -294,7 +329,7 @@ def scrape_lineups(url: str, gameweek: Optional[int] = None) -> LineupScrape:
         matchups.append((home, away))
 
     return LineupScrape(pd.DataFrame(rows, columns=LINEUP_COLUMNS), matchups,
-                        "", len(index))
+                        "", len(index), pending_fixtures=pending)
 
 
 def fetch_lineup_xi(url=None, gameweek=None) -> LineupXI:
@@ -327,7 +362,8 @@ def fetch_lineup_xi(url=None, gameweek=None) -> LineupXI:
             # The fixture filter fails *closed*, so whatever survived it was
             # matched against the real fixture list for this gameweek.
             return xi._replace(source_fixtures=scrape.source_fixtures,
-                               fixtures_verified=bool(xi.player_ids))
+                               fixtures_verified=bool(xi.player_ids),
+                               pending_fixtures=scrape.pending_fixtures)
         except Exception as e:              # pragma: no cover - never break a blend
             _logger.warning("Sportsgambler lineups: could not resolve XIs: %s", e)
             return LineupXI(set(), set(), gameweek, str(e))
