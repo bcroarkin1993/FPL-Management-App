@@ -1,9 +1,21 @@
 name: FPL Deadline Notifier
 
+# Triggers. GitHub does not honour cron reliably: declared every 15 minutes,
+# this job ran every 3-8 hours in December 2026, and the GW16 Draft waiver
+# deadline passed with no reminder. An external scheduler (cron-job.org) POSTs
+# workflow_dispatch every 15 minutes -- the same setup as projection-snapshots,
+# see docs/design/alerts.md. The cron stays as a fallback, and
+# reminders catch up when a run is late (scripts/common/alert_state.py).
 on:
   schedule:
-    - cron: "*/15 * * * *"   # every 15 minutes
+    - cron: "*/15 * * * *"   # fallback; GitHub drops most of these
   workflow_dispatch:
+
+# A dispatched run and a cron run can start together; queue them so both cannot
+# read the same state and send the same reminder twice.
+concurrency:
+  group: fpl-notifications
+  cancel-in-progress: false
 
 jobs:
   notify:
@@ -25,6 +37,15 @@ jobs:
       - name: Install requirements
         run: python -m pip install -r requirements.txt
 
+      # Which reminders were already sent, and when the job last ran. Kept in
+      # the Actions cache, not committed: this repo is public.
+      - name: Restore alert state
+        uses: actions/cache/restore@v4
+        with:
+          path: .alert_state.json
+          key: alert-state-${{ github.run_id }}
+          restore-keys: alert-state-
+
       - name: Run waiver alerts
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
@@ -44,6 +65,15 @@ jobs:
           FPL_TRADE_ALERTS_ENABLED: ${{ secrets.FPL_TRADE_ALERTS_ENABLED || 'false' }}
           FPL_DRAFT_LEAGUE_ID: ${{ secrets.FPL_DRAFT_LEAGUE_ID }}
         run: python -m scripts.common.waiver_alerts
+
+      # Saved every run (the heartbeat moves each time), and even after a later
+      # step fails, so a sent reminder is never forgotten and re-sent.
+      - name: Save alert state
+        if: always() && hashFiles('.alert_state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .alert_state.json
+          key: alert-state-${{ github.run_id }}
 
       # Transfer watch keeps a per-player state that must not be committed
       # (this repo is public; the state would publish a roster), so it lives

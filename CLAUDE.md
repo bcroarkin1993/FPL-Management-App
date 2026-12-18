@@ -333,6 +333,12 @@ right.
 - A name is not a join key in league tables either: two managers can share a name
   ("Change Name"). Key on entry id.
 
+- **GitHub cron is not a clock**: a `*/15` schedule ran every 3–8 hours and the GW16
+  waiver reminder was never sent. Deadline reminders are *due once passed and not yet
+  sent* (`alert_state.due_window`), never "within ±30 min of a window"; the trigger is
+  an external `workflow_dispatch`. Sent state lives in the Actions cache, not in the
+  committed `alert_settings.json`. → `docs/design/alerts.md`
+
 - **Order a bench by `Proj_Start`, never `Proj` or start probability**: a bench player
   who does not play is skipped for free, so his start probability is already priced.
 - **Auto-subs keep every formation minimum** (3 D, 2 M, 1 F); `simulate_auto_subs`
@@ -420,6 +426,7 @@ is gitignored (it holds league data), so the baseline is per machine.
 | `docs/design/transfer-risk.md` | transfer risk (news, windows, inbound) and transfer odds | `transfer_risk*`, `transfer_odds`, `odds_feeds` |
 | `docs/design/testing.md` | every `data_validation` check, golden harness, test layers | adding a check or a test layer |
 | `docs/design/decisions.md` | the decision ledger: yours vs the app's lineup vs hindsight, move scoring | `decision_ledger`, `decisions_service`, Gameweek Review decisions |
+| `docs/design/alerts.md` | Discord deadline reminders: catch-up windows, sent state, external trigger, heartbeat | `waiver_alerts`, `alert_state`, `fpl-notifications.yml` |
 | `docs/design/react-migration.md` | full migration notes and caching | `api/`, `web/`, `memo` |
 | `docs/ROADMAP.md` | every roadmap row, open and completed | planning |
 
@@ -435,6 +442,7 @@ Optional (Notifications):
 - `DISCORD_WEBHOOK_URL`, `DISCORD_MENTION_USER_ID`, `DISCORD_MENTION_ROLE_ID`
 - `FPL_DRAFT_ALERTS_ENABLED` - Draft waiver alerts (default: false)
 - `FPL_DEADLINE_OFFSET_HOURS` - Draft deadline fallback offset (default: 25.5)
+- `FPL_ALERTS_NOW` - pin the notifier's clock (ISO-8601) for a dry run
 - `FPL_CLASSIC_ALERTS_ENABLED` - Classic transfer alerts (default: false)
 - `FPL_CLASSIC_DEADLINE_OFFSET_HOURS` - Classic deadline fallback offset (default: 1.5)
 - `FPL_TRADE_ALERTS_ENABLED` - Draft trade deadline alerts (default: false). Needs

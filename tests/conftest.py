@@ -612,6 +612,10 @@ def _user_files_are_scratch(tmp_path, monkeypatch):
     monkeypatch.setattr(fpl_auth, "AUTH_FILE", folder / ".fpl_auth.json")
     monkeypatch.setattr(classic_squad, "PENDING_FILE", folder / "pending_transfers.json")
     monkeypatch.setattr(lineup_confirm, "CONFIRM_FILE", folder / "lineup_confirmations.json")
+    # Sent-reminder state: a test running the notifier must not mark a real
+    # deadline's reminder as sent.
+    from scripts.common import alert_state
+    monkeypatch.setattr(alert_state, "STATE_FILE", folder / ".alert_state.json")
     # Wrapped archives: a page rendering a completed season writes them.
     from scripts.common import wrapped_archive
     (folder / "league_wrapped").mkdir(exist_ok=True)
