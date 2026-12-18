@@ -610,6 +610,15 @@ def run_claim_search(league_id, team_id, current_gw) -> dict:
                       "The claim search could not run.")
         return {"checked": True, "reason": reason}
 
+    # No roster means nothing to swap *from*: the search would return an empty
+    # plan, which reads as "no claim worth making". It is "could not check".
+    # Seen 2026-12-18: the notifier's FPL_DRAFT_TEAM_ID secret was not a team
+    # in the current league, and free agency looked empty for it.
+    if board.roster is None or board.roster.empty:
+        return {"checked": True,
+                "reason": "Your Draft roster could not be read, so the claim search "
+                          "had nothing to compare. Check the Draft team id."}
+
     best = waiver_core.best_claim(board)
     suggestions, _, _ = waiver_core.search_board(
         board, positions=["G", "D", "M", "F"], compact=False)

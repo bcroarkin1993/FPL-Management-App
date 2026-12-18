@@ -306,3 +306,18 @@ class TestAckRoute:
 
     def test_unreadable_mode_fails_open(self, monkeypatch):
         assert self._state("error", monkeypatch)["open"] is True
+
+
+def test_an_unreadable_roster_is_could_not_check_not_nothing_to_claim(monkeypatch):
+    """2026-12-18: the notifier's team id was not in the league; the board built
+    with an empty roster, the plan came back empty, and free agency read as
+    "nothing worth signing" while a +12 pickup sat on the wire."""
+    import pandas as pd
+    from scripts.draft import waiver_core, week_service
+    board = MagicMock(ok=True, roster=pd.DataFrame(), notes=())
+    # run_claim_search resolves the name as waiver_core.build_waiver_board at
+    # call time; the "roster" reason below can only come from this stub.
+    monkeypatch.setattr(waiver_core, "build_waiver_board", lambda *a, **k: board)
+    result = week_service.run_claim_search(1, 2, 16)
+    assert "plan" not in result and "roster" in result["reason"]
+    assert waiver_nag.assess_need(result)[0] == waiver_nag.NEED_UNKNOWN
