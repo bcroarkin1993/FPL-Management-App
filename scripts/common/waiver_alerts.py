@@ -689,7 +689,18 @@ def _free_agent_alert(webhook, mention, events, now_et, state, gap_hours, min_ga
 
     search = (search_fn or _run_claim_search)()
     if "plan" not in (search or {}):
-        print("[waiver_alerts:FreeAgent] Claim search did not run; no alert")
+        # Silence here would read as "nothing worth signing". Say so once a
+        # gameweek, with the reason, rather than every hour.
+        print("[waiver_alerts:FreeAgent] Claim search did not run")
+        if fa.get("failure_noted"):
+            return False
+        reason = (search or {}).get("reason") or "the claim search could not run"
+        msg = (f"{mention}\u26a0\ufe0f **Free-agent check failed for GW {gw}**: {reason} "
+               f"Free agents are not being watched until this is fixed; check the Waiver "
+               f"Wire ({waiver_nag.WAIVER_WIRE_URL}) yourself.")
+        if _post(webhook, msg):
+            fa["failure_noted"] = True
+            return True
         return False
     previous = fa.get("signature") or []
     send, moves, new_adds, signature = waiver_nag.free_agent_decision(

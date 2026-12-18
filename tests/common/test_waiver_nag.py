@@ -220,6 +220,25 @@ class TestFreeAgents:
         later = datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc)
         assert _fa(state, [12.2], later, events=nxt)[0]
 
+    def test_failed_search_is_reported_once_per_gameweek(self):
+        state = alert_state.empty_state()
+        events = [{"id": 16, "deadline_time": "2026-12-19T11:00:00Z"}]
+        posts = []
+
+        def post(url, json=None, timeout=None):
+            posts.append(json["content"])
+            return MagicMock(status_code=204)
+
+        def run(now):
+            with patch("scripts.common.waiver_alerts.requests.post", side_effect=post):
+                return _free_agent_alert("https://hook", "", events, now, state, None, 1.5,
+                                         mode_fn=lambda: "free-agency",
+                                         search_fn=lambda: _search(reason="roster unreadable"))
+        assert run(FA_NOW)
+        assert "roster unreadable" in posts[0]
+        assert not run(FA_NOW + timedelta(hours=1.1))
+        assert len(posts) == 1
+
     def test_failed_post_is_retried(self):
         state = alert_state.empty_state()
         with patch("scripts.common.waiver_alerts.requests.post",
