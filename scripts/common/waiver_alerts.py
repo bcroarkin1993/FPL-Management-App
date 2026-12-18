@@ -3,7 +3,8 @@
 # Supports both Draft and Classic FPL alerts:
 #   - Draft: FPL's published events[].waivers_time, else 25.5h before kickoff
 #   - Draft trades: events[].trades_time under approval, else the waiver deadline
-#   - Classic: 1.5h before kickoff (transfer deadline)
+#   - Classic: FPL's published deadline_time, else 1.5h before kickoff
+#   - Reminders catch up: see scripts/common/alert_state.py
 # Also supports data source alerts:
 #   - Rotowire: notifies when GW rankings article is published
 #   - FFP: notifies when Fantasy Football Pundit updates for current GW
@@ -13,6 +14,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import requests
 
+from scripts.common import alert_state
 from scripts.common.alert_config import last_alert_gw, load_settings, update_alert_state
 
 TZ = ZoneInfo("America/New_York")
@@ -314,6 +316,30 @@ def get_next_transaction_deadline(offset_hours: float = 25.5, gw: int = None):
     return kickoff_et - timedelta(hours=float(offset_hours)), kickoff_et, gw
 
 
+_ALERT_STYLE = {
+    "Draft": ("\U0001f514", "Draft transactions"),
+    "Trade": ("\U0001f500", "Draft trade offers"),
+    "Classic": ("\u23f0", "Classic transfers"),
+}
+
+
+def _post(webhook: str, content: str) -> bool:
+    """Send to Discord; True only if Discord accepted it.
+
+    A failed post must not be recorded as sent -- the next run retries it
+    rather than treating an undelivered reminder as delivered."""
+    try:
+        r = requests.post(webhook, json={"content": content}, timeout=10)
+    except requests.RequestException as e:
+        print(f"[waiver_alerts] Discord post failed ({e})")
+        return False
+    status = getattr(r, "status_code", 204)
+    if isinstance(status, int) and status >= 400:
+        print(f"[waiver_alerts] Discord rejected the post (HTTP {status})")
+        return False
+    return True
+
+
 def _check_and_send_alert(
     webhook: str,
     mention: str,
@@ -323,63 +349,103 @@ def _check_and_send_alert(
     now_et: datetime,
     alert_windows: list = None,
     note: str = "",
+    state: dict = None,
+    gap_hours: float = None,
 ) -> bool:
-    """
-    Check if we're in an alert window and send notification if so.
+    """Send the reminder that is due for this deadline, if any.
 
-    Args:
-        webhook: Discord webhook URL
-        mention: Mention string (user/role pings)
-        deadline_et: The deadline datetime
-        gw: Gameweek number
-        alert_type: "Draft", "Classic" or "Trade"
-        now_et: Current time in ET
-        alert_windows: List of hours-before-deadline to fire alerts (e.g. [24, 6, 1])
-        note: Appended to the message. Used to say when a deadline rests on an
-            assumption rather than on the league's stated setting.
+    A window is due once the deadline is no further away than it and it has not
+    been sent yet (`alert_state.due_window`). The old rule -- fire only within
+    +-30 min of a window -- assumed a run every 15 minutes, and GitHub's runs
+    3-8 hours apart missed the GW16 waiver deadline entirely. Now a late run
+    still sends, quoting the time really left.
 
-    Returns:
-        True if an alert was sent, False otherwise
+    `state` is the `.alert_state.json` dict; it is updated in place and the
+    caller saves it. Without one, nothing is remembered between calls.
+
+    Returns True if a reminder was sent.
     """
     if alert_windows is None:
         alert_windows = [24, 6, 1]
+    if state is None:
+        state = alert_state.empty_state()
 
     hours_left = (deadline_et - now_et).total_seconds() / 3600
-
-    # Log timing info
-    print(f"[waiver_alerts:{alert_type}] Deadline: {deadline_et.strftime('%Y-%m-%d %H:%M %Z')}")
+    print(f"[waiver_alerts:{alert_type}] GW {gw} deadline: {deadline_et.strftime('%Y-%m-%d %H:%M %Z')}")
     print(f"[waiver_alerts:{alert_type}] Hours until deadline: {hours_left:.2f}")
-    print(f"[waiver_alerts:{alert_type}] Alert windows: {sorted(alert_windows, reverse=True)}")
 
-    # Skip if deadline has passed
     if hours_left < 0:
         print(f"[waiver_alerts:{alert_type}] Deadline has passed, skipping")
         return False
 
-    # Tolerance ±30 min to accommodate GitHub Actions scheduling delays
-    for target in sorted(alert_windows, reverse=True):
-        if abs(hours_left - target) <= 30/60:
-            ts = deadline_et.strftime("%a %b %d • %I:%M %p %Z")
+    sent = alert_state.sent_windows(state, alert_type, gw)
+    window = alert_state.due_window(alert_windows, hours_left, sent)
+    print(f"[waiver_alerts:{alert_type}] Windows {sorted(alert_windows, reverse=True)}, "
+          f"already sent {sent}, due now: {window}")
+    if window is None:
+        return False
 
-            if alert_type == "Draft":
-                emoji = "\U0001f514"
-                desc = "Draft transactions"
-            elif alert_type == "Trade":
-                emoji = "\U0001f500"
-                desc = "Draft trade offers"
-            else:
-                emoji = "\u23f0"
-                desc = "Classic transfers"
+    emoji, desc = _ALERT_STYLE.get(alert_type, _ALERT_STYLE["Classic"])
+    ts = deadline_et.strftime("%a %b %d \u2022 %I:%M %p %Z")
+    msg = (f"{mention}{emoji} FPL **{alert_type}** deadline: {desc} for **GW {gw}** "
+           f"are due in **{alert_state.describe_hours(hours_left)}** (deadline **{ts}**).")
+    if note:
+        msg += f" {note}"
+    beat = alert_state.heartbeat_note(gap_hours, hours_left)
+    if beat:
+        msg += f"\n{beat}"
 
-            msg = f"{mention}{emoji} FPL **{alert_type}** deadline: {desc} for **GW {gw}** are due in ~**{target}h** (deadline **{ts}**)."
-            if note:
-                msg += f" {note}"
-            requests.post(webhook, json={"content": msg}, timeout=10)
-            print(f"[waiver_alerts:{alert_type}] Sent {target}h reminder")
-            return True
+    if not _post(webhook, msg):
+        return False
+    alert_state.mark_sent(state, alert_type, gw, alert_windows, hours_left)
+    print(f"[waiver_alerts:{alert_type}] Sent the {window:g}h reminder")
+    return True
 
-    print(f"[waiver_alerts:{alert_type}] Outside target windows")
-    return False
+
+def _next_open_deadline(gw, deadline_for, now_et):
+    """(gw, deadline) for the first of `gw`, `gw + 1` whose deadline is still ahead.
+
+    The notifier's gameweek is the current one until its last match finishes,
+    but the next gameweek's waivers close ~25h before its first kickoff -- for a
+    midweek gameweek, while this one is still being played. Without looking one
+    ahead every reminder for that deadline is computed against a deadline that
+    has already passed. `deadline_for(g)` returns a datetime or None.
+    """
+    first = None
+    for g in (gw, gw + 1):
+        try:
+            deadline = deadline_for(g)
+        except RuntimeError as e:
+            print(f"[waiver_alerts] No deadline for GW {g} ({e})")
+            deadline = None
+        if deadline is None:
+            continue
+        if first is None:
+            first = (g, deadline)
+        if deadline > now_et:
+            return g, deadline
+    return first if first else (gw, None)
+
+
+def classic_deadline_for(gw, kickoff_et=None, events=None):
+    """Classic transfer deadline: FPL's published `deadline_time`, else kickoff - 1.5h.
+
+    Draft and Classic publish the same `deadline_time` (checked for GW16-19,
+    2026-12-18), so the Draft bootstrap already read for waivers serves both."""
+    pub = published_deadlines(gw, events=events)
+    if pub and pub.get("deadline"):
+        return pub["deadline"]
+    if kickoff_et is None:
+        kickoff_et = _earliest_kickoff_et(gw)
+    return kickoff_et - timedelta(hours=CLASSIC_OFFSET_HOURS)
+
+
+def _now_et() -> datetime:
+    """Now in ET; `FPL_ALERTS_NOW` (ISO-8601) pins it for a dry run."""
+    pinned = os.getenv("FPL_ALERTS_NOW")
+    if pinned:
+        return datetime.fromisoformat(pinned.replace("Z", "+00:00")).astimezone(TZ)
+    return datetime.now(TZ)
 
 
 def _check_data_source_alerts(webhook: str, mention: str, gw: int, settings: dict, kickoff_et: datetime) -> int:
@@ -505,10 +571,14 @@ def main():
     except RuntimeError as e:
         print(f"[waiver_alerts] {e} — no fixtures scheduled yet, skipping all alerts")
         return
-    now_et = datetime.now(TZ)
+    now_et = _now_et()
+    state = alert_state.load_state()
+    gap_hours = alert_state.record_run(state, now_et)
 
     print(f"[waiver_alerts] GW={gw}")
     print(f"[waiver_alerts] Now: {now_et.strftime('%Y-%m-%d %H:%M %Z')}")
+    print(f"[waiver_alerts] Previous run: "
+          f"{'unknown' if gap_hours is None else f'{gap_hours:.2f}h ago'}")
     print(f"[waiver_alerts] Kickoff: {kickoff_et.strftime('%Y-%m-%d %H:%M %Z')}")
     print(f"[waiver_alerts] Draft alerts: {'enabled' if draft_enabled else 'disabled'} (windows={draft_windows})")
     print(f"[waiver_alerts] Classic alerts: {'enabled' if classic_enabled else 'disabled'} (windows={classic_windows})")
@@ -517,20 +587,38 @@ def main():
     print(f"[waiver_alerts] FFP data alerts: {'enabled' if ffp_enabled else 'disabled'}")
 
     alerts_sent = 0
+    events = _draft_events() if (draft_enabled or classic_enabled) else []
 
-    # Check Draft deadline — FPL's published waivers_time, else the kickoff offset
+    def _kickoff(g):
+        return kickoff_et if g == gw else _earliest_kickoff_et(g)
+
+    # Draft waivers -- FPL's published waivers_time, else the kickoff offset.
     if draft_enabled:
-        draft_deadline, deadline_source = waiver_deadline_for(gw, kickoff_et)
-        print(f"[waiver_alerts:Draft] deadline source: {deadline_source}")
+        def _draft_deadline(g):
+            if not published_deadlines(g, events=events):
+                deadline, source = waiver_deadline_for(g, _kickoff(g), events=events)
+            else:
+                deadline, source = waiver_deadline_for(g, None, events=events)
+            print(f"[waiver_alerts:Draft] GW {g} deadline source: {source}")
+            return deadline
+        draft_gw, draft_deadline = _next_open_deadline(gw, _draft_deadline, now_et)
         if draft_deadline is not None and _check_and_send_alert(
-            webhook, mention, draft_deadline, gw, "Draft", now_et, draft_windows
+            webhook, mention, draft_deadline, draft_gw, "Draft", now_et, draft_windows,
+            state=state, gap_hours=gap_hours,
         ):
             alerts_sent += 1
 
-    # Check Classic deadline (fixed at 1.5h before kickoff)
+    # Classic transfers -- FPL's published deadline_time, else kickoff - 1.5h.
     if classic_enabled:
-        classic_deadline = kickoff_et - timedelta(hours=CLASSIC_OFFSET_HOURS)
-        if _check_and_send_alert(webhook, mention, classic_deadline, gw, "Classic", now_et, classic_windows):
+        classic_gw, classic_deadline = _next_open_deadline(
+            gw, lambda g: classic_deadline_for(
+                g, kickoff_et=None if published_deadlines(g, events=events) else _kickoff(g),
+                events=events),
+            now_et)
+        if classic_deadline is not None and _check_and_send_alert(
+            webhook, mention, classic_deadline, classic_gw, "Classic", now_et,
+            classic_windows, state=state, gap_hours=gap_hours,
+        ):
             alerts_sent += 1
 
     # Check the Draft trade deadline. Distinct from the Draft waiver deadline: where
@@ -551,8 +639,15 @@ def main():
                 if approval_assumed else ""
             )
             if _check_and_send_alert(webhook, mention, trade_deadline, trade_gw,
-                                     "Trade", now_et, trade_windows, note=note):
+                                     "Trade", now_et, trade_windows, note=note,
+                                     state=state, gap_hours=gap_hours):
                 alerts_sent += 1
+
+    try:
+        alert_state.save_state(state)
+    except OSError as e:
+        # Unsaved state means a reminder may repeat next run -- never that one is lost.
+        print(f"[waiver_alerts] Could not save alert state ({e})")
 
     # Check data source alerts
     if rotowire_enabled or ffp_enabled:

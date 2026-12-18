@@ -96,3 +96,4 @@ archive/*
 
 # Transfer watch per-player state (kept in the Actions cache, never committed)
 .transfer_alert_state.json
+.alert_state.json
