@@ -138,7 +138,11 @@ class TestTradeDeadlineAlertSettings:
             "enabled": False, "alert_windows": [24, 6, 1],
         }
         # The user's own settings survive the merge untouched.
-        assert merged["deadline_alerts"]["draft"] == {"enabled": True, "alert_windows": [12]}
+        draft = merged["deadline_alerts"]["draft"]
+        # The user's own values survive; keys added since are backfilled.
+        assert draft["enabled"] is True and draft["alert_windows"] == [12]
+        assert draft["escalation_windows"] == [24, 12, 6, 3, 1, 0.5]
+        assert merged["free_agent_alerts"] == {"enabled": False, "min_gain": 1.5}
 
 
 class TestTradeDeadlineDerivation:

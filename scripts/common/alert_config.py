@@ -17,7 +17,10 @@ DEFAULT_SETTINGS = {
         "mention_role_id": "",
     },
     "deadline_alerts": {
-        "draft": {"enabled": False, "alert_windows": [24, 6, 1]},
+        # escalation_windows: used instead of alert_windows while the claim
+        # engine recommends claims that are not marked entered (waiver_nag).
+        "draft": {"enabled": False, "alert_windows": [24, 6, 1],
+                  "escalation_windows": [24, 12, 6, 3, 1, 0.5], "min_claim_gain": 0.5},
         "classic": {"enabled": False, "alert_windows": [24, 6, 1]},
         # Trades close with waivers, or a full 24h earlier where the league requires
         # approval — so this is a genuinely different deadline, not a duplicate of
@@ -33,6 +36,9 @@ DEFAULT_SETTINGS = {
     # transfer_alerts.py). Its per-player state is deliberately not kept
     # here: this file is committed, and that state would publish a roster.
     "transfer_alerts": {"enabled": False},
+    # Free agency (waivers processed, deadline ahead): a pickup gaining at
+    # least min_gain expected points, then only new ones (waiver_nag).
+    "free_agent_alerts": {"enabled": False, "min_gain": 1.5},
     # Once-per-gameweek guard for the data-source alerts. A gameweek number
     # alone repeats every season, so the season it belongs to is stored too:
     # without it, last season's GW38 silenced every alert of the next one.

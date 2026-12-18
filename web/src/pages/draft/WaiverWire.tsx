@@ -18,6 +18,7 @@ import { Caption, Md, Notice, QueryState, SectionTitle, Skeleton } from "../../c
 import {
   Chip, CopyButton, MoveCard, MoveLine, PageHeader, QUIET_BTN, StatusStrip, type Note, type Tone,
 } from "../../components/decision";
+import { WaiverAckButton } from "../../components/waiverAck";
 
 type Msg = { kind: string; text: string };
 interface Context {
@@ -123,6 +124,7 @@ function Page({ ctx }: { ctx: Context }) {
           </select>
         </label>
         <button onClick={() => setSettings(!settings)} aria-expanded={settings} className={QUIET_BTN + " min-h-11"}>Settings</button>
+        <WaiverAckButton />
       </PageHeader>
 
       {settings && (

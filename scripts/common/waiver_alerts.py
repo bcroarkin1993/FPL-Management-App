@@ -1,6 +1,9 @@
 # scripts/common/waiver_alerts.py  (GitHub Actions-friendly; no config.py imports including from utils.py)
 #
 # Supports both Draft and Classic FPL alerts:
+#   - Draft waivers escalate while claims are recommended and not marked
+#     entered, and stop once they are (waiver_nag, waiver_ack)
+#   - Draft free agency: a pickup worth making, then only new ones
 #   - Draft: FPL's published events[].waivers_time, else 25.5h before kickoff
 #   - Draft trades: events[].trades_time under approval, else the waiver deadline
 #   - Classic: FPL's published deadline_time, else 1.5h before kickoff
@@ -14,7 +17,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import requests
 
-from scripts.common import alert_state
+from scripts.common import alert_state, waiver_ack, waiver_nag
 from scripts.common.alert_config import last_alert_gw, load_settings, update_alert_state
 
 TZ = ZoneInfo("America/New_York")
@@ -351,6 +354,8 @@ def _check_and_send_alert(
     note: str = "",
     state: dict = None,
     gap_hours: float = None,
+    windows_to_mark: list = None,
+    build_message=None,
 ) -> bool:
     """Send the reminder that is due for this deadline, if any.
 
@@ -362,6 +367,10 @@ def _check_and_send_alert(
 
     `state` is the `.alert_state.json` dict; it is updated in place and the
     caller saves it. Without one, nothing is remembered between calls.
+
+    `build_message(when, deadline_text)` replaces the standard text (the Draft
+    waiver reminder lists the recommended claims). `windows_to_mark` defaults
+    to `alert_windows`.
 
     Returns True if a reminder was sent.
     """
@@ -385,19 +394,25 @@ def _check_and_send_alert(
     if window is None:
         return False
 
-    emoji, desc = _ALERT_STYLE.get(alert_type, _ALERT_STYLE["Classic"])
     ts = deadline_et.strftime("%a %b %d \u2022 %I:%M %p %Z")
-    msg = (f"{mention}{emoji} FPL **{alert_type}** deadline: {desc} for **GW {gw}** "
-           f"are due in **{alert_state.describe_hours(hours_left)}** (deadline **{ts}**).")
-    if note:
-        msg += f" {note}"
+    when = alert_state.describe_hours(hours_left)
     beat = alert_state.heartbeat_note(gap_hours, hours_left)
-    if beat:
-        msg += f"\n{beat}"
+    if build_message is not None:
+        msg = build_message(when, ts, beat)
+    else:
+        emoji, desc = _ALERT_STYLE.get(alert_type, _ALERT_STYLE["Classic"])
+        msg = (f"{mention}{emoji} FPL **{alert_type}** deadline: {desc} for **GW {gw}** "
+               f"are due in **{when}** (deadline **{ts}**).")
+        if note:
+            msg += f" {note}"
+        if beat:
+            msg += f"\n{beat}"
 
     if not _post(webhook, msg):
         return False
-    alert_state.mark_sent(state, alert_type, gw, alert_windows, hours_left)
+    alert_state.mark_sent(state, alert_type, gw,
+                          alert_windows if windows_to_mark is None else windows_to_mark,
+                          hours_left)
     print(f"[waiver_alerts:{alert_type}] Sent the {window:g}h reminder")
     return True
 
@@ -510,6 +525,186 @@ def _check_data_source_alerts(webhook: str, mention: str, gw: int, settings: dic
     return alerts_sent
 
 
+# ---------------------------------------------------------------------------
+# Draft waiver reminders that scale with the claim engine's advice
+# ---------------------------------------------------------------------------
+
+#: How long a claim-search answer is reused between runs. The search costs
+#: ~15s and a dozen scrapes; between reminder windows its answer barely moves.
+#: A failure is reused for less time than a success (never cached as one).
+CLAIM_SEARCH_TTL_HOURS = 3.0
+CLAIM_SEARCH_FAILURE_TTL_HOURS = 1.0
+#: Free agency is checked at most this often.
+FREE_AGENT_CHECK_HOURS = 1.0
+
+
+def _run_claim_search():
+    """run_claim_search for the configured Draft team -- the same engine, inputs
+    and plan as My Week. Never raises: a failure is a result with a `reason`.
+
+    Imported lazily: it pulls in the whole projection stack, which a run with
+    nothing due should not pay for."""
+    try:
+        import config
+        from scripts.common.fpl_draft_api import get_current_gameweek
+        from scripts.draft import week_service
+        league_id = getattr(config, "FPL_DRAFT_LEAGUE_ID", None)
+        team_id = getattr(config, "FPL_DRAFT_TEAM_ID", None)
+        if not league_id or not team_id:
+            return {"checked": False, "reason": "FPL_DRAFT_LEAGUE_ID and FPL_DRAFT_TEAM_ID "
+                                                "are not both set for the notifier"}
+        return week_service.run_claim_search(int(league_id), int(team_id),
+                                             int(get_current_gameweek() or 1))
+    except Exception as e:   # the notifier must still send the reminder
+        print(f"[waiver_alerts] Claim search failed ({e.__class__.__name__})")
+        return {"checked": False, "reason": "the claim search raised an error"}
+
+
+def _hours_since(stamp, now_et):
+    try:
+        return (now_et - datetime.fromisoformat(stamp)).total_seconds() / 3600
+    except (TypeError, ValueError):
+        return None
+
+
+def _assessed_need(state, gw, now_et, min_gain, search_fn=None):
+    """(need, claims, reason) for gameweek `gw`, reusing a recent answer.
+
+    Cached in alert state (the Actions cache, never a commit) so that a run
+    between two windows does not repeat a fifteen-second search."""
+    cache = (state.get("claim_search") or {})
+    age = _hours_since(cache.get("at"), now_et)
+    ttl = (CLAIM_SEARCH_FAILURE_TTL_HOURS if cache.get("need") == waiver_nag.NEED_UNKNOWN
+           else CLAIM_SEARCH_TTL_HOURS)
+    if cache.get("gw") == gw and age is not None and 0 <= age < ttl:
+        print(f"[waiver_alerts:Draft] Reusing the claim search from {age:.1f}h ago")
+        return cache["need"], cache.get("claims") or [], cache.get("reason") or ""
+    need, claims, reason = waiver_nag.assess_need((search_fn or _run_claim_search)(), min_gain)
+    state["claim_search"] = {"gw": gw, "at": now_et.isoformat(), "need": need,
+                             "claims": claims, "reason": reason}
+    return need, claims, reason
+
+
+def _draft_waiver_reminder(webhook, mention, gw, deadline, now_et, state, gap_hours,
+                           base_windows, escalation_windows, min_gain, ack_value,
+                           search_fn=None):
+    """The Draft waiver reminder: escalating while claims are recommended and
+    not marked entered; silent once they are. Returns True if one was sent."""
+    if waiver_ack.is_acked(ack_value, gw):
+        print(f"[waiver_alerts:Draft] GW {gw} claims are marked entered; no reminder")
+        return False
+    hours_left = (deadline - now_et).total_seconds() / 3600
+    sent = alert_state.sent_windows(state, "Draft", gw)
+    if alert_state.due_window(waiver_nag.candidate_windows(base_windows, escalation_windows),
+                              hours_left, sent) is None:
+        print(f"[waiver_alerts:Draft] GW {gw}: {hours_left:.2f}h left, nothing due "
+              f"(sent {sent})")
+        return False
+
+    need, claims, reason = _assessed_need(state, gw, now_et, min_gain, search_fn)
+    # Counts only: the Actions logs of a public repo are public.
+    print(f"[waiver_alerts:Draft] need={need} claims={len(claims)}")
+    windows = waiver_nag.windows_for(need, False, base_windows, escalation_windows)
+
+    def build(when, ts, beat):
+        return waiver_nag.waiver_message(mention=mention, gw=gw, when=when,
+                                         deadline_text=ts, need=need, claims=claims,
+                                         reason=reason, extra=beat)
+
+    return _check_and_send_alert(webhook, mention, deadline, gw, "Draft", now_et, windows,
+                                 state=state, gap_hours=gap_hours, build_message=build)
+
+
+def next_waiver_deadline(events=None, now_et=None):
+    """(gw, waivers deadline in ET) of the next Draft waiver round still open,
+    from FPL's published `waivers_time`, or (None, None) if it cannot be read.
+
+    The "Claims entered" button keys its acknowledgement on this gameweek; it is
+    the gameweek the notifier's waiver reminder is about."""
+    now_et = now_et or _now_et()
+    best = None
+    for event in (events if events is not None else _draft_events()):
+        waivers = _iso_to_et((event or {}).get("waivers_time"))
+        if waivers is None or waivers <= now_et:
+            continue
+        if best is None or waivers < best[1]:
+            best = (int(event.get("id")), waivers)
+    return best or (None, None)
+
+
+def _next_gameweek_deadline(events, now_et):
+    """(gw, deadline) of the first gameweek whose deadline is still ahead."""
+    best = None
+    for event in events or []:
+        deadline = _iso_to_et((event or {}).get("deadline_time"))
+        if deadline is None or deadline <= now_et:
+            continue
+        if best is None or deadline < best[1]:
+            best = (int(event.get("id")), deadline)
+    return best or (None, None)
+
+
+def _transaction_mode():
+    """'waivers' | 'free-agency' | None for the configured Draft league."""
+    try:
+        import config
+        from scripts.common.fpl_draft_api import get_draft_transaction_window
+        league_id = getattr(config, "FPL_DRAFT_LEAGUE_ID", None)
+        if not league_id:
+            return None
+        return (get_draft_transaction_window(int(league_id)) or {}).get("mode")
+    except Exception as e:
+        print(f"[waiver_alerts:FreeAgent] Could not read the transaction mode "
+              f"({e.__class__.__name__})")
+        return None
+
+
+def _free_agent_alert(webhook, mention, events, now_et, state, gap_hours, min_gain,
+                      mode_fn=None, search_fn=None):
+    """After waivers process, until the deadline: alert when a free agent is a
+    real upgrade, then again only when a new one appears. Returns True if sent."""
+    mode = (mode_fn or _transaction_mode)()
+    if mode != "free-agency":
+        print(f"[waiver_alerts:FreeAgent] Mode is {mode!r}; nothing to check")
+        return False
+    gw, deadline = _next_gameweek_deadline(events, now_et)
+    if deadline is None:
+        print("[waiver_alerts:FreeAgent] No deadline ahead")
+        return False
+
+    fa = state.setdefault("free_agents", {})
+    if fa.get("gw") != gw:
+        fa.clear()
+        fa["gw"] = gw
+    age = _hours_since(fa.get("checked_at"), now_et)
+    if age is not None and 0 <= age < FREE_AGENT_CHECK_HOURS:
+        print(f"[waiver_alerts:FreeAgent] Checked {age:.1f}h ago; next check later")
+        return False
+    fa["checked_at"] = now_et.isoformat()
+
+    search = (search_fn or _run_claim_search)()
+    if "plan" not in (search or {}):
+        print("[waiver_alerts:FreeAgent] Claim search did not run; no alert")
+        return False
+    previous = fa.get("signature") or []
+    send, moves, new_adds, signature = waiver_nag.free_agent_decision(
+        waiver_nag.plan_rows(search), previous, min_gain)
+    print(f"[waiver_alerts:FreeAgent] GW {gw}: {len(moves)} qualifying, "
+          f"{len(new_adds)} new")
+    if not send:
+        return False
+    hours_left = (deadline - now_et).total_seconds() / 3600
+    msg = waiver_nag.free_agent_message(
+        mention=mention, gw=gw, when=alert_state.describe_hours(hours_left),
+        deadline_text=deadline.strftime("%a %b %d \u2022 %I:%M %p %Z"),
+        moves=moves, new_adds=new_adds, first=not previous,
+        extra=alert_state.heartbeat_note(gap_hours, hours_left))
+    if not _post(webhook, msg):
+        return False
+    fa["signature"] = signature
+    return True
+
+
 def main():
     # ---- Secrets / env (all provided via GitHub Actions) ----
     webhook = os.getenv("DISCORD_WEBHOOK_URL", "")
@@ -528,6 +723,9 @@ def main():
 
     draft_enabled = draft_cfg.get("enabled", False) or os.getenv("FPL_DRAFT_ALERTS_ENABLED", "false").lower() in ("true", "1", "yes")
     draft_windows = draft_cfg.get("alert_windows", [24, 6, 1])
+    escalation_windows = draft_cfg.get("escalation_windows",
+                                       waiver_nag.DEFAULT_ESCALATION_WINDOWS)
+    min_claim_gain = float(draft_cfg.get("min_claim_gain", waiver_nag.DEFAULT_MIN_CLAIM_GAIN))
 
     classic_enabled = classic_cfg.get("enabled", False) or os.getenv("FPL_CLASSIC_ALERTS_ENABLED", "false").lower() in ("true", "1", "yes")
     classic_windows = classic_cfg.get("alert_windows", [24, 6, 1])
@@ -535,6 +733,10 @@ def main():
     trade_cfg = dl.get("trade", {})
     trade_enabled = trade_cfg.get("enabled", False) or os.getenv("FPL_TRADE_ALERTS_ENABLED", "false").lower() in ("true", "1", "yes")
     trade_windows = trade_cfg.get("alert_windows", [24, 6, 1])
+
+    fa_cfg = settings.get("free_agent_alerts", {})
+    fa_enabled = fa_cfg.get("enabled", False) or os.getenv("FPL_FREE_AGENT_ALERTS_ENABLED", "false").lower() in ("true", "1", "yes")
+    fa_min_gain = float(fa_cfg.get("min_gain", waiver_nag.DEFAULT_FREE_AGENT_MIN_GAIN))
 
     # Data source alert settings (JSON only, no env var fallback)
     ds_settings = settings.get("data_source_alerts", {})
@@ -551,7 +753,8 @@ def main():
     if mention_role:
         mention += f"<@&{mention_role}> "
 
-    any_enabled = draft_enabled or classic_enabled or trade_enabled or rotowire_enabled or ffp_enabled
+    any_enabled = (draft_enabled or classic_enabled or trade_enabled or fa_enabled
+                   or rotowire_enabled or ffp_enabled)
     if not any_enabled:
         print("[waiver_alerts] All alerts are disabled")
         return
@@ -583,11 +786,12 @@ def main():
     print(f"[waiver_alerts] Draft alerts: {'enabled' if draft_enabled else 'disabled'} (windows={draft_windows})")
     print(f"[waiver_alerts] Classic alerts: {'enabled' if classic_enabled else 'disabled'} (windows={classic_windows})")
     print(f"[waiver_alerts] Trade alerts: {'enabled' if trade_enabled else 'disabled'} (windows={trade_windows})")
+    print(f"[waiver_alerts] Free-agent alerts: {'enabled' if fa_enabled else 'disabled'} (min gain {fa_min_gain})")
     print(f"[waiver_alerts] Rotowire data alerts: {'enabled' if rotowire_enabled else 'disabled'}")
     print(f"[waiver_alerts] FFP data alerts: {'enabled' if ffp_enabled else 'disabled'}")
 
     alerts_sent = 0
-    events = _draft_events() if (draft_enabled or classic_enabled) else []
+    events = _draft_events() if (draft_enabled or classic_enabled or fa_enabled) else []
 
     def _kickoff(g):
         return kickoff_et if g == gw else _earliest_kickoff_et(g)
@@ -602,9 +806,11 @@ def main():
             print(f"[waiver_alerts:Draft] GW {g} deadline source: {source}")
             return deadline
         draft_gw, draft_deadline = _next_open_deadline(gw, _draft_deadline, now_et)
-        if draft_deadline is not None and _check_and_send_alert(
-            webhook, mention, draft_deadline, draft_gw, "Draft", now_et, draft_windows,
-            state=state, gap_hours=gap_hours,
+        # More reminders while the claim engine recommends claims that are not
+        # marked entered (waiver_nag); none once they are (WAIVER_ACK).
+        if draft_deadline is not None and _draft_waiver_reminder(
+            webhook, mention, draft_gw, draft_deadline, now_et, state, gap_hours,
+            draft_windows, escalation_windows, min_claim_gain, os.getenv("WAIVER_ACK"),
         ):
             alerts_sent += 1
 
@@ -642,6 +848,11 @@ def main():
                                      "Trade", now_et, trade_windows, note=note,
                                      state=state, gap_hours=gap_hours):
                 alerts_sent += 1
+
+    # Free agency, between waivers processing and the deadline.
+    if fa_enabled and _free_agent_alert(webhook, mention, events, now_et, state,
+                                        gap_hours, fa_min_gain):
+        alerts_sent += 1
 
     try:
         alert_state.save_state(state)

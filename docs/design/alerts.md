@@ -85,3 +85,62 @@ python -m scripts.common.waiver_alerts
 
 `FPL_ALERTS_NOW` pins the clock. The run writes `.alert_state.json` locally. That
 never reaches Actions, but delete it afterwards so the next local run starts clean.
+
+## Draft waiver reminders that scale with the advice (`waiver_nag.py`)
+
+GW16 had claims worth making and none were entered. A fixed 24/6/1 schedule treats a week
+with a +12-point claim the same as a week with nothing to do. Each run in a waiver window
+now asks two things:
+
+- **need**: the claim engine (`draft.week_service.run_claim_search`, the same engine, inputs
+  and top-5 plan as My Week). `claims` when a plan row gains at least `min_claim_gain`
+  (0.5 expected points over the window), `none` when it ran and found nothing above that,
+  and `unknown` when it could not run. Unknown never reads as "nothing to claim".
+- **submitted**: whether the manager pressed **Claims entered ✓** (`WAIVER_ACK`, below).
+
+| need | marked entered | not marked |
+|---|---|---|
+| claims | silent | `escalation_windows` (24, 12, 6, 3, 1, 0.5h), each listing the claims |
+| none | silent | `alert_windows`, "no claim worth making, so this is just the deadline" |
+| unknown | silent | `alert_windows`, "the claim search could not run (reason)" |
+
+The search runs only when a window in either schedule is due, so most runs never pay for
+it. Its answer is cached in alert state for 3h (1h for a failure), so a run between windows
+does not repeat a ~15s search. If claims show up late, the next escalation window is
+already due and goes out straight away. Logs print counts and statuses, never player names,
+because Actions logs on a public repo are public.
+
+### Why the manager has to say so (checked 2026-12-18)
+
+FPL does list a manager's pending moves: `GET /api/draft/entry/{id}/transactions` returns
+`picks`, `trades`, `waivers` and `watchlist`. (`waivers` was empty at the time because the
+league was in free agency, so it is unverified as the pending-claims list.) It needs the
+Premier League's OIDC login, though: without it the API answers 403 "Authentication
+credentials were not provided". The `access_token` cookie lasts 8 hours. The
+`refresh_token` lasts about 54 days and probably rotates on use. The site sits behind
+DataDome bot protection. Keeping that credential alive from GitHub Actions would mean
+scripting PL's login flow, so the cookie-secret idea was dropped.
+
+### The acknowledgement (`waiver_ack.py`)
+
+**Claims entered ✓** on Draft Home and the Waiver Wire (`POST /api/draft/waiver-ack`) sets
+the repository Actions variable `WAIVER_ACK` to `"<season>:<gw>"`. The workflow passes it in
+as `${{ vars.WAIVER_ACK }}`. A variable was chosen because the app (on the manager's machine)
+and the notifier (in Actions) can both reach it without a commit to a public repo. Only an
+exact match for this season's gameweek counts, so last week's acknowledgement never silences
+this week. The gameweek is `waiver_alerts.next_waiver_deadline()`, the first event whose
+`waivers_time` is still ahead. Undo is `DELETE`.
+
+The app writes with `GITHUB_ALERTS_TOKEN` from `.env` (a fine-grained token for this repo
+with **Variables: Read and write**), or else the `gh` CLI's login. A failure comes back as a
+502 with the reason and shows next to the button. It is never a silent success.
+
+## Free-agent alerts
+
+When `league.transaction_mode` is `free-agency` (waivers processed) and a gameweek deadline
+is ahead, the same claim search runs at most hourly. The first check where a move gains at
+least `free_agent_alerts.min_gain` (1.5) posts the list. After that, a post goes out only
+when a **new** add joins the qualifying set (injury news, a leaked XI); new ones are tagged
+🆕. An unchanged or shrinking set stays silent. The signature is keyed on the plan's display
+names. That's acceptable here because it compares one pipeline's output across runs, not
+two sources. It resets each gameweek.

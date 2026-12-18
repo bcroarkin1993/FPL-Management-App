@@ -64,6 +64,12 @@ jobs:
           # alert assumes the earlier deadline and says so.
           FPL_TRADE_ALERTS_ENABLED: ${{ secrets.FPL_TRADE_ALERTS_ENABLED || 'false' }}
           FPL_DRAFT_LEAGUE_ID: ${{ secrets.FPL_DRAFT_LEAGUE_ID }}
+          # The claim engine (escalating waiver reminders, free-agent alerts)
+          # needs the team too.
+          FPL_DRAFT_TEAM_ID: ${{ secrets.FPL_DRAFT_TEAM_ID }}
+          # "<season>:<gw>" once the app's "Claims entered" button is pressed;
+          # stops that gameweek's waiver reminders (scripts/common/waiver_ack.py).
+          WAIVER_ACK: ${{ vars.WAIVER_ACK }}
         run: python -m scripts.common.waiver_alerts
 
       # Saved every run (the heartbeat moves each time), and even after a later

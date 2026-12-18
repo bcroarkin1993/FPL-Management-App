@@ -31,6 +31,7 @@ import {
   WeekUnavailable,
   streakCell,
 } from "../../components/home";
+import { WaiverAckButton } from "../../components/waiverAck";
 
 const WARN = "#ffa502";
 
@@ -181,6 +182,7 @@ function WeekCard({ week }: { week: DraftWeek }) {
     <div className="card flex-1">
       <WeekAlerts items={week.items} stamp={week.deadline_stamp} />
       <div className="mt-auto flex flex-wrap gap-2 pt-3">
+        <WaiverAckButton />
         {week.can_confirm_xi && (
           <button
             className={ACTION_BTN}

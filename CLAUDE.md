@@ -338,7 +338,10 @@ right.
   waiver reminder was never sent. Deadline reminders are *due once passed and not yet
   sent* (`alert_state.due_window`), never "within ±30 min of a window"; the trigger is
   an external `workflow_dispatch`. Sent state lives in the Actions cache, not in the
-  committed `alert_settings.json`. → `docs/design/alerts.md`
+  committed `alert_settings.json`. Waiver reminders escalate on the claim engine's
+  advice and stop only on the manager's acknowledgement (`WAIVER_ACK`): FPL's pending
+  claims need a login Actions cannot keep, so "not entered" is never known.
+  → `docs/design/alerts.md`
 
 - **Order a bench by `Proj_Start`, never `Proj` or start probability**: a bench player
   who does not play is skipped for free, so his start probability is already priced.
@@ -428,6 +431,9 @@ Optional (Notifications):
 - `FPL_DRAFT_ALERTS_ENABLED` - Draft waiver alerts (default: false)
 - `FPL_DEADLINE_OFFSET_HOURS` - Draft deadline fallback offset (default: 25.5)
 - `FPL_ALERTS_NOW` - pin the notifier's clock (ISO-8601) for a dry run
+- `GITHUB_ALERTS_TOKEN` - lets the app's "Claims entered" button set the `WAIVER_ACK`
+  repo variable (Variables: write); falls back to the `gh` CLI login
+- `FPL_FREE_AGENT_ALERTS_ENABLED` - free-agent alerts (or `free_agent_alerts` in `alert_settings.json`)
 - `FPL_CLASSIC_ALERTS_ENABLED` - Classic transfer alerts (default: false)
 - `FPL_CLASSIC_DEADLINE_OFFSET_HOURS` - Classic deadline fallback offset (default: 1.5)
 - `FPL_TRADE_ALERTS_ENABLED` - Draft trade deadline alerts (default: false). Needs

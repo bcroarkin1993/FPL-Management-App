@@ -162,6 +162,55 @@ def check_claims() -> dict:
             "reason": state.get("reason", "")}
 
 
+def _waiver_ack_state() -> dict:
+    from scripts.common import waiver_ack
+    from scripts.common.waiver_alerts import next_waiver_deadline
+    gw, deadline = next_waiver_deadline()
+    if gw is None:
+        return {"available": False, "reason": "The next waiver deadline could not be read."}
+    value, error = waiver_ack.read_ack()
+    return {
+        "available": True,
+        "gameweek": gw,
+        "deadline": deadline.isoformat(),
+        "acked": waiver_ack.is_acked(value, gw),
+        # An unreadable acknowledgement is reported, never shown as "not entered".
+        "error": error,
+    }
+
+
+@router.get("/waiver-ack")
+def waiver_ack_status() -> dict:
+    """Whether the next waiver round's claims are marked entered -- the switch
+    that stops the notifier's waiver reminders (scripts/common/waiver_ack.py)."""
+    return jsonable(_waiver_ack_state())
+
+
+class WaiverAck(BaseModel):
+    gameweek: int
+
+
+@router.post("/waiver-ack")
+def waiver_ack_set(body: WaiverAck) -> dict:
+    """"Claims entered": stop this gameweek's waiver reminders. A 502 with the
+    reason when GitHub cannot record it -- never a silent success."""
+    from scripts.common import waiver_ack
+    ok, error = waiver_ack.write_ack(body.gameweek)
+    if not ok:
+        raise HTTPException(502, error)
+    return jsonable(_waiver_ack_state())
+
+
+@router.delete("/waiver-ack")
+def waiver_ack_clear() -> dict:
+    """Undo: the reminders resume at their next due window."""
+    from scripts.common import waiver_ack
+    ok, error = waiver_ack.clear_ack()
+    if not ok:
+        raise HTTPException(502, error)
+    return jsonable(_waiver_ack_state())
+
+
 class ConfirmXI(BaseModel):
     gameweek: int
     signature: str
