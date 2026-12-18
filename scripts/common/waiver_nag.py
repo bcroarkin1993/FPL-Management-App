@@ -92,8 +92,10 @@ def waiver_message(*, mention: str, gw: int, when: str, deadline_text: str, need
                    claims: Sequence[Dict[str, Any]], reason: str = "",
                    extra: str = "") -> str:
     """The Discord text for a waiver reminder."""
-    head = (f"{mention}\U0001f514 **Draft waivers for GW {gw} close in {when}** "
-            f"({deadline_text}).")
+    # Led by the closing time, not the number: the round before GW N runs
+    # while GW N-1 is "current", so "GW N waivers" reads as the wrong week.
+    head = (f"{mention}\U0001f514 **Draft waivers close in {when}** ({deadline_text}), "
+            f"the round before GW {gw}.")
     if need == NEED_CLAIMS:
         n = len(claims)
         lines = [head,

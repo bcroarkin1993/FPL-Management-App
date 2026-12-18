@@ -168,9 +168,21 @@ def _waiver_ack_state() -> dict:
     gw, deadline = next_waiver_deadline()
     if gw is None:
         return {"available": False, "reason": "The next waiver deadline could not be read."}
+    # During free agency (waivers processed, deadline still ahead) there is no
+    # claim to enter: the next round is a gameweek away and would read as the
+    # wrong one. An unreadable mode fails open -- an extra button costs nothing.
+    mode = None
+    league_id = getattr(config, "FPL_DRAFT_LEAGUE_ID", None)
+    if league_id:
+        try:
+            from scripts.common.fpl_draft_api import get_draft_transaction_window
+            mode = (get_draft_transaction_window(int(league_id)) or {}).get("mode")
+        except Exception:
+            mode = None
     value, error = waiver_ack.read_ack()
     return {
         "available": True,
+        "open": mode != "free-agency",
         "gameweek": gw,
         "deadline": deadline.isoformat(),
         "acked": waiver_ack.is_acked(value, gw),

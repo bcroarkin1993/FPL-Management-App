@@ -281,3 +281,28 @@ class TestWaiverAck:
     def test_clearing_an_absent_variable_is_ok(self, creds):
         with patch("scripts.common.waiver_ack.requests.delete", return_value=MagicMock(status_code=404)):
             assert waiver_ack.clear_ack() == (True, "")
+
+
+class TestAckRoute:
+    """The button shows only while a waiver round is open."""
+
+    def _state(self, mode, monkeypatch):
+        import config
+        from api.routers import draft
+        monkeypatch.setattr(config, "FPL_DRAFT_LEAGUE_ID", 1, raising=False)
+        with patch("scripts.common.waiver_alerts.next_waiver_deadline", return_value=(17, DEADLINE)), \
+             patch("scripts.common.waiver_ack.read_ack", return_value=(None, "")), \
+             patch("scripts.common.fpl_draft_api.get_draft_transaction_window",
+                   side_effect=(RuntimeError("down") if mode == "error" else None),
+                   return_value={"mode": mode}):
+            return draft._waiver_ack_state()
+
+    def test_free_agency_hides_it(self, monkeypatch):
+        assert self._state("free-agency", monkeypatch)["open"] is False
+
+    def test_waiver_round_shows_it(self, monkeypatch):
+        s = self._state("waivers", monkeypatch)
+        assert s["open"] is True and s["gameweek"] == 17 and s["acked"] is False
+
+    def test_unreadable_mode_fails_open(self, monkeypatch):
+        assert self._state("error", monkeypatch)["open"] is True
