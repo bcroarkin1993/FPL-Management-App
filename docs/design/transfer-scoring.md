@@ -62,6 +62,38 @@ ROS = w_mgw × multigw_pctile + w_sq × season_quality
 - **Start consistency at 10%** (constant): Uses FFP `LongStart` (long-term start %) to reward nailed-on starters. A rotation player who starts 50% of games should be worth less for ROS even if per-game stats are good. Critical for Draft where dropped players go to the waiver wire.
 - **FDR at 5%** (small, constant): Fixtures beyond the multi-GW window are supplementary — most of the fixture signal is already captured by multi-GW projections.
 
+#### An injury costs its share of the season, and is charged once (2026-12-18)
+
+Oli McBurnie at GW16 (#6 FWD on season points, 14 starts in 15 GWs, status `i`, "Thigh injury -
+Unknown return date") scored **ROS 0.39**. Fit, the same inputs give about 0.83. Two terms read this
+week's zero:
+
+| Term | Weight | Before | After |
+|---|---|---|---|
+| Horizon | 0.40 | 0.00 (`Proj_Next3` = 0) | ~0.8 (`ROS_Horizon` 11.4) |
+| Start consistency | 0.10 | 0.00 (`Start_Pct` capped to 0) | 0.95 (14/15 rate) |
+| **ROS** | | **0.39** | **0.79** |
+
+- **Start consistency charged the injury a second time.** The `Start_Pct` rung is this week's start
+  probability *after* the availability ceiling. For a temporarily absent player
+  (`_temporarily_absent`: status `i`/`s`/`d`, or a chance below 100) it now reads his season start rate
+  `starts / (gw - 1)` (`_start_rate_when_fit`), in both the frame and the reference.
+- **A rest-of-season score let a three-week window decide.** `_ros_horizon` writes `ROS_Horizon`,
+  which the horizon term percentiles: `Proj_Next3` for everyone else; for a temporarily absent player,
+  `max(Proj_Next3, 3 × rate if he starts × season start rate × share of remaining GWs available)`.
+  The rate is `Proj_Start`, or `points_per_game` where no source priced him. The absence is
+  `estimate_games_to_miss`, whose chance/status buckets are guesses. That is acceptable here because the
+  term only *discounts* a score and never asserts a future absence. Both sides of the percentile are converted.
+- **`Proj_Next3` is untouched.** It is an honest three-week forecast, and the Hold lane's
+  `gain_window`, the Classic plan and the cards keep reading it. Only the ROS percentile changes.
+- `u` (left / loaned out) and `n` (ineligible) get no relief: neither player is coming back.
+- Fit players drop by about 0.01, because injured players in the reference pool now rank higher. Their own
+  horizons are unchanged.
+- Effect on the recorded GW15 board: the top Draft suggestion had been to drop Enzo Le Fée ("Expected back
+  13 Dec", one gameweek away), whose three-week zero had sunk his Keep Score. He is no longer offered as a drop.
+- Guarded by `check_ros_horizon` (never below `Proj_Next3`, never above the three-week ceiling) and
+  `TestInjuryInRos`.
+
 ### Transfer Score / Keep Score — Dynamic Alpha Blend
 
 **Principle**: The optimal blend of 1GW and ROS depends on context — format, position, player quality, and squad depth. Rather than fixed weights or the old TILT mechanism, a dynamic alpha adapts the blend per player.
@@ -108,6 +140,7 @@ Score = α × 1GW + (1-α) × ROS
 | `waiver_floors()` / `release_cost()` | `scripts/common/claim_value.py` | What you could re-claim at each position next round, and what releasing a roster player therefore costs |
 | `rental_gain()` / `keeper_value()` | `scripts/common/claim_value.py` | A one-week claim's value (the drop is permanent, the add is not) and a rest-of-season claim's |
 | `_start_consistency()` | `scripts/common/analytics.py` | The long-run start rate as a 0-1 Series, on the best rung shared by frame **and** reference |
+| `_ros_horizon()` / `_start_rate_when_fit()` | `scripts/common/analytics.py` | The ROS horizon and start rate for a temporarily absent player: fit rate × share of the remaining season, never below `Proj_Next3` |
 | `_referenced_percentile()` | `scripts/common/analytics.py` | `positional_percentile` where a useless reference is a *declared* neutral rather than a silent within-frame min-max |
 | `_deputy_start_weeks()` | `scripts/common/projection_engine.py` | Weeks a stand-in keeps starting, so his horizon stops where the incumbent's stated return begins |
 | `build_return_watch()` | `scripts/common/return_watch.py` | Claimable players not playing now who were productive regulars — the board Saliba was invisible to |

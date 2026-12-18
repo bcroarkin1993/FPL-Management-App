@@ -1813,3 +1813,115 @@ class TestReferencedPercentile:
         ref = pd.DataFrame({"_x": [1.0, 2.0, 3.0], "Position": ["M"] * 3,
                             "minutes": [900] * 3})
         assert an._referenced_percentile(df, ref, "_x").iloc[0] > 0.5
+
+
+class TestInjuryInRos:
+    """An injury costs ROS the share of the season it covers, and is charged once.
+
+    Live at GW16, Oli McBurnie -- #6 forward on season points, 14 starts in 15
+    gameweeks, status ``i`` "Thigh injury - Unknown return date" -- scored ROS
+    0.39 against about 0.83 had he been fit. Two terms read this week's zero:
+    the three-week horizon (~40% of the score) and start consistency, which took
+    the availability-capped ``Start_Pct`` for a "nailed-on when fit" measure.
+    """
+
+    INJURED_NEWS = "Thigh injury - Unknown return date"
+
+    @staticmethod
+    def _row(**overrides):
+        row = {"Player_ID": 1, "Player": "Oli McBurnie", "Team": "HUL", "Position": "F",
+               "status": "i", "news": TestInjuryInRos.INJURED_NEWS,
+               "chance_of_playing_next_round": 0.0, "starts": 14,
+               "points_per_game": 5.2, "Proj_Start": 0.0, "Proj_Next3": 0.0}
+        row.update(overrides)
+        return pd.DataFrame([row])
+
+    def test_an_injured_players_horizon_is_his_fit_rate_over_the_season_share(self):
+        out = an._ros_horizon(self._row(), current_gw=16)
+        # chance 0 -> the bucket guess of 5 games; 23 gameweeks remain from GW16.
+        expected = 3 * 5.2 * (14 / 15) * (23 - 5) / 23
+        assert out.loc[0, "ROS_Horizon"] == pytest.approx(expected)
+        # The three-week forecast itself is untouched: other lanes read it.
+        assert out.loc[0, "Proj_Next3"] == 0.0
+
+    def test_a_fit_player_keeps_his_three_week_forecast_exactly(self):
+        fit = self._row(status="a", news="", chance_of_playing_next_round=np.nan,
+                        Proj_Start=5.0, Proj_Next3=13.7)
+        out = an._ros_horizon(fit, current_gw=16)
+        assert out.loc[0, "ROS_Horizon"] == 13.7
+
+    def test_it_is_a_relief_never_a_cut(self):
+        doubtful = self._row(status="d", news="Knock - 75% chance of playing",
+                             chance_of_playing_next_round=75.0, Proj_Start=5.0,
+                             Proj_Next3=14.9)
+        out = an._ros_horizon(doubtful, current_gw=16)
+        assert out.loc[0, "ROS_Horizon"] == pytest.approx(14.9)
+
+    @pytest.mark.parametrize("status", ["u", "n"])
+    def test_a_player_who_is_not_coming_back_gets_no_relief(self, status):
+        """``u`` is usually a departure or a loan; ``n`` is ineligible."""
+        out = an._ros_horizon(self._row(status=status, news="Has joined X on loan"),
+                              current_gw=16)
+        assert out.loc[0, "ROS_Horizon"] == 0.0
+
+    def test_an_absence_covering_the_rest_of_the_season_still_sinks_it(self):
+        out = an._ros_horizon(self._row(), current_gw=36)   # 3 left, 5 to miss
+        assert out.loc[0, "ROS_Horizon"] == 0.0
+
+    def test_start_consistency_reads_his_rate_when_fit(self):
+        """The double charge itself: this week's 0 is not a selection read."""
+        df = self._row(Start_Pct=0.0)
+        mine, theirs, rung = an._start_consistency(df, df, current_gw=16)
+        assert rung == "Start_Pct"
+        assert mine.iloc[0] == pytest.approx(14 / 15)
+        assert theirs.iloc[0] == pytest.approx(14 / 15)
+
+    def test_a_fit_players_start_consistency_is_unchanged(self):
+        df = self._row(status="a", news="", chance_of_playing_next_round=np.nan,
+                       Start_Pct=0.62)
+        mine, _, _ = an._start_consistency(df, df, current_gw=16)
+        assert mine.iloc[0] == 0.62
+
+    def test_end_to_end_he_keeps_most_of_his_fit_ros(self, monkeypatch):
+        """Scored against a pool, beside a fit twin with the same record."""
+        monkeypatch.setattr(an, "gameweek_deadlines", lambda: None)
+        n = 10
+        pool = pd.DataFrame({
+            "Player_ID": range(1, n + 1),
+            "Player": [f"Forward {i}" for i in range(n)],
+            "Team": ["ARS", "CHE", "LIV", "MCI", "MUN", "TOT", "NEW", "AVL", "BHA", "EVE"],
+            "Position": ["F"] * n,
+            "Projected_Points": np.linspace(2.0, 6.0, n),
+            "points_per_game": np.linspace(2.0, 6.0, n),
+            "total_points": np.linspace(20, 90, n).round(),
+            "form": np.linspace(1.0, 7.0, n),
+            "minutes": [1000] * n,
+            "starts": np.linspace(6, 15, n).round(),
+            "AvgFDR": [3.0] * n,
+            "status": ["a"] * n,
+            "news": [""] * n,
+            "chance_of_playing_next_round": [np.nan] * n,
+        })
+        pool["MultiGW_Proj"] = pool["points_per_game"] * 3
+        pool["MultiGW_Src"] = MULTIGW_SRC_PPG
+        base = {"Team": "HUL", "Position": "F", "points_per_game": 5.2,
+                "total_points": 73, "form": 7.0, "minutes": 1204, "starts": 14,
+                "AvgFDR": 3.0, "MultiGW_Proj": 15.6, "MultiGW_Src": MULTIGW_SRC_PPG}
+        twin = dict(base, Player_ID=101, Player="Fit Twin", Projected_Points=5.2,
+                    status="a", news="", chance_of_playing_next_round=np.nan)
+        hurt = dict(base, Player_ID=102, Player="Oli McBurnie", Projected_Points=0.0,
+                    status="i", news=self.INJURED_NEWS, chance_of_playing_next_round=0.0)
+        frame = pd.DataFrame([twin, hurt])
+        ref = pd.concat([pool, frame], ignore_index=True)
+        out = compute_player_scores(frame, ref, current_gw=16).set_index("Player")
+        fit_ros, hurt_ros = out.at["Fit Twin", "ROS"], out.at["Oli McBurnie", "ROS"]
+        assert out.at["Oli McBurnie", "Proj_Next3"] == 0.0, "the forecast is untouched"
+
+        # The same scoring with the absence relief switched off is the old model.
+        monkeypatch.setattr(an, "_temporarily_absent",
+                            lambda df: pd.Series(False, index=df.index))
+        before = compute_player_scores(frame, ref, current_gw=16).set_index("Player")
+        assert before.at["Oli McBurnie", "ROS"] < 0.35       # the defect, ~0.31 here
+
+        assert hurt_ros > before.at["Oli McBurnie", "ROS"] + 0.10
+        assert hurt_ros < fit_ros, "an injury still costs something"

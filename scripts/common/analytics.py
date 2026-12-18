@@ -413,6 +413,9 @@ def _start_consistency(df: pd.DataFrame, reference_df, current_gw: int):
         theirs = (None if reference_df is None
                   else _start_rate_on_rung(reference_df, rung, current_gw))
         if theirs is not None:
+            if rung == "Start_Pct":
+                mine = _start_rate_when_fit(df, mine, current_gw)
+                theirs = _start_rate_when_fit(reference_df, theirs, current_gw)
             return mine, theirs, rung
 
     # No shared rung. Use the loosest rung this frame does have, as a rate --
@@ -425,6 +428,135 @@ def _start_consistency(df: pd.DataFrame, reference_df, current_gw: int):
             return mine, None, rung
 
     return pd.Series(0.5, index=df.index, dtype="float64"), None, "none"
+
+
+#: Status codes whose absence is temporary: injured, suspended, doubtful. ``u``
+#: (unavailable -- usually left the club or out on loan) and ``n`` (ineligible
+#: against his parent club) are deliberately absent: neither is a player coming
+#: back, so neither gets the rest-of-season relief below.
+_TEMPORARY_ABSENCE_STATUSES = ("i", "s", "d")
+
+
+def _temporarily_absent(df: Optional[pd.DataFrame]) -> pd.Series:
+    """Rows whose availability is reduced by something he is expected to recover from.
+
+    Status ``i``/``s``/``d``, or an ``a`` row that still carries a chance below
+    100. This is the set whose *this-week* start probability is an availability
+    read rather than a selection one -- see ``_start_rate_when_fit`` and
+    ``_ros_horizon``, which are the two places ROS must not take that read for
+    the player's season.
+    """
+    if df is None or df.empty:
+        return pd.Series(False, index=getattr(df, "index", None), dtype=bool)
+    status = (df["status"].astype("object").fillna("").astype(str).str.lower()
+              if "status" in df.columns else pd.Series("", index=df.index))
+    chance = _chance_of_playing_col(df)
+    chance = (pd.to_numeric(chance, errors="coerce") if chance is not None
+              else pd.Series(np.nan, index=df.index))
+    flagged = status.isin(_TEMPORARY_ABSENCE_STATUSES)
+    flagged |= status.isin(["a", ""]) & chance.lt(100)
+    return flagged.fillna(False).astype(bool)
+
+
+def _start_rate_when_fit(df: Optional[pd.DataFrame], rate: pd.Series,
+                         current_gw: int) -> pd.Series:
+    """The ``Start_Pct`` rung, with an injured player's rate read as when fit.
+
+    **Start consistency charged an injury a second time.** ``Start_Pct`` is the
+    engine's start probability for *this* gameweek, after the availability
+    ceiling -- so for a player who is out it is 0, and the term meant to reward
+    a nailed-on starter scored Oli McBurnie (14 starts in 15 gameweeks, status
+    ``i``) at the bottom of his position. His absence is already priced where it
+    belongs, in ``Proj`` and the horizon; CLAUDE.md's rule is that availability
+    is charged once.
+
+    So for a temporarily absent player the rung reads his season start rate,
+    ``starts / (current_gw - 1)``, the same 0-1 rate ``_start_rate_on_rung``
+    uses as its last resort. Fit players keep ``Start_Pct``. Applied to frame
+    and reference alike, so the percentile still compares like with like.
+    """
+    if df is None or df.empty:
+        return rate
+    absent = _temporarily_absent(df).reindex(rate.index).fillna(False)
+    if not absent.any():
+        return rate
+    season_rate = _start_rate_on_rung(df, "starts", current_gw)
+    if season_rate is None:
+        _logger.warning(
+            "start consistency: %d injured/suspended rows but no `starts` column -- "
+            "their rate stays this week's availability read (0 for a player who is out).",
+            int(absent.sum()))
+        return rate
+    return rate.where(~absent, season_rate.reindex(rate.index))
+
+
+def _ros_horizon(df: Optional[pd.DataFrame], current_gw: int,
+                 deadlines=None, total_gws: int = 38) -> Optional[pd.DataFrame]:
+    """Add ``ROS_Horizon``: the horizon the ROS score percentiles.
+
+    ``Proj_Next3`` is a three-gameweek forecast, and for a player who is out it
+    is rightly about 0. But it carries ~40% of a *rest-of-season* score, so a
+    thigh injury with "Unknown return date" (guessed at 5 games) took Oli
+    McBurnie, the #6 forward on season points, from about 0.83 to 0.39 with 23
+    gameweeks left. An absence should cost the share of the season it covers.
+
+    For a temporarily absent player (``_temporarily_absent``) the horizon is
+    therefore ``HORIZON_GWS x rate if he starts x season start rate x share of
+    the remaining season he is available``, and never less than his own
+    ``Proj_Next3`` -- a relief from the window collapse, never a cut. Everyone
+    else keeps ``Proj_Next3`` exactly.
+
+    * The rate is ``Proj_Start`` where a source priced him, else
+      ``points_per_game`` (conditional: it averages matches he featured in).
+    * The absence is ``estimate_games_to_miss``: a stated duration first, then
+      the chance/status buckets. Those buckets are guesses and must not assert
+      a future absence -- but this only *discounts* a score, which is the use
+      that function's docstring says they are right for.
+
+    ``Proj_Next3`` itself is untouched, so the Hold lane, the Classic plan and
+    every card keep the honest three-week forecast. Applied to frame and
+    reference alike.
+    """
+    if df is None or df.empty or "Proj_Next3" not in df.columns:
+        return df
+    out = df.copy()
+    next3 = pd.to_numeric(out["Proj_Next3"], errors="coerce")
+    out["ROS_Horizon"] = next3
+
+    absent = _temporarily_absent(out)
+    if not absent.any():
+        return out
+
+    season_rate = _start_rate_on_rung(out, "starts", current_gw)
+    proj_start = numeric_col(out, "Proj_Start", 0)
+    ppg = numeric_col(out, "points_per_game", 0)
+    rate_if_starts = proj_start.where(proj_start.gt(0), ppg)
+    if season_rate is None or not rate_if_starts.gt(0).any():
+        _logger.warning(
+            "ROS horizon: %d injured/suspended rows but no `starts` or no per-game "
+            "rate -- their horizon stays the three-week forecast.", int(absent.sum()))
+        return out
+
+    from scripts.common.injury_helpers import estimate_games_to_miss
+    from scripts.common.projection_engine import HORIZON_GWS
+
+    chance = _chance_of_playing_col(out)
+    remaining = max(1, int(total_gws) - int(current_gw or 1) + 1)
+    relieved = next3.copy()
+    for idx in out.index[absent.to_numpy()]:
+        miss = estimate_games_to_miss(
+            out.at[idx, "news"] if "news" in out.columns else None,
+            chance.get(idx) if chance is not None else None,
+            out.at[idx, "status"] if "status" in out.columns else None,
+            deadlines=deadlines)
+        share = min(1.0, max(0.0, (remaining - int(miss or 0)) / remaining))
+        fit = HORIZON_GWS * float(rate_if_starts.at[idx]) * float(
+            season_rate.get(idx, 0) if pd.notna(season_rate.get(idx)) else 0)
+        candidate = fit * share
+        current = next3.at[idx]
+        relieved.at[idx] = candidate if pd.isna(current) else max(float(current), candidate)
+    out["ROS_Horizon"] = relieved
+    return out
 
 
 def _referenced_percentile(df, reference_df, value_col, *, ref_value_col=None,
@@ -694,8 +826,22 @@ def compute_player_scores(
     result["MultiGW_Proj"] = pd.to_numeric(result["MultiGW_Proj"], errors="coerce").fillna(0)
 
     ref_horizon = _reference_horizon(all_players_df)
+
+    # **A rest-of-season horizon, not the three-week forecast, for a player who
+    # is out.** `Proj_Next3` stays the honest three-gameweek number everywhere
+    # else; here an injured player's horizon is his fit rate scaled by the
+    # share of the remaining season he is expected to play -- see
+    # `_ros_horizon`. Both ends of the comparison are converted.
+    _deadlines = gameweek_deadlines() if (
+        _temporarily_absent(result).any()
+        or (ref_horizon is not None and _temporarily_absent(ref_horizon).any())) else None
+    result = _ros_horizon(result, current_gw, deadlines=_deadlines)
+    _ref_ros_horizon = _ros_horizon(ref_horizon, current_gw, deadlines=_deadlines)
+    _horizon_col = "ROS_Horizon" if "ROS_Horizon" in result.columns else "Proj_Next3"
+    _ref_horizon_col = (_horizon_col if _ref_ros_horizon is not None
+                        and _horizon_col in _ref_ros_horizon.columns else "Proj_Next3")
     multigw_pctile = positional_percentile(
-        result, ref_horizon, "Proj_Next3", ref_value_col="Proj_Next3", min_minutes=90
+        result, _ref_ros_horizon, _horizon_col, ref_value_col=_ref_horizon_col, min_minutes=90
     ).fillna(0.5)
 
     # Form dampened by starts

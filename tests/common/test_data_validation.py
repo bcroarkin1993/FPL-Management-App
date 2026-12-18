@@ -18,6 +18,7 @@ from scripts.common.data_validation import (
     check_claim_lanes,
     check_season_odds,
     check_ros_terms,
+    check_ros_horizon,
     check_transfer_windows,
     Issue,
     check_projected_team_total,
@@ -2590,3 +2591,24 @@ class TestElementIdNamesHonoursNicknames:
         df = pd.DataFrame({"Player_ID": [123], "Player": ["Chema"]})
         issues = check_element_id_names(df, {123: ["Jack Hinshelwood"]})
         assert [i for i in issues if i.severity == "error"]
+
+
+class TestCheckRosHorizon:
+    """The injured-player relief on the ROS horizon term (McBurnie, GW16)."""
+
+    def test_a_relief_is_clean(self):
+        df = pd.DataFrame({"Proj_Next3": [0.0, 12.0], "ROS_Horizon": [11.4, 12.0]})
+        assert check_ros_horizon(df) == []
+
+    def test_a_cut_is_an_error(self):
+        df = pd.DataFrame({"Proj_Next3": [12.0], "ROS_Horizon": [4.0]})
+        assert [i.severity for i in check_ros_horizon(df)] == ["error"]
+
+    def test_a_count_where_a_rate_belongs_is_caught(self):
+        """``starts`` (14) instead of ``starts / elapsed`` (0.93): 3 x 5.2 x 14."""
+        df = pd.DataFrame({"Proj_Next3": [0.0], "ROS_Horizon": [218.4]})
+        assert any("above" in i.message for i in check_ros_horizon(df))
+
+    def test_a_frame_without_the_column_abstains(self):
+        assert check_ros_horizon(pd.DataFrame({"Proj_Next3": [1.0]})) == []
+        assert check_ros_horizon(None) == []

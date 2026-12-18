@@ -21,7 +21,8 @@ import pytest
 
 import config
 from scripts.common import claim_value as cv
-from scripts.common.data_validation import check_claim_lanes, check_ros_terms, raise_on_error
+from scripts.common.data_validation import (check_claim_lanes, check_ros_horizon,
+                                            check_ros_terms, raise_on_error)
 from tests.live.conftest import skip_if_unreachable
 
 
@@ -169,6 +170,7 @@ class TestTheRosTermsCarryInformation:
                                           format_context="draft")
         raise_on_error(check_ros_terms({"ROS": scored["ROS"]},
                                        ros=scored["ROS"], weights={"ROS": 1.0}))
+        raise_on_error(check_ros_horizon(scored))
         spread = float(scored["ROS"].max() - scored["ROS"].min())
         assert spread > 0.05, "ROS is flat across 200 players (spread %.4f)" % spread
 

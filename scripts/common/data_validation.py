@@ -46,6 +46,7 @@ __all__ = [
     "check_claim_lanes",
     "check_season_odds",
     "check_ros_terms",
+    "check_ros_horizon",
     "check_transfer_windows",
     "check_transfer_odds",
     "check_ffp_feed",
@@ -3782,6 +3783,54 @@ def check_ros_terms(terms: Optional[Dict[str, pd.Series]],
                     "ROS is a weighted mean of 0-1 terms whose weights sum to 1, "
                     "so it cannot leave the unit interval."))
 
+    return issues
+
+
+def check_ros_horizon(df: Optional[pd.DataFrame]) -> List[Issue]:
+    """Is the ROS horizon a relief for injured players and nothing else?
+
+    ``ROS_Horizon`` is what the ROS score's ~40% horizon term percentiles. It is
+    ``Proj_Next3`` for everyone except a temporarily absent player, whose
+    three-week zero is replaced by his fit rate scaled by the share of the
+    remaining season he is expected to play (Oli McBurnie, GW16: 0 -> 11.4, ROS
+    0.39 -> 0.79). So it can never sit *below* ``Proj_Next3`` -- that would be a
+    cut, not a relief -- and it is bounded by the same three-gameweek ceiling.
+    """
+    check = "ros_horizon"
+    issues: List[Issue] = []
+    if df is None or "ROS_Horizon" not in getattr(df, "columns", []):
+        return issues
+    horizon = pd.to_numeric(df["ROS_Horizon"], errors="coerce")
+    if not horizon.notna().any():
+        return issues
+
+    negative = horizon.notna() & horizon.lt(0)
+    if negative.any():
+        issues.append(Issue(
+            check, "error",
+            "%d players have a negative ROS horizon (min %.2f)."
+            % (int(negative.sum()), float(horizon.min())),
+            "Expected points over a window cannot be negative."))
+
+    ceiling = 3 * MAX_PLAUSIBLE_PROJ_START
+    huge = horizon.notna() & horizon.gt(ceiling)
+    if huge.any():
+        issues.append(Issue(
+            check, "error",
+            "%d players have a ROS horizon above %.0f points (max %.1f)."
+            % (int(huge.sum()), ceiling, float(horizon.max())),
+            "A fit rate is points if he starts x his season start rate; above the "
+            "three-gameweek ceiling means a count reached it where a rate belongs."))
+
+    if "Proj_Next3" in df.columns:
+        next3 = pd.to_numeric(df["Proj_Next3"], errors="coerce")
+        cut = horizon.notna() & next3.notna() & horizon.lt(next3 - 1e-9)
+        if cut.any():
+            issues.append(Issue(
+                check, "error",
+                "%d players have a ROS horizon below their Proj_Next3." % int(cut.sum()),
+                "The rest-of-season horizon only relieves an injured player's "
+                "three-week zero; it must never lower a forecast."))
     return issues
 
 
