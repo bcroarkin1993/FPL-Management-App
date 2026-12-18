@@ -21,7 +21,6 @@ import config
 from api.serialize import jsonable, table
 from scripts.common.fpl_draft_api import TRANSACTION_MODE_FREE_AGENCY
 from scripts.common.scraping import ffp_status_message
-from scripts.common.waiver_priority import CLAIM_SORT_GW, CLAIM_SORT_WINDOW
 from scripts.draft import waiver_service as svc
 from scripts.draft.waiver_core import (
     BOARD_NO_PROJECTIONS,
@@ -130,7 +129,7 @@ def suggestions(team_id: Optional[int] = None, positions: str = "G,D,M,F",
                 lookahead: int = Query(None, ge=1, le=8),
                 form_weeks: int = Query(None, ge=1, le=5)) -> dict:
     """Claim suggestions for the chosen positions and view: one list of cards,
-    Hold and Rent together, with the claim order under each sort."""
+    Hold and Rent together, each carrying its claim priority under both sorts."""
     if view not in SUGGESTION_VIEW_OPTIONS:
         raise HTTPException(422, "Unknown view option.")
     b, team_id = _board(team_id, lookahead or config.UPCOMING_WEEKS_DEFAULT,
@@ -151,8 +150,6 @@ def suggestions(team_id: Optional[int] = None, positions: str = "G,D,M,F",
         "note": svc.suggestions_note(found, total, free_agency, waiver_gw) if found else None,
         "total_found": total,
         "cards": svc.ranked_cards(found, mgw),
-        "plans": {key: svc.claim_plan(found, key, free_agency)
-                  for key in (CLAIM_SORT_WINDOW, CLAIM_SORT_GW)},
         "debug": svc.debug_summary(debug),
     })
 

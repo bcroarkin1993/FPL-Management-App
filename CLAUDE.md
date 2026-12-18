@@ -261,8 +261,9 @@ right.
   charged `release_cost` against the measured `waiver_floors`) are *searched*
   separately but shown and ranked together, only on `gain_window` / `gain_gw`
   (expected points; Hold's per-GW `points_gain` × horizon). Never sort on the
-  lane-native `points_gain`. Overlapping claims stay (the claim order marks
-  `skipped_if`); an identical pair is one Hold card marked `also_rent`. No
+  lane-native `points_gain`. Overlapping claims stay (alternatives: FPL skips
+  the later one); an identical pair is one Hold card marked `also_rent`. Each
+  card's rank is its claim priority; there is no separate claim-order panel. No
   measurable floor (fewer than `MIN_FLOOR_POOL` available, or no claim history)
   means no rental advice. A rental is funded only from below the squad's median ROS.
 - The sanity veto (`transfer_sanity.sanity_check_suggestion`) is shared by both

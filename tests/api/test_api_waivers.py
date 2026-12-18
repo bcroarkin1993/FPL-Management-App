@@ -70,13 +70,9 @@ def test_hold_and_rent_come_back_as_one_list_with_both_orders(client):
     assert [c["kind"] for c in body["cards"]] == ["both", "hold", "rent"]
     by_drop = {c["drop"]["player"]: c for c in body["cards"]}
     assert by_drop["Madueke"]["rank_gw"] == 1 and by_drop["Madueke"]["rank_window"] == 3
-    # One claim order per sort; the rental falls back behind the Hold on Vitor.
-    window = body["plans"]["window"]["rows"]
-    assert [r["drop"] for r in window] == ["Hume", "Tel", "Madueke"]
-    assert window[2]["skipped_if"] == "Skipped if #2 (Vitor taken) succeeds"
-    gw = body["plans"]["gw"]["rows"]
-    assert [r["drop"] for r in gw] == ["Madueke", "Hume", "Tel"]
-    assert gw[2]["skipped_if"] == "Skipped if #1 (Vitor taken) succeeds"
+    # No separate claim-order panel: each card's rank is its claim priority.
+    assert "plans" not in body
+    assert [c["rank_gw"] for c in body["cards"]] == [2, 3, 1]
 
 
 def test_the_hold_param_is_gone(client):

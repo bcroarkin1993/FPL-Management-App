@@ -388,56 +388,14 @@ def suggestion_card(s: Dict[str, Any], mgw: str) -> Dict[str, Any]:
             "blocker": blocker, "thin": thin, "release": release}
 
 
-def claim_plan(suggestions, key=CLAIM_SORT_WINDOW, free_agency=False) -> Optional[Dict[str, Any]]:
-    """The one order to submit claims in -- or None under two moves.
-
-    FPL takes a single priority list per manager, so Hold and Rent claims share
-    it, ranked by ``key`` (``"window"`` or ``"gw"``; both in expected points).
-    A failed claim costs nothing and only a success rotates you, so long shots
-    belong at the top; ``rank_claim_plan`` carries that rule and marks each row
-    an earlier success would void. In free agency there is no queue, so the
-    list is a pickup order instead.
-    """
-    plan = rank_claim_plan(suggestions, key=key)
-    if len(plan) < 2:
-        return None
-    title = (f"Suggested pickup order ({len(plan)} moves)" if free_agency
-             else f"Suggested claim order ({len(plan)} requests)")
-    caption = (
-        "Free agency is open, so each of these processes the moment you make "
-        "it — there is no waiver priority to spend and nobody to beat. Work "
-        "down the list: every add costs you a drop, and the best targets go "
-        "first as the rest of the league picks over the same pool."
-        if free_agency else
-        "Submit these in this order. A failed claim does not cost your waiver "
-        "priority, so the long shots belong at the top — only a claim that "
-        "**succeeds** moves you to the back of the queue. Claims that share a "
-        "player are alternatives: once one succeeds, FPL skips the rest.")
-
-    def skip_text(row):
-        parts = [f"#{x['priority']} ({x['player']} "
-                 f"{'taken' if x['why'] == 'taken' else 'already dropped'})"
-                 for x in row.get("skipped_if") or []]
-        return f"Skipped if {' or '.join(parts)} succeeds" if parts else None
-
-    return {"title": title, "caption": caption, "rows": [
-        {"priority": row["claim_priority"], "drop": row["drop_player"],
-         "add": row["add_player"], "add_team": row["add_team"],
-         "kind": ("both" if row.get("also_rent") else
-                  "rent" if row.get("lane") == LANE_RENT else "hold"),
-         "skipped_if": skip_text(row),
-         "outlook": OUTLOOK_LABELS.get(row.get("outlook_band", ""), "")}
-        for row in plan]}
-
-
 def ranked_cards(suggestions, mgw) -> List[Dict[str, Any]]:
     """Every suggestion's card, each carrying its rank under both sorts.
 
     Ranks travel with the data: React picks which rank to order by and never
     re-sorts on its own. The list itself is in the default (window) order.
 
-    The ranks are the claim plan's own priorities, so a card and its row in
-    the claim order can never disagree, ties included.
+    The ranks are `rank_claim_plan`'s priorities, so a card's number is the
+    order to enter it on FPL -- the page has no separate claim-order panel.
     """
     pair = lambda x: (x.get("drop_player"), x.get("add_player"))
     cards = {pair(s): suggestion_card(s, mgw) for s in suggestions}

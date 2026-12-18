@@ -16,7 +16,7 @@ import StyledTable, { pyFormats } from "../../components/StyledTable";
 import Chart from "../../components/Chart";
 import { Caption, Md, Notice, QueryState, SectionTitle, Skeleton } from "../../components/ui";
 import {
-  Chip, CopyButton, MoveCard, MoveLine, PageHeader, PRIMARY_BTN, QUIET_BTN, StatusStrip, type Note, type Tone,
+  Chip, CopyButton, MoveCard, MoveLine, PageHeader, QUIET_BTN, StatusStrip, type Note, type Tone,
 } from "../../components/decision";
 
 type Msg = { kind: string; text: string };
@@ -44,11 +44,10 @@ interface Card {
   drop: Side; add: Side; mgw_label: string; rationale: string;
   blocker: { firm: boolean; text: string } | null; thin: string | null; release: { cost: number; text: string } | null;
 }
-interface Plan { title: string; caption: string; rows: { priority: number; drop: string; add: string; add_team: string; kind: Kind; skipped_if: string | null; outlook: string }[] }
 type Suggestions =
   | { status: string; notes: Msg[] }
   | {
-      status: "ok"; note: string | null; total_found: number; cards: Card[]; plans: Record<SortKey, Plan | null>;
+      status: "ok"; note: string | null; total_found: number; cards: Card[];
       debug: { locked_excluded: number; unavailable_excluded: number; sections: { label: string; skipped: string | null; lines: string[] }[] } | null;
     };
 type Board =
@@ -155,7 +154,7 @@ function Page({ ctx }: { ctx: Context }) {
       ) : !board ? null : !positions.length ? (
         <Notice kind="info" text="Select at least one position under Settings to see claim suggestions." />
       ) : (
-        <QueryState q={suggQ} loading="Searching the pool…">{(s) => <Claims s={s} />}</QueryState>
+        <QueryState q={suggQ} loading="Searching the pool…">{(s) => <Claims s={s} freeAgency={ctx.free_agency} />}</QueryState>
       )}
 
       {board && <BoardSections b={board} />}
@@ -217,22 +216,23 @@ const KIND: Record<Kind, { label: string; tone: Tone; title: string }> = {
 };
 const SORTS: [SortKey, string][] = [["window", "Next 3 GW"], ["gw", "This GW"]];
 
-function Claims({ s }: { s: Suggestions }) {
+function Claims({ s, freeAgency }: { s: Suggestions; freeAgency: boolean }) {
   const [sort, setSort] = useState<SortKey>("window");
   if (s.status !== "ok" || !("cards" in s)) return <>{(s as { notes: Msg[] }).notes?.map((n, i) => <Notice key={i} kind="info" text={n.text} />)}</>;
   if (!s.cards.length)
     return <Notice kind="success" text="No claim is worth making: your roster beats everything claimable at the selected positions." />;
   const rank = sort === "window" ? "rank_window" : "rank_gw";
   const cards = [...s.cards].sort((a, b) => a[rank] - b[rank]);
+  const copyText = cards.map((c) => `${c[rank]}. Claim ${c.add.player} (${c.add.team}), drop ${c.drop.player}`).join("\n");
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-start gap-5">
-        <section className="flex min-w-0 flex-[999_1_560px] flex-col gap-3">
+      <section className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-display text-[22px] font-bold">This week's claims</h2>
               <div className="text-[13px] text-muted">One list. The badge says whether you'd keep him or rent him for a week.</div>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
             <div role="group" aria-label="Sort claims by" className="flex items-center gap-1 rounded-full border border-border bg-strip p-1">
               <span className="px-2 text-xs text-muted">Sort by</span>
               {SORTS.map(([k, l]) => (
@@ -240,12 +240,15 @@ function Claims({ s }: { s: Suggestions }) {
                   className={`min-h-9 rounded-full px-3.5 text-[13px] font-semibold ${sort === k ? "bg-accent text-[#062a19]" : "text-muted hover:text-text"}`}>{l}</button>
               ))}
             </div>
+            <CopyButton text={copyText} label="Copy claim order" className={QUIET_BTN + " min-h-11"} />
+            </div>
           </div>
           {cards.map((c) => <SuggestionCard key={`${c.drop.player}>${c.add.player}`} c={c} n={c[rank]} sort={sort} />)}
-          <Caption>Both figures are expected points gained. A rental's 3-GW figure is already charged for the player you release. Claims that share a player are alternatives: FPL works down your list and skips one whose player is already gone.</Caption>
-        </section>
-        <ClaimOrder plan={s.plans[sort]} sort={sort} />
-      </div>
+          <Caption>{freeAgency
+            ? "Free agency is open: each pickup processes immediately, so work down the list in this order."
+            : "Enter the claims on FPL in this order. A failed claim costs nothing (only a success moves you to the back of the queue), so long shots stay near the top."}
+            {" "}Both figures are expected points gained; a rental's 3-GW figure is already charged for the player you release.</Caption>
+      </section>
       {s.debug && (
         <Details title="How each position was judged">
           <Caption>Gap = best available adj. score − worst roster adj. score. Adj. score = raw score × injury multiplier. 🚫 = passed the score threshold but vetoed by the sanity check (the ADD is worse on raw metrics).</Caption>
@@ -297,40 +300,6 @@ function SuggestionCard({ c, n, sort }: { c: Card; n: number; sort: SortKey }) {
         </div>
       )}
     />
-  );
-}
-
-/** The one order to enter claims on FPL, following the sort, with a copy button. */
-function ClaimOrder({ plan, sort }: { plan: Plan | null; sort: SortKey }) {
-  if (!plan) {
-    return (
-      <aside className="min-w-0 flex-[1_1_320px] rounded-2xl border border-border bg-strip p-5 text-sm text-muted">
-        <div className="mb-1 font-semibold text-text">Your claim order</div>
-        With fewer than two moves there is no order to plan: enter the claim as shown.
-      </aside>
-    );
-  }
-  const text = plan.rows.map((r) => `${r.priority}. Claim ${r.add} (${r.add_team}), drop ${r.drop}`).join("\n");
-  return (
-    <aside className="flex min-w-0 flex-[1_1_320px] flex-col gap-3 rounded-2xl border border-gain-line bg-gain-bg p-5">
-      <div className="text-sm font-semibold text-gain-text">{plan.title} · {sort === "window" ? "next 3 GW" : "this GW"}</div>
-      {plan.rows.map((r) => {
-        const k = KIND[r.kind] ?? KIND.hold;
-        return (
-          <div key={r.priority} className="flex items-baseline gap-2.5 text-[15px]">
-            <b className="w-5 shrink-0 text-accent">{r.priority}</b>
-            <div className="min-w-0">
-              <span>Claim <b>{r.add}</b> <span className="text-muted">{r.add_team}</span>, drop {r.drop}{" "}
-                <Chip tone={k.tone} title={k.title}>{k.label}</Chip>
-                {r.outlook && <span className="text-xs text-muted"> · {r.outlook}</span>}</span>
-              {r.skipped_if && <div className="text-xs text-[#e0a33e]">{r.skipped_if}</div>}
-            </div>
-          </div>
-        );
-      })}
-      <details className="text-xs text-muted"><summary className="cursor-pointer">Why this order</summary><div className="mt-1"><Md text={plan.caption} /></div></details>
-      <CopyButton text={text} label="Copy claim order" className={PRIMARY_BTN} />
-    </aside>
   );
 }
 

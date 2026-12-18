@@ -643,11 +643,8 @@ def rank_claim_plan(suggestions: Sequence[Dict[str, Any]],
     what lets one list hold both; a row without them (an older caller) falls
     back to ``points_gain``.
 
-    **Overlapping claims are kept, and marked.** Tel -> Vitor and Madueke ->
-    Vitor can both be submitted: if the first succeeds FPL skips the second,
-    because Vitor is gone. Each row's ``skipped_if`` lists the earlier rows that
-    would void it, as ``{"priority", "player", "why"}`` with ``why`` ``"taken"``
-    (same add) or ``"dropped"`` (same drop).
+    Overlapping claims (Tel -> Vitor and Madueke -> Vitor) are both kept: if
+    the first succeeds FPL skips the second, because Vitor is gone.
     """
     if key not in _CLAIM_SORT_FIELD:
         raise ValueError(f"Unknown claim sort {key!r}")
@@ -677,13 +674,4 @@ def rank_claim_plan(suggestions: Sequence[Dict[str, Any]],
     rows.sort(key=_gain, reverse=True)
     for i, row in enumerate(rows, start=1):
         row["claim_priority"] = i
-        skipped = []
-        for prev in rows[:i - 1]:
-            if prev.get("add_player") == row.get("add_player"):
-                skipped.append({"priority": prev["claim_priority"],
-                                "player": row.get("add_player"), "why": "taken"})
-            elif prev.get("drop_player") == row.get("drop_player"):
-                skipped.append({"priority": prev["claim_priority"],
-                                "player": row.get("drop_player"), "why": "dropped"})
-        row["skipped_if"] = skipped
     return rows

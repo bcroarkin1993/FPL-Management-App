@@ -615,7 +615,7 @@ what makes the lane trustworthy.
 #### One list (Dec 2026)
 
 `gain_gw` / `gain_window` (`_build_suggestion`), `_dedupe_across_lanes()`,
-`rank_claim_plan(key=)`, `waiver_service.ranked_cards()` / `claim_plan()`,
+`rank_claim_plan(key=)`, `waiver_service.ranked_cards()`,
 `check_claim_lanes()`.
 
 **Reported from the app: the two columns were clunky, and a claim is a claim.**
@@ -643,16 +643,17 @@ display limit is a flat slice of the merged order.
 
 **Overlaps are kept, deliberately.** Each lane still uses each drop and add once,
 but across lanes Tel -> Vitor (Hold) and Madueke -> Vitor (Rent) both appear.
-They are alternatives, and the claim order is where that resolves: FPL works down
-the list and skips a claim whose player is gone. `rank_claim_plan()` stamps each
-row with `skipped_if`, the earlier priorities that share its add ("Vitor taken")
-or its drop ("Madueke already dropped"). The **identical** pair is still one card,
-the Hold one, now marked `also_rent` ("Hold + Rent") instead of the rent copy
-being dropped silently. Hold wins that pair even when the rent copy sorts first.
+They are alternatives: FPL works down the list and skips a claim whose player is
+gone. The **identical** pair is still one card, the Hold one, now marked
+`also_rent` ("Hold + Rent") instead of the rent copy being dropped silently.
+Hold wins that pair even when the rent copy sorts first.
 
 The card ranks under both sorts come from `rank_claim_plan` itself
-(`ranked_cards`), so a card's number and its row in the claim order cannot
-disagree, ties included. The **Hold for** control is gone: both lanes are always
+(`ranked_cards`), and **a card's number is its claim priority**: the page has
+no separate claim-order panel. One was built (with "Skipped if #k succeeds"
+notes on overlaps) and removed at review as repetitive: the numbered list is
+the order, and that a second claim on a taken player fails is obvious. A
+"Copy claim order" button beside the sort toggle copies the list as text. The **Hold for** control is gone: both lanes are always
 searched. Draft My Week reads the same list and unit; it had been ranking Hold's
 per-GW gains against Rent's window totals in one plan, the exact mix-up the lanes
 were split to avoid. `MIN_INTERESTING_GAIN` is stated in window points, so the

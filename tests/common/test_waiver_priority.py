@@ -443,14 +443,10 @@ class TestClaimPlan:
         assert [r["add_player"] for r in plan] == ["Vitor", "Vitor", "King"]
         assert plan[0]["drop_player"] == "Madueke"
 
-    def test_overlapping_claims_are_kept_and_marked(self):
-        """The rental needs Vitor (taken by #1) and Madueke (dropped by #2):
-        either success voids it, and the row says so."""
+    def test_overlapping_claims_are_both_kept(self):
+        """Two claims on Vitor are alternatives, not duplicates."""
         plan = rank_claim_plan(self._one_list())
-        assert plan[0]["skipped_if"] == [] and plan[1]["skipped_if"] == []
-        assert plan[2]["skipped_if"] == [
-            {"priority": 1, "player": "Vitor", "why": "taken"},
-            {"priority": 2, "player": "Madueke", "why": "dropped"}]
+        assert [r["add_player"] for r in plan].count("Vitor") == 2
 
     def test_an_unknown_key_is_refused(self):
         with pytest.raises(ValueError):
