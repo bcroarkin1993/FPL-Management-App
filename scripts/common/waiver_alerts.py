@@ -553,8 +553,13 @@ def _run_claim_search():
         if not league_id or not team_id:
             return {"checked": False, "reason": "FPL_DRAFT_LEAGUE_ID and FPL_DRAFT_TEAM_ID "
                                                 "are not both set for the notifier"}
-        return week_service.run_claim_search(int(league_id), int(team_id),
-                                             int(get_current_gameweek() or 1))
+        result = week_service.run_claim_search(int(league_id), int(team_id),
+                                               int(get_current_gameweek() or 1))
+        # Counts and numbers only: the Actions logs of a public repo are public.
+        gains = [round(float(dict(p).get("Gain") or 0.0), 1) for p in result.get("plan") or ()]
+        print(f"[waiver_alerts] Claim search: pool={result.get('pool')} plan_gains={gains} "
+              f"reason={result.get('reason')!r}")
+        return result
     except Exception as e:   # the notifier must still send the reminder
         print(f"[waiver_alerts] Claim search failed ({e.__class__.__name__})")
         return {"checked": False, "reason": "the claim search raised an error"}
