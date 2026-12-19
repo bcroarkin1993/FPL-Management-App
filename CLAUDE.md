@@ -276,7 +276,12 @@ right.
   `solve_two_period_plan`): this week and next together, free transfers carried over
   (cap 5). Its gain is a margin over *rolling* (`gain_basis="vs_roll"`). Every surface
   reads `lead_plan`; the one-week planner is only the fallback and the frontier.
-  Horizon stays at 3 GWs (longer windows measured worse).
+  It looks 6 GWs ahead, **decay-weighted** (`config.PLAN_WEEK_WEIGHTS`, from FFP's
+  measured accuracy by lead time); never a flat long window (measured worse). Under
+  Bench Boost this week's bench counts in full (`bench_weight_now`), this week only.
+- **FFP club-weeks far above their own players' other weeks on one fixture are
+  scaled back on read** (`damp_inflated_club_weeks` in `get_ffp_horizon`); the
+  archive keeps FFP's raw numbers.
 - VORP does not belong in same-position claims (it cancels); it belongs in drafts.
 - **Classic H2H lineup by P(win)** (`classic/h2h_lineup.py`) works on the *differential*
   (shared players cancel) and only adds a suggestion; the Lineup row stays expected points.

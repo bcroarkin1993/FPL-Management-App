@@ -19,10 +19,11 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 
 import config
+from scripts.common.error_helpers import get_logger
 from scripts.common.analytics import (
     attach_weekly_projections, blend_fixture_projections, simulate_auto_subs,
 )
-from scripts.common.classic_squad import SOURCE_MY_TEAM, resolve_classic_squad
+from scripts.common.classic_squad import SOURCE_MY_TEAM, chip_intent, resolve_classic_squad
 from scripts.common.display_names import display_of
 from scripts.common.fixture_helpers import (
     attach_matchups, compute_key_differentials, live_player_status,
@@ -422,7 +423,10 @@ def _get_team_squad_and_lineup(
         if not resolution.ok:
             return pd.DataFrame(), None, True
 
-        active_chip = resolution.active_chip
+        # FPL publishes an active chip only to a signed-in request, and only
+        # for your own squad; a Bench Boost marked on the Transfers page is
+        # the only way this page can know about it otherwise.
+        active_chip = resolution.active_chip or _own_stated_chip(team_id, current_gw)
 
         if resolution.source == SOURCE_MY_TEAM:
             # This IS the registered lineup — real positions, real captain.
@@ -539,7 +543,40 @@ def _live_armband(squad: pd.DataFrame, chip) -> tuple:
 # ============================================================================
 # The page, as data
 # ============================================================================
+_logger = get_logger("fpl_app.classic.fixture_service")
+
+
+def _own_stated_chip(team_id, gameweek) -> Optional[str]:
+    """The chip you said (on the Transfers page) you are playing this
+    gameweek, for your own team only; None for anyone else's."""
+    mine = getattr(config, "FPL_CLASSIC_TEAM_ID", None)
+    if not mine or team_id is None or int(team_id) != int(mine):
+        return None
+    try:
+        return chip_intent(team_id, int(gameweek))
+    except Exception as exc:
+        _logger.warning("Could not read the stated chip: %s", exc)
+        return None
+
+
 def squad_provenance(team_id, bootstrap, current_gw) -> List[tuple]:
+    """`_squad_provenance`, plus a line when a chip you stated (rather than one
+    FPL reports) is being counted."""
+    out = _squad_provenance(team_id, bootstrap, current_gw)
+    if not team_id:
+        return out
+    resolution = resolve_classic_squad(team_id, bootstrap, current_gw)
+    stated = (None if (resolution.ok and resolution.active_chip)
+              else _own_stated_chip(team_id, current_gw))
+    if stated:
+        out.append(("success",
+                    f"✅ **{CHIP_LABELS.get(stated, stated)}** counted for GW{current_gw}: you "
+                    f"marked it on the Transfers page. FPL does not show an active chip "
+                    f"until the deadline (or to a signed-in squad), so remember to play it there."))
+    return out
+
+
+def _squad_provenance(team_id, bootstrap, current_gw) -> List[tuple]:
     """``[(kind, text), ...]`` saying where the user's own squad came from.
 
     Between gameweeks it is the squad registered at the *last* deadline, since

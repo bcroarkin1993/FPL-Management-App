@@ -261,6 +261,7 @@ def _classic_fixtures(a: _Api) -> None:
 def _transfers(a: _Api) -> None:
     a("default", "/api/classic/transfers/page")
     a("one_hit", "/api/classic/transfers/page", extra_hits=1)
+    a("chips", "/api/classic/transfers/chips")
 
 
 def _free_hit(a: _Api) -> None:

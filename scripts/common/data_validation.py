@@ -2032,6 +2032,24 @@ MIN_PLAUSIBLE_HORIZON_ROWS_PER_GW = 150
 MAX_PLAUSIBLE_HORIZON_ROWS_PER_GW = 700
 
 
+def check_ffp_club_weeks(df: Optional[pd.DataFrame]) -> List[Issue]:
+    """Is any club-week of the FFP horizon inflated beyond a fixture effect?
+
+    A warning per club-week whose regular starters' single-fixture forecasts
+    are `projection_sources.CLUB_WEEK_OUTLIER_RATIO` times their own other
+    weeks. The number the app displayed: Newcastle GW21 at 1.97x on one
+    listed fixture (Barnes 9.4, his other weeks 4.6-6.1). The read path
+    scales such a week back (`damp_inflated_club_weeks`); this says it did.
+    """
+    from scripts.common.projection_sources import inflated_club_weeks
+    return [Issue("ffp_club_weeks", "warning",
+                  "FFP forecasts %s GW%d at %.2fx the same %d players' other weeks"
+                  % (d["team"], d["gw"], d["ratio"], d["n"]),
+                  "One listed fixture, so not a double gameweek. Scaled back on read; "
+                  "if FFP's fixture list later shows a double, the threshold is wrong.")
+            for d in inflated_club_weeks(df)]
+
+
 def check_ffp_horizon(df: Optional[pd.DataFrame],
                       start_gw: Optional[int] = None,
                       per_gw_provenance: Optional[dict] = None) -> List[Issue]:
@@ -3093,6 +3111,11 @@ def check_start_calibration(calibration: Optional[pd.DataFrame] = None,
     return issues
 
 
+#: The longest plan window: the two-week plan looks across FFP's six published
+#: gameweeks (`transfers_service.LOOKAHEAD_WEEKS`).
+_MAX_PLAN_HORIZON_GWS = 6
+
+
 def check_transfer_plan(plan: Optional[dict],
                         squad_after: Optional[pd.DataFrame] = None) -> List[Issue]:
     """Is this multi-transfer plan one a manager could actually make?
@@ -3240,12 +3263,13 @@ def check_transfer_plan(plan: Optional[dict],
                 break
 
     horizon = plan.get("horizon_gws")
-    if horizon is not None and not (1.0 - 1e-6 <= float(horizon) <= 3.0 + 1e-6):
+    if horizon is not None and not (1.0 - 1e-6 <= float(horizon) <= _MAX_PLAN_HORIZON_GWS + 1e-6):
         issues.append(Issue(
             check, "error",
-            "Horizon of %.2f gameweeks is outside 1-3." % float(horizon),
-            "It is a convex combination of a 1-gameweek and a 3-gameweek view, "
-            "so outside that range the weights do not sum to 1."))
+            "Horizon of %.2f gameweeks is outside 1-%d." % (float(horizon), _MAX_PLAN_HORIZON_GWS),
+            "The one-week plan's horizon is a convex combination of a 1-gameweek "
+            "and a 3-gameweek view; the two-week plan's is its window, at most "
+            "the six gameweeks FFP publishes. Outside that, a unit is wrong."))
 
     gain = plan.get("gain_net")
     if gain is not None and legs:

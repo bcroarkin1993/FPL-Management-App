@@ -93,3 +93,35 @@ def test_an_owned_player_missing_from_the_pool_is_refused():
     with pytest.raises(ValueError):
         solve_two_period_plan(_pool().iloc[1:], budget=75.0, week_cols=WEEKS,
                               owned_ids=range(1, 16), free_transfers=1)
+
+
+def test_a_bench_boost_week_counts_this_weeks_bench_in_full():
+    # A keeper who scores 3 this week only: never better than the starting
+    # keeper's 4, so he would sit on the bench. Worth nothing at bench weight
+    # 0, worth his 3 points when this week's bench scores (Bench Boost).
+    pool = _pool([(100, "G", 5.0, (3.0, 0.0, 0.0))])
+    plain = _solve(pool, free=1)
+    boosted = _solve(pool, free=1, bench_weight_now=1.0)
+    assert 100 in boosted["squad_now"] and boosted["n_now"] == 1
+    assert boosted["value"] == pytest.approx(plain["value"] + 3.0)
+
+
+def test_the_bench_boost_weight_applies_to_this_week_only():
+    # Scores only next week: Bench Boost this week does not make him worth a
+    # bench slot, so at bench weight 0 he is not bought.
+    pool = _pool([(100, "G", 5.0, (0.0, 3.0, 3.0))])
+    r = _solve(pool, free=1, bench_weight_now=1.0)
+    assert r["value"] == pytest.approx(_solve(pool, free=1)["value"])
+
+
+def test_week_weights_scale_each_weeks_points():
+    plain = _solve(_pool(), free=1, now="hold")
+    weighted = _solve(_pool(), free=1, now="hold", week_weights=[1.0, 0.5, 0.25])
+    # Hold: a 3-5-2 of 4-pointers is 44 a week plus a 4-point captain = 48.
+    assert plain["value"] == pytest.approx(48 * 3)
+    assert weighted["value"] == pytest.approx(48 * (1.0 + 0.5 + 0.25))
+
+
+def test_too_few_week_weights_is_an_error():
+    with pytest.raises(ValueError):
+        _solve(_pool(), free=1, week_weights=[1.0])

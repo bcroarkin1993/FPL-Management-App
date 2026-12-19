@@ -4,7 +4,7 @@ Lineup Optimization Functions.
 FPL lineup validation, optimal lineup selection, and shared squad-building ILP.
 """
 
-from typing import Collection, Dict, List, Optional, Tuple
+from typing import Collection, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 import pulp
@@ -603,6 +603,8 @@ def solve_two_period_plan(
     team_col: str = "Team",
     position_col: str = "Position",
     bench_weight: float = 0.1,
+    bench_weight_now: Optional[float] = None,
+    week_weights: Optional[Sequence[float]] = None,
     now: Optional[str] = None,
     max_free: int = MAX_FREE_TRANSFERS,
     hit_cost: float = HIT_COST,
@@ -630,6 +632,14 @@ def solve_two_period_plan(
     Prices: a player you own costs his selling price in both periods; anyone
     else costs his market price, which is also what he sells for if bought now
     and sold next week. Price changes are not modelled.
+
+    ``week_weights`` scales each week's points (XI, captain and bench) in the
+    objective and in ``value``: near weeks count more, because a forecast's
+    ordering decays with lead time. Hits are points paid once and are not
+    scaled. None counts every week fully.
+
+    ``bench_weight_now`` replaces ``bench_weight`` for the first period only:
+    1.0 in a Bench Boost week, when the bench scores in full.
 
     ``now`` forces the first period: ``"hold"`` (no transfer now) or ``"use"``
     (at least one). The roll-or-use verdict is the difference between the two.
@@ -675,9 +685,15 @@ def solve_two_period_plan(
     n1 = SQUAD_SIZE - pulp.lpSum(s1[i] for i in ids if is_owned[i])
     n2 = pulp.lpSum(bought2[i] for i in ids)
     squad_of = lambda w: s1 if w == 0 else s2
+    bw = lambda w: (float(bench_weight_now) if w == 0 and bench_weight_now is not None
+                    else bench_weight)
+    if week_weights is not None and len(week_weights) < len(weeks):
+        raise ValueError("solve_two_period_plan: %d week weights for %d weeks"
+                         % (len(week_weights), len(weeks)))
+    ww = lambda w: float(week_weights[w]) if week_weights is not None else 1.0
 
-    prob += (pulp.lpSum(start[i, w] * pts[i, w] + cap[i, w] * pts[i, w]
-                        + bench_weight * (squad_of(w)[i] - start[i, w]) * pts[i, w]
+    prob += (pulp.lpSum(ww(w) * (start[i, w] * pts[i, w] + cap[i, w] * pts[i, w]
+                                 + bw(w) * (squad_of(w)[i] - start[i, w]) * pts[i, w])
                         for i in ids for w in W)
              - (hit_cost + _EARLY_HIT_TIEBREAK) * hits1 - hit_cost * hits2)
 
@@ -731,9 +747,9 @@ def solve_two_period_plan(
     n_next = len(set(next_ids) - set(now_ids))
     return {
         "status": pulp.LpStatus[prob.status],
-        "value": sum(r["points"] for r in week_rows)
-                 + bench_weight * sum(pts[i, w] for w in W for i in (now_ids if w == 0 else next_ids)
-                                      if as_id(i) not in week_rows[w]["xi"])
+        "value": sum(ww(w) * week_rows[w]["points"] for w in W)
+                 + sum(ww(w) * bw(w) * pts[i, w] for w in W for i in (now_ids if w == 0 else next_ids)
+                       if as_id(i) not in week_rows[w]["xi"])
                  - hit_cost * (h1 + h2),
         "n_now": n_now, "n_next": n_next, "hits_now": h1, "hits_next": h2,
         "free_next": min(int(max_free), max(0, int(free_transfers) - n_now) + 1)

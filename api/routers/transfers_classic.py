@@ -87,13 +87,13 @@ def page(fdr_weeks: Optional[int] = Query(None, ge=1, le=8),
         "ffp": _msg(ffp_status_message(feed, gw)) if feed is not None else None,
         "chips": svc.chip_view(ctx["chip_status"], gw),
         "blank_alert": svc.blank_alert(ctx, a),
-        "planner": {"w_now": w_now, "extra_hits": extra_hits,
+        "planner": {"w_now": w_now, "extra_hits": extra_hits, "chip": solved.get("chip"),
                     "horizon": svc.plan_horizon(w_now_f, w_next3_f), "no_ft": solved["no_ft"],
                     "fallback": solved["fallback"],
                     "view": svc.plan_view(solved["plan"], ctx["free_transfers"], w_now_f, w_next3_f,
                                           solved["lookahead"], solved["lookahead_note"])},
         "suggestions": [_suggestion(s) for s in svc.suggestions(ctx, a, solved["plan"])],
-        "pending": svc.pending_rows(ctx), "log_options": svc.log_options(ctx),
+        "pending": svc.pending_rows(ctx), "log_options": svc.log_options(ctx, a),
         "stats": {"bank": svc._format_money(ctx["bank"]),
                   "squad_value": svc._format_money(ctx["squad_value"]),
                   "transfers_made": ctx["transfers_made"], "transfer_cost": ctx["transfer_cost"]},
@@ -125,6 +125,40 @@ def log_pending(body: LogBody) -> dict:
 def remove_pending(element_out: int) -> dict:
     ctx = _ctx()
     svc._remove_pending_local(ctx["team_id"], element_out)
+    return {"ok": True}
+
+
+@router.get("/chips")
+def chips_this_week() -> dict:
+    """Bench Boost and Triple Captain this gameweek: value now against the
+    best week left, the head-to-head swing, wasted bench slots, and which
+    chip the planner is planning for. Its own query, so the chip valuation
+    never holds up the page."""
+    from scripts.classic import chip_service
+    ctx = _ctx()
+    planned = svc.planned_chip(ctx)
+    cctx = chip_service.context(ctx["team_id"])
+    week = chip_service.chip_week(cctx, planned, chip_service.h2h_league())
+    if week["status"] == "ok":
+        chip_service.validate(cctx["values"], cctx["squad_df"], cctx["matrix"], cctx["bootstrap"])
+    return jsonable(week)
+
+
+class ChipIntentBody(BaseModel):
+    chip: Optional[str] = None
+
+
+@router.put("/chip-intent")
+def chip_intent(body: ChipIntentBody) -> dict:
+    """Say which chip you are playing this gameweek (``bboost`` or ``3xc``),
+    or clear it with ``null``. FPL's own active chip, when it can be read,
+    beats this."""
+    ctx = _ctx()
+    if body.chip is not None and body.chip not in svc.INTENT_CHIPS:
+        raise HTTPException(422, f"One of {', '.join(svc.INTENT_CHIPS)}, or null.")
+    if body.chip is not None and body.chip not in (ctx["chip_status"].get("available") or []):
+        raise HTTPException(422, "That chip cannot be played this gameweek.")
+    svc.set_chip_intent(ctx["team_id"], ctx["current_gw"], body.chip)
     return {"ok": True}
 
 

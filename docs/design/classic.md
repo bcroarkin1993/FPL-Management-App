@@ -446,6 +446,94 @@ rulebook tripwire, warning on an unreachable payload and erroring on an unknown
 chip name, a missing window, an overlap, or a chip the app knows that FPL has
 retired.
 
+### Chips on the Transfers page, and the pending-transfer log form (Dec 2026)
+
+**The log form could not log a midfielder or a forward.** `log_options()`
+returned every unowned player sorted GK, DEF, MID, FWD, and the page rendered
+the first 300. There are 77 goalkeepers and 223 defenders: exactly 300, so
+Okafor -> Ødegaard (GW16) was unloggable whoever was picked to go out. The
+label promised "same position" and nothing filtered by it. Search also missed
+"Ødegaard" for "odegaard": labels keep diacritics, and `ø` does not decompose
+under NFD. Now each option carries its `position`, the form shows only the out
+player's position (≤303 options, no cap), search folds both sides through
+`web/src/lib/search.ts:fold` and also matches the legal name, unaffordable
+options are disabled (bank after pending logs + selling price), and the page's
+own recommended moves are one-click "Log it" rows. The select is kept to a
+rendered option, so it can never show one player while posting another.
+
+**Chips this week** (`chip_service.chip_week`, `GET /api/classic/transfers/chips`,
+its own query so the valuation never holds up the page): Bench Boost and Triple
+Captain valued now against the best week left *in their window*, the H2H swing
+in P(win) against this week's opponent, and wasted Bench Boost slots
+(`bench_health`: a bench player under `WASTED_SLOT_PTS`, with the best
+affordable like-for-like swap; under Bench Boost all fifteen score, so the
+swap's gain is simply the points difference). No squad is `unknown`, never
+"no chip worth playing".
+
+**The planner under Bench Boost.** `_PLAN_BENCH_WEIGHT` (0.1) is auto-sub
+insurance; in a Bench Boost week the bench scores in full, so the two-week plan
+uses `bench_weight_now = 1.0` for **this gameweek only**
+(`solve_two_period_plan(bench_weight_now=)`). The single-period frontier blends
+the two weights the way `Plan_Score` blends the weeks (`_blended_bench_weight`):
+it cannot apply a one-week weight exactly. Live at GW16 the plan went from
+Okafor -> Ødegaard (+2.3 vs rolling) to that plus a bench defender upgrade
+(+5.7). The chip planned for is `planned_chip(ctx)`: FPL's active chip
+(authenticated `my-team`) beats a stated intent, which is kept per
+`(team, gameweek)` beside the free-transfer override and ignored for a chip
+not playable this gameweek. Triple Captain changes nothing in the plan (every
+week already picks its best captain). With no chip the golden baseline is
+unchanged.
+
+**A Bench Boost move must still show what it does after the chip.** Under the
+chip the plan proposed Hall -> Muharemović, whose blended "+1.2 pts/GW" hid
+that almost all of it was the Bench Boost week. Each two-week-plan leg now
+carries `leg_outlook`: what the move adds to the *team* (best XI + captain;
+bench only in the Bench Boost week) in each gameweek of the window, both
+players' forecasts, and `now_without_bb` / `total_without_bb`. Live: +1.7 in
+GW16 (BB), +0.0, +0.1; +0.7 over three gameweeks without the chip.
+
+**The stated chip reaches Fixture Projections.** FPL reports an active chip
+only to a signed-in `my-team` request, so a manager who is not signed in had a
+Bench Boost the Transfers page planned for and Fixture Projections ignored.
+The intent store moved to `classic_squad` (`chip_intent`), and
+`fixture_service._own_stated_chip` counts it for **your own team only**, with a
+provenance line saying it is stated, not reported.
+
+### A six-week plan, near weeks first (Dec 2026)
+
+The plan looked three gameweeks ahead because six equally-weighted weeks
+ordered players worse (`projection-accuracy.md`, "How far ahead is worth
+projecting"). That rule answered "how long a window", not "a player bought now
+is still owned in week four", and with one free transfer a week the second
+question matters: Mbeumo -> Tavernier was +2.7 in GW16 and better over six
+weeks, and the three-week window could not see it. The same measurement says
+*why* far weeks mislead: a forecast's rank correlation falls from 0.508
+same-week to 0.466 one week out and 0.352 two out. So the plan now spans six
+gameweeks, each weighted by that decay: `config.PLAN_WEEK_WEIGHTS = (1.0,
+0.92, 0.69, 0.52, 0.39, 0.29)`, the first three from the measured ratios and
+the rest continuing at x0.75. `solve_two_period_plan(week_weights=)` scales
+each week's XI, captain and bench terms; hits are paid once and not scaled.
+The margin over rolling is therefore in **weighted points**, and every
+surface says so. `check_transfer_plan`'s horizon bound is 1-6 for the same
+reason. Each leg's outlook shows raw per-week gains, the raw total and the
+weighted total the plan ranks on. Solve time live: 3.3s for both solves.
+
+### FFP's inflated club-week (Dec 2026)
+
+FFP's GW16 horizon priced every Newcastle player at about 2x in GW21 (Barnes
+9.4, his other weeks 4.6-6.1) on one listed fixture (v Fulham, H); neither
+FFP's `Fixture_Count` nor FPL's fixture list has a double. Across the 120
+club-weeks of that horizon the largest real swing was 1.50x.
+`projection_sources.inflated_club_weeks` finds a club-week whose regular
+starters (start >= 60) sit at >= 1.75x their own median single-fixture
+forecast (at least 5 of them); `damp_inflated_club_weeks` divides that
+club-week by its ratio on the read path (`get_ffp_horizon`), so the Chip grid,
+the Hub's horizon, the Wildcard window and the transfer plan all read the same
+corrected numbers, and the horizon's `note` names it. Scaled, not dropped: a
+dropped week reads as a blank and scores 0. `check_ffp_club_weeks` is the
+plausibility check. The single-week feed is not covered: it has no other weeks
+to compare against.
+
 ## Initial Squad Model — Classic FPL
 
 `scripts/classic/initial_squad.py`. Answers "what 15 should I start the season with?"

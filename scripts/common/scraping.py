@@ -530,6 +530,17 @@ def get_ffp_horizon(start_gw: Optional[int] = None,
     (df, resolved_gw, window_gw, updated, provenance,
      per_gw, note) = projection_sources.fetch_ffp_horizon(
         start_gw=start_gw, weeks=weeks)
+    # A club-week FFP has inflated (Newcastle GW21 at 1.97x on one fixture) is
+    # scaled back here, at the read boundary, so every grid that reads the
+    # horizon sees the same numbers; the note says which and by how much.
+    df, damped = projection_sources.damp_inflated_club_weeks(df)
+    if damped:
+        text = "; ".join("%s GW%d (%.1fx their usual)" % (d["team"], d["gw"], d["ratio"])
+                         for d in damped)
+        _logger.warning("FFP horizon: damped inflated club-weeks: %s", text)
+        note = ((note + " ") if note else "") + (
+            "FFP's forecasts for %s were far above the same players' other weeks on a "
+            "single fixture, so they are scaled back to those players' usual level." % text)
     return FFPHorizon(df, resolved_gw, window_gw, updated, provenance, per_gw, note)
 
 

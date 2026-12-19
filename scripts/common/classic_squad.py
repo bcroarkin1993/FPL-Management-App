@@ -62,6 +62,9 @@ __all__ = [
     "resolve_classic_squad",
     "get_squad_budget",
     "apply_pending_transfers",
+    "INTENT_CHIPS",
+    "chip_intent",
+    "set_chip_intent",
     "load_pending_file",
     "save_pending_file",
     "PENDING_FILE",
@@ -493,3 +496,36 @@ def save_ft_overrides(overrides: dict) -> None:
         FT_OVERRIDE_FILE.write_text(json.dumps(overrides, indent=2))
     except OSError:
         _logger.warning("Could not save the free-transfer override", exc_info=True)
+
+
+#: Chips a manager can say they are playing this gameweek. Wildcard and Free
+#: Hit rebuild the squad, so a transfer plan beside them means nothing; they
+#: have their own optimizer pages.
+INTENT_CHIPS = ("bboost", "3xc")
+
+
+def _chip_intent_key(team_id, gameweek: int) -> str:
+    """Kept beside the stated free-transfer count, scoped the same way: an
+    answer to "what am I doing *this* gameweek", never carried forward."""
+    return "chip_intent_%s_%s" % (team_id, gameweek)
+
+
+def chip_intent(team_id, gameweek: int, _state=None) -> Optional[str]:
+    """The chip you have said you are playing this gameweek, or None."""
+    key = _chip_intent_key(team_id, gameweek)
+    value = (_state.get(key) if _state is not None else load_ft_overrides().get(key))
+    return value if value in INTENT_CHIPS else None
+
+
+def set_chip_intent(team_id, gameweek: int, chip: Optional[str], _state=None) -> None:
+    """Say (or, with None, unsay) which chip you are playing this gameweek."""
+    if chip is not None and chip not in INTENT_CHIPS:
+        raise ValueError("chip must be one of %s" % ", ".join(INTENT_CHIPS))
+    key = _chip_intent_key(team_id, gameweek)
+    data = _state if _state is not None else load_ft_overrides()
+    if chip is None:
+        data.pop(key, None)
+    else:
+        data[key] = chip
+    if _state is None:
+        save_ft_overrides(data)

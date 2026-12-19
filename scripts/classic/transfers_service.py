@@ -41,6 +41,7 @@ from scripts.common.data_validation import (
 from scripts.common.error_helpers import get_logger
 from scripts.common.optimization import (
     HIT_COST,
+    best_xi_index,
     diff_squads,
     pair_transfer_legs,
     solve_squad_ilp,
@@ -76,10 +77,13 @@ from scripts.common.chips import (
 from scripts.common.classic_squad import (
     PENDING_FILE as _PENDING_FILE,
     apply_pending_transfers as _apply_pending_transfers,
+    INTENT_CHIPS,
+    chip_intent,
     load_ft_overrides,
     load_pending_file as _load_pending_file,
     resolve_classic_squad,
     save_ft_overrides,
+    set_chip_intent,
     save_pending_file as _save_pending_file,
 )
 
@@ -754,6 +758,13 @@ def _validate_pending_transfer(out_el: dict, in_el: dict, picks: list,
 #: records that at 0.2 it starts buying real players to sit them.
 _PLAN_BENCH_WEIGHT = 0.1
 
+#: In a Bench Boost week the four bench players score in full, so this
+#: gameweek's bench counts at 1.0. Only this gameweek: next week the bench is
+#: back to auto-sub insurance. At 0.1 the planner valued an injured bench
+#: player's replacement at a tenth of what the chip pays for him (GW16: Okafor,
+#: out until January, sat in a Bench Boost bench while the plan ignored him).
+_PLAN_BB_BENCH_WEIGHT = 1.0
+
 
 #: How many candidates per position reach the solver. Three overlapping slices
 #: (best, best per pound, cheapest) plus every owned player.
@@ -867,7 +878,8 @@ def build_plan_pool(all_players: pd.DataFrame, squad_df: pd.DataFrame,
 
 def build_transfer_plan(pool: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
                         free_transfers: int, max_extra_hits: int = 0,
-                        w_now: float = 0.4, w_next3: float = 0.6) -> Optional[Dict]:
+                        w_now: float = 0.4, w_next3: float = 0.6,
+                        bench_weight_now: Optional[float] = None) -> Optional[Dict]:
     """Solve every K from 0 upward and return the frontier plus the best plan.
 
     **K=0 is the baseline**, solved with the identical objective rather than
@@ -885,9 +897,15 @@ def build_transfer_plan(pool: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
     useful answer: on a live squad it read 1 transfer +4.7, 2 +8.9, 3 +11.9,
     and K=4 and K=5 returned the *same* 3-transfer plan. "Three is the sweet
     spot, a fourth adds nothing" beats any single number.
+
+    ``bench_weight_now`` is this gameweek's bench weight (1.0 in a Bench Boost
+    week). `Plan_Score` blends this week with the next three, so a one-week
+    bench weight can only enter a single-period objective as the same blend of
+    the two weights; the two-week plan, which leads, applies it exactly.
     """
     if pool is None or pool.empty or squad_df is None or squad_df.empty:
         return None
+    bench_weight = _blended_bench_weight(bench_weight_now, w_now, w_next3)
 
     owned = [int(p) for p in squad_df["Player_ID"]]
     budget = (float(bank or 0) / 10.0) + float(
@@ -898,7 +916,7 @@ def build_transfer_plan(pool: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
     def _solve(k):
         return solve_squad_ilp(
             pool, budget, score_col="Plan_Score", price_col="Price",
-            formation="auto", bench_weight=_PLAN_BENCH_WEIGHT,
+            formation="auto", bench_weight=bench_weight,
             # The armband doubles a starter's score, and without it the model
             # under-prices losing your captain by exactly one more copy of it --
             # which is the whole question when the plan proposes selling him.
@@ -912,7 +930,7 @@ def build_transfer_plan(pool: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
     def _value(totals):
         """The objective, in points over the horizon, net of any hit."""
         gross = (totals["starter_score"]
-                 + _PLAN_BENCH_WEIGHT * totals["bench_score"]
+                 + bench_weight * totals["bench_score"]
                  + totals.get("captain_score", 0.0))
         return horizon * gross - HIT_COST * totals.get("hits", 0)
 
@@ -941,6 +959,19 @@ def build_transfer_plan(pool: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
                        hits=best["hits"], n_changes=best["n_changes"], gain=best["gain"],
                        horizon=horizon, frontier=frontier, baseline=base_value,
                        w_now=w_now, w_next3=w_next3)
+
+
+def _blended_bench_weight(bench_weight_now: Optional[float], w_now: float,
+                          w_next3: float) -> float:
+    """The single-period planner's bench weight: `_PLAN_BENCH_WEIGHT`, or with
+    a different weight for this gameweek, the two blended as `Plan_Score`
+    blends the weeks."""
+    if bench_weight_now is None:
+        return _PLAN_BENCH_WEIGHT
+    total = (w_now or 0.0) + (w_next3 or 0.0)
+    if total <= 0:
+        return _PLAN_BENCH_WEIGHT
+    return (w_now * float(bench_weight_now) + w_next3 * _PLAN_BENCH_WEIGHT) / total
 
 
 def plan_record(squad_df: pd.DataFrame, squad_after: pd.DataFrame, bank: int,
@@ -1776,11 +1807,14 @@ def solve_plan(ctx, a, w_now: float, w_next3: float, extra_hits: int) -> Dict[st
     free = ctx["free_transfers"]
     out = {"plan": None, "fallback": None, "no_ft": free + extra_hits < 1,
            "lookahead": None, "lookahead_note": None}
+    chip = planned_chip(ctx)
+    out["chip"] = chip
     if out["no_ft"]:
         return out
     try:
         led = lead_plan(a["all_players"], a["squad_df"], ctx["bank"], free, ctx["current_gw"],
-                        w_now=w_now, w_next3=w_next3, extra_hits=extra_hits)
+                        w_now=w_now, w_next3=w_next3, extra_hits=extra_hits,
+                        bench_weight_now=plan_bench_weight_now(chip))
     except Exception as exc:
         _logger.exception("Transfer planner failed: %s", exc)
         if free >= 2:
@@ -1792,7 +1826,7 @@ def solve_plan(ctx, a, w_now: float, w_next3: float, extra_hits: int) -> Dict[st
 
 def lead_plan(all_players: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
               free: int, current_gw: int, w_now: float = 0.4, w_next3: float = 0.6,
-              extra_hits: int = 0) -> Dict[str, Any]:
+              extra_hits: int = 0, bench_weight_now: Optional[float] = None) -> Dict[str, Any]:
     """``{"plan", "lookahead", "lookahead_note"}``: the plan every surface
     shows (the Transfers page and My Week's transfers row), so they cannot
     disagree about this week's moves.
@@ -1800,10 +1834,14 @@ def lead_plan(all_players: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
     The two-week plan leads; the single-period plan supplies the frontier and
     stands in when the two-week one cannot be solved. Raises if the
     single-period planner itself fails (the caller's fallback handles it).
+
+    ``bench_weight_now`` is this gameweek's bench weight: None for the usual
+    `_PLAN_BENCH_WEIGHT`, `_PLAN_BB_BENCH_WEIGHT` in a Bench Boost week.
     """
     pool = build_plan_pool(all_players, squad_df, w_now, w_next3)
     single = build_transfer_plan(pool, squad_df, bank, free_transfers=free,
-                                 max_extra_hits=extra_hits, w_now=w_now, w_next3=w_next3)
+                                 max_extra_hits=extra_hits, w_now=w_now, w_next3=w_next3,
+                                 bench_weight_now=bench_weight_now)
     out = {"plan": single, "lookahead": None, "lookahead_note": None}
     if not single or single.get("error"):
         return out
@@ -1811,7 +1849,8 @@ def lead_plan(all_players: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
     try:
         grid, gws, note = lookahead_points(all_players, current_gw)
         look = build_lookahead(pool, squad_df, bank, free, grid, gws,
-                               max_extra_hits=extra_hits) if grid is not None else None
+                               max_extra_hits=extra_hits,
+                               bench_weight_now=bench_weight_now) if grid is not None else None
     except Exception as exc:
         _logger.exception("Two-week transfer plan failed: %s", exc)
         look, note = None, "The two-week plan could not be solved, so this is the one-week plan."
@@ -1834,7 +1873,89 @@ def lead_plan(all_players: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
         n_changes=n_now, gain=look["margin"], horizon=len(gws), frontier=frontier,
         baseline=single.get("baseline"), w_now=w_now, w_next3=w_next3)
     out["plan"]["gain_basis"] = "vs_roll"
+    try:
+        out["plan"]["outlook"] = leg_outlook(pool, squad_df, out["plan"]["legs"], grid, gws,
+                                             bench_boost_now=bench_weight_now is not None)
+    except Exception as exc:
+        _logger.warning("Per-gameweek outlook failed: %s", exc)
     return out
+
+
+def _team_points(frame: pd.DataFrame, col: str, bench_counts: bool) -> float:
+    """What a fifteen scores in one gameweek: the best legal XI with the best
+    starter captained, plus the bench where Bench Boost makes it score."""
+    pts = pd.to_numeric(frame[col], errors="coerce").fillna(0.0)
+    chosen = pts.loc[best_xi_index(frame.assign(_p=pts), "_p")]
+    captain = chosen.max() if len(chosen) else 0.0
+    return float((pts.sum() if bench_counts else chosen.sum()) + captain)
+
+
+def leg_outlook(pool: pd.DataFrame, squad_df: pd.DataFrame, legs: List[Dict],
+                grid: pd.DataFrame, gameweeks: List[int],
+                bench_boost_now: bool = False) -> Dict[str, Any]:
+    """What each leg, and the plan as a whole, adds to your team's points in
+    each gameweek of the plan's window -- so a move made for this week's Bench
+    Boost shows what it does after the chip, too.
+
+    Team points, not the two players' points: a player who would sit on the
+    bench adds nothing (except in a Bench Boost week, when the bench scores),
+    and an upgrade that only promotes him from the bench adds the difference
+    to whoever he displaces. Each leg is applied to the current squad on its
+    own; ``plan`` applies them all. ``now_without_bb`` is this gameweek's
+    gain if the chip were not played -- the move's value on its own merits.
+    """
+    if grid is None or not gameweeks or not legs:
+        return {}
+    by_id = pool.drop_duplicates("Player_ID").set_index("Player_ID")
+    owned = [int(p) for p in squad_df["Player_ID"]]
+    weights = plan_week_weights(len(gameweeks))
+    # A player the grid does not price scores 0 (a blank, or a declared
+    # non-starter), as in `build_lookahead`.
+    pts = {gw: pd.to_numeric(grid[gw], errors="coerce").fillna(0.0).to_dict() for gw in gameweeks}
+    p_of = lambda pid, gw: float(pts[gw].get(pid, 0.0))
+
+    def frame(ids):
+        ids = [i for i in ids if i in by_id.index]
+        f = pd.DataFrame({"Position": by_id.loc[ids, "Position"].values}, index=ids)
+        for gw in gameweeks:
+            f[gw] = [p_of(i, gw) for i in ids]
+        return f
+
+    def gains(after_ids):
+        before, after = frame(owned), frame(after_ids)
+        weeks = []
+        for k, gw in enumerate(gameweeks):
+            bench = bench_boost_now and k == 0
+            d = _team_points(after, gw, bench) - _team_points(before, gw, bench)
+            weeks.append({"gw": int(gw), "gain": round(d, 2), "bench_boost": bench,
+                          "weight": weights[k]})
+        out = {"weeks": weeks, "total": round(sum(w["gain"] for w in weeks), 2),
+               "weighted": round(sum(w["gain"] * w["weight"] for w in weeks), 2)}
+        if bench_boost_now:
+            g0 = gameweeks[0]
+            out["now_without_bb"] = round(_team_points(after, g0, False)
+                                          - _team_points(before, g0, False), 2)
+            out["total_without_bb"] = round(out["total"] - weeks[0]["gain"]
+                                            + out["now_without_bb"], 2)
+            out["weighted_without_bb"] = round(out["weighted"] - weights[0] * weeks[0]["gain"]
+                                               + weights[0] * out["now_without_bb"], 2)
+        return out
+
+    per_leg = []
+    all_out, all_in = set(), set()
+    for leg in legs:
+        o, i = leg.get("out_id"), leg.get("in_id")
+        if o is None or i is None:
+            per_leg.append(None)
+            continue
+        all_out.add(int(o)); all_in.add(int(i))
+        g = gains([p for p in owned if p != int(o)] + [int(i)])
+        g["in_points"] = [round(p_of(int(i), gw), 1) for gw in gameweeks]
+        g["out_points"] = [round(p_of(int(o), gw), 1) for gw in gameweeks]
+        per_leg.append(g)
+    plan = gains([p for p in owned if p not in all_out] + sorted(all_in))
+    return {"gameweeks": [int(g) for g in gameweeks], "bench_boost_now": bool(bench_boost_now),
+            "legs": per_leg, "plan": plan}
 
 
 def plan_view(plan: Optional[Dict], free_transfers: int, w_now: float, w_next3: float,
@@ -1885,6 +2006,8 @@ def _plan_view(plan: Optional[Dict], free_transfers: int, w_now: float, w_next3:
                           "delta_text": ("±0.0 pts/GW" if delta is not None and round(delta, 1) == 0
                                          else f"{delta:+.1f} pts/GW" if delta is not None else "—"),
                           "hit": hits if (hits and i == len(legs)) else 0,
+                          "outlook": (((plan.get("outlook") or {}).get("legs") or [None] * len(legs))[i - 1]
+                                      if plan.get("outlook") else None),
                           "rationale": _plan_leg_rationale(leg, plan["released"])})
     frontier_text = None
     frontier = plan.get("frontier") or []
@@ -1907,13 +2030,25 @@ def _plan_view(plan: Optional[Dict], free_transfers: int, w_now: float, w_next3:
                     f"**£{plan['spent']:.1f}m** ({ins}) · bank £{plan['bank_before']:.1f}m → "
                     f"£{plan['bank_after']:.1f}m"),
         "legs": view_legs, "frontier": frontier_text,
+        "outlook": ({k: v for k, v in plan["outlook"].items() if k != "legs"}
+                    if plan.get("outlook") else None),
     }
 
 
-#: Gameweeks the roll-or-use plan looks across: this one and the next two.
-#: Not six: `projection-accuracy.md` ("How far ahead is worth projecting")
-#: measured that a longer FFP window orders players *worse*, monotonically.
-LOOKAHEAD_WEEKS = 3
+#: Gameweeks the roll-or-use plan looks across: this one and the next five,
+#: each counted by `config.PLAN_WEEK_WEIGHTS`. A flat three-week window
+#: ignored that a player bought now is still owned in week four; six
+#: equally-weighted weeks would trust FFP's far weeks as much as its near ones,
+#: which `projection-accuracy.md` measured they do not deserve. The decay is
+#: that measurement.
+LOOKAHEAD_WEEKS = 6
+
+
+def plan_week_weights(n: int) -> List[float]:
+    """The first ``n`` week weights (`config.PLAN_WEEK_WEIGHTS`); a window
+    longer than the configured weights repeats the last one."""
+    w = list(getattr(config, "PLAN_WEEK_WEIGHTS", None) or [1.0])
+    return [float(w[min(k, len(w) - 1)]) for k in range(n)]
 
 
 def lookahead_points(all_players: pd.DataFrame, current_gw: int,
@@ -1944,7 +2079,8 @@ def lookahead_points(all_players: pd.DataFrame, current_gw: int,
 
 def build_lookahead(pool: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
                     free_transfers: int, grid: pd.DataFrame, gameweeks: List[int],
-                    max_extra_hits: int = 0) -> Optional[Dict[str, Any]]:
+                    max_extra_hits: int = 0,
+                    bench_weight_now: Optional[float] = None) -> Optional[Dict[str, Any]]:
     """Roll or use: this gameweek's transfers planned together with next's.
 
     Solved twice with `solve_two_period_plan`, once holding now and once
@@ -1971,6 +2107,7 @@ def build_lookahead(pool: pd.DataFrame, squad_df: pd.DataFrame, bank: int,
         return solve_two_period_plan(
             pool, budget, cols, owned_ids=owned, free_transfers=free,
             max_hits=int(max_extra_hits), bench_weight=_PLAN_BENCH_WEIGHT,
+            bench_weight_now=bench_weight_now, week_weights=plan_week_weights(len(cols)),
             now=now, max_free=MAX_BANKED_FREE_TRANSFERS, time_limit=30)
 
     hold, use = _solve("hold"), _solve("use")
@@ -2026,13 +2163,13 @@ def lookahead_view(look: Optional[Dict[str, Any]], note: Optional[str]) -> Dict[
         if not chosen["next"]:
             headline = "Roll the transfer: nothing is worth making this week or next."
         else:
-            headline = ("Roll: holding this week is worth %+.1f pts over %s, because next week "
+            headline = ("Roll: holding this week is worth %+.1f weighted pts over %s, because next week "
                         "you would have %d free transfers." % (margin or 0, span, chosen["free_next"]))
         if look["at_cap"]:
             headline = ("You are at the cap of %d free transfers, so rolling wastes one, "
                         "and still no transfer beats it. " % MAX_BANKED_FREE_TRANSFERS) + headline
     else:
-        headline = ("Use it now: transferring this week is worth %+.1f pts over %s against rolling."
+        headline = ("Use it now: transferring this week is worth %+.1f weighted pts over %s against rolling."
                     % (margin or 0, span)) if margin is not None else "Use it now."
     return {"kind": look["verdict"], "headline": headline, "span": span,
             "margin": margin, "at_cap": look["at_cap"], "free_now": look["free_now"],
@@ -2131,6 +2268,29 @@ def set_ft_override(team_id, gameweek: int, count: Optional[int], _state=None) -
         data[key] = max(0, int(count))
     if _state is None:
         save_ft_overrides(data)
+
+
+def planned_chip(ctx, _state=None) -> Optional[Dict[str, str]]:
+    """``{"chip", "source"}``: the chip this gameweek is planned for, or None.
+
+    FPL's own answer (the authenticated squad's active chip, ``source="fpl"``)
+    beats what you stated here (``"stated"``). A stated chip you cannot play
+    this gameweek (spent, or its window not open) is ignored, never planned
+    for.
+    """
+    active = ctx.get("active_chip")
+    if active:
+        return {"chip": active, "source": "fpl"}
+    stated = chip_intent(ctx.get("team_id"), ctx.get("current_gw"), _state)
+    if stated and stated in ((ctx.get("chip_status") or {}).get("available") or []):
+        return {"chip": stated, "source": "stated"}
+    return None
+
+
+def plan_bench_weight_now(chip: Optional[Dict[str, str]]) -> Optional[float]:
+    """This gameweek's bench weight for the planner: full under Bench Boost,
+    otherwise None (the usual weight)."""
+    return _PLAN_BB_BENCH_WEIGHT if chip and chip.get("chip") == "bboost" else None
 
 
 def chip_view(chip_status: dict, current_gw: int) -> Dict[str, Any]:
@@ -2349,31 +2509,66 @@ def pending_rows(ctx) -> List[Dict[str, Any]]:
             for t in ctx["extra_local"]]
 
 
-def log_options(ctx) -> Dict[str, List[Dict[str, Any]]]:
+def log_options(ctx, a=None) -> Dict[str, List[Dict[str, Any]]]:
     """The log form's two lists: your fifteen, worst expected points first,
-    and every other player by position then price."""
+    and every other player, best projection first within a position.
+
+    Each option carries its ``position`` so the form can show only players
+    who can replace the one going out. It showed the first 300 of one list
+    sorted GK, DEF, MID, FWD -- and there are 77 goalkeepers and 223 defenders,
+    so no midfielder or forward could ever be logged. ``full_name`` is the
+    legal name, searched beside the label so a surname the display name drops
+    is still findable. ``proj`` is the engine's blend from ``a`` (the analysed
+    page) where given, else FPL's ``ep_next``.
+    """
     els, picks = ctx["elements_by_id"], ctx["picks"]
+    teams = {t["id"]: t["short_name"] for t in (ctx.get("bootstrap") or {}).get("teams", [])}
+    proj = {}
+    if a is not None:
+        frame = a.get("all_players")
+        if frame is not None and not frame.empty and "Player_ID" in frame.columns:
+            vals = numeric_col(frame, "Proj", np.nan)
+            proj = {int(i): float(v) for i, v in zip(frame["Player_ID"], vals)
+                    if pd.notna(i) and pd.notna(v)}
+
+    def _proj(el):
+        pid = int(el.get("id", 0) or 0)
+        return proj[pid] if pid in proj else float(el.get("ep_next") or 0)
+
+    def _base(el, pid):
+        etype = el.get("element_type")
+        return {"id": int(pid), "element_type": etype,
+                "position": POS_LABELS_BY_TYPE.get(etype, "?"),
+                "team": teams.get(el.get("team"), ""),
+                "full_name": " ".join(x for x in (el.get("first_name"), el.get("second_name")) if x),
+                "now_cost": int(el.get("now_cost", 0) or 0), "proj": round(_proj(el), 2)}
+
     squad_ids = {p["element"] for p in picks}
     outs = []
     for pick in picks:
         el = els.get(pick["element"], {})
-        ep = float(el.get("ep_next") or 0)
         name = to_display_name(el.get("first_name"), el.get("second_name"),
                                el.get("web_name")) or str(pick["element"])
-        cost = el.get("now_cost", 0)
-        outs.append({"label": f"{name} ({POS_LABELS_BY_TYPE.get(el.get('element_type'), '?')}, "
-                              f"£{cost/10:.1f}m, xPts: {ep:.1f})",
-                     "id": int(pick["element"]), "element_type": el.get("element_type", 3),
-                     "now_cost": cost, "ep_next": ep})
-    outs.sort(key=lambda o: o["ep_next"])
-    cands = sorted((e for e in els.values() if int(e["id"]) not in squad_ids),
-                   key=lambda e: (e.get("element_type", 9), -int(e.get("now_cost", 0) or 0)))
-    ins = [{"label": f"{to_display_name(e.get('first_name'), e.get('second_name'), e.get('web_name'))} "
-                     f"({POS_LABELS_BY_TYPE.get(e.get('element_type'), '?')}, "
-                     f"£{e.get('now_cost', 0)/10:.1f}m)",
-            "id": int(e["id"]), "element_type": e.get("element_type"),
-            "now_cost": e.get("now_cost", 0)} for e in cands]
-    return {"out": outs, "in": ins}
+        opt = _base(el, pick["element"])
+        selling = pick.get("selling_price")
+        opt["selling_price"] = int(selling if selling is not None else opt["now_cost"])
+        opt["ep_next"] = opt["proj"]
+        opt["label"] = (f"{name} ({opt['position']}, {opt['team']}, £{opt['now_cost']/10:.1f}m, "
+                        f"proj {opt['proj']:.1f})")
+        outs.append(opt)
+    outs.sort(key=lambda o: o["proj"])
+    ins = []
+    for e in els.values():
+        if int(e["id"]) in squad_ids:
+            continue
+        opt = _base(e, e["id"])
+        name = to_display_name(e.get("first_name"), e.get("second_name"), e.get("web_name"))
+        opt["label"] = (f"{name} ({opt['position']}, {opt['team']}, £{opt['now_cost']/10:.1f}m, "
+                        f"proj {opt['proj']:.1f})")
+        opt["available"] = e.get("status") in ("a", "d")
+        ins.append(opt)
+    ins.sort(key=lambda o: (o["element_type"] or 9, -o["proj"], -o["now_cost"]))
+    return {"out": outs, "in": ins, "bank": int(ctx.get("bank") or 0)}
 
 
 def log_transfer(ctx, out_id: int, in_id: int, _state=None, persist=None) -> tuple:

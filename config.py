@@ -235,6 +235,15 @@ def _parse_projection_weights(raw, default):
 # `ROTOWIRE_OMISSION_SHARE`, deliberately its own constant for exactly this
 # reason -- see there.
 _DEFAULT_PROJECTION_WEIGHTS = {"rotowire": 0.2, "ffp": 0.75, "fpl_ep": 0.05, "odds": 0.0}
+#: How much each gameweek of the Classic transfer plan counts, from this one
+#: forward (docs/design/classic.md, "A six-week plan, near weeks first").
+#: The first three follow FFP's measured accuracy by lead time (rank
+#: correlation 0.508 same week, 0.466 one out, 0.352 two out:
+#: projection-accuracy.md, "How far ahead is worth projecting"); later weeks
+#: keep falling at that rate (x0.75). A player bought now is still owned after
+#: week three, which a flat three-week window ignored.
+PLAN_WEEK_WEIGHTS = (1.0, 0.92, 0.69, 0.52, 0.39, 0.29)
+
 PROJECTION_SOURCE_WEIGHTS = _parse_projection_weights(
     os.getenv("FPL_PROJECTION_WEIGHTS"), _DEFAULT_PROJECTION_WEIGHTS
 )

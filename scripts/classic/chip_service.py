@@ -16,6 +16,7 @@ import pandas as pd
 import config
 from scripts.common import chips, h2h
 from scripts.common.classic_squad import get_squad_budget, resolve_classic_squad
+from scripts.common.display_names import display_of
 from scripts.common.data_validation import check_chip_definitions, check_chip_timing
 from scripts.common.error_helpers import get_logger
 from scripts.common.fixture_helpers import blank_and_double_clubs, club_fixture_counts
@@ -535,3 +536,193 @@ def validate(values, squad_df, matrix, bootstrap) -> None:
             _logger.info("chip timing: %s", issue)
     for issue in check_chip_definitions(bootstrap, known_chips=chips.KNOWN_CHIPS):
         _logger.log(40 if issue.severity == "error" else 20, "chip definitions: %s", issue)
+
+
+# ---------------------------------------------------------------------------
+# This gameweek, for the Transfers page
+# ---------------------------------------------------------------------------
+#: Chips the Transfers page times. Wildcard and Free Hit rebuild the squad and
+#: have their own optimizers; a transfer plan beside them means nothing.
+WEEK_CHIPS = (chips.CHIP_BBOOST, chips.CHIP_3XC)
+
+#: A bench player projected under this many points this gameweek is a wasted
+#: Bench Boost slot (injured, suspended, blank, or a declared non-starter).
+WASTED_SLOT_PTS = 1.0
+
+
+def _bench_ids(squad_df, matrix, gw) -> List:
+    """Index labels of the four players the best legal XI leaves on the bench."""
+    from scripts.common.optimization import best_xi_index
+    points = pd.to_numeric(matrix[gw], errors="coerce").fillna(0.0)
+    frame = pd.DataFrame({"Position": chips._positions(squad_df), "_p": points})
+    chosen = set(best_xi_index(frame, "_p") or [])
+    return [i for i in squad_df.index if i not in chosen]
+
+
+def bench_health(ctx, gw: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Bench players who would score (almost) nothing under Bench Boost, each
+    with the best affordable like-for-like replacement and what the swap adds
+    in a Bench Boost week (every one of the fifteen scores, so the gain is
+    simply his points minus the replacement's).
+
+    Affordability uses the selling price where FPL published one (an
+    authenticated squad), else the market price, which can overstate funds;
+    the Transfers page's log form refuses an unaffordable move with FPL's
+    reason either way.
+    """
+    gw = gw if gw is not None else ctx["current_gw"]
+    squad_df, matrix, pool = ctx.get("squad_df"), ctx.get("matrix"), ctx.get("pool")
+    if squad_df is None or squad_df.empty or matrix is None or gw not in matrix.columns:
+        return []
+    points_col = None
+    points = ctx.get("points")
+    if points is not None and gw in getattr(points, "columns", []):
+        points_col = pd.to_numeric(points[gw], errors="coerce")
+    bank = int((ctx["resolution"].as_picks_data().get("entry_history") or {}).get("bank", 0) or 0) \
+        if ctx.get("resolution") is not None else 0
+    owned = set(int(x) for x in squad_df["Player_ID"])
+    club_counts = squad_df["Team"].value_counts().to_dict()
+    pts_now = pd.to_numeric(matrix[gw], errors="coerce").fillna(0.0)
+    out = []
+    for idx in _bench_ids(squad_df, matrix, gw):
+        row = squad_df.loc[idx]
+        mine = float(pts_now.loc[idx])
+        if mine >= WASTED_SLOT_PTS:
+            continue
+        status = str(row.get("status") or "")
+        reason = {"i": "injured", "s": "suspended", "u": "unavailable", "n": "not in the squad"}.get(
+            status, f"projected {mine:.1f} pts")
+        sell = row.get("selling_price")
+        sell = row.get("now_cost") if sell is None or pd.isna(sell) else sell
+        budget = bank + int(sell or 0)
+        replacement = None
+        if pool is not None and not pool.empty:
+            cand = pool[(pool["Position"] == row["Position"])
+                        & ~pd.to_numeric(pool["Player_ID"], errors="coerce").isin(owned)
+                        & (pd.to_numeric(pool["now_cost"], errors="coerce") <= budget)].copy()
+            if "status" in cand.columns:
+                cand = cand[cand["status"].isin(["a", "d"])]
+            cand = cand[cand["Team"].map(lambda t: club_counts.get(t, 0) - (t == row["Team"]) < 3)]
+            ids = pd.to_numeric(cand["Player_ID"], errors="coerce")
+            cand["_gw"] = (ids.map(points_col) if points_col is not None else pd.Series(index=cand.index, dtype=float))
+            cand["_gw"] = cand["_gw"].fillna(numeric_proj(cand))
+            if not cand.empty:
+                best = cand.sort_values("_gw", ascending=False).iloc[0]
+                replacement = {"id": int(best["Player_ID"]), "name": display_of(best),
+                               "team": best.get("Team") or "", "price": float(best["now_cost"]) / 10,
+                               "points": round(float(best["_gw"]), 1),
+                               "gain": round(float(best["_gw"]) - mine, 1)}
+        out.append({"id": int(row["Player_ID"]), "name": display_of(row),
+                    "team": row.get("Team") or "", "position": row["Position"],
+                    "points": round(mine, 1), "reason": reason, "replacement": replacement})
+    return out
+
+
+def numeric_proj(frame) -> pd.Series:
+    """``Proj`` as numbers, 0 where missing."""
+    if "Proj" not in frame.columns:
+        return pd.Series(0.0, index=frame.index)
+    return pd.to_numeric(frame["Proj"], errors="coerce").fillna(0.0)
+
+
+def chip_week(ctx, planned: Optional[Dict[str, str]] = None,
+              league_id: Optional[int] = None) -> Dict[str, Any]:
+    """Bench Boost and Triple Captain for this gameweek: what each is worth
+    now, the best week left in its window, the head-to-head swing where a
+    league is scored head-to-head, and which bench slots would be wasted.
+
+    ``status`` is ``unknown`` (with a ``reason``) when there is no squad to
+    value a chip against -- never a reassuring "no chip worth playing".
+    """
+    gw = ctx.get("current_gw")
+    base = {"gameweek": gw, "planned": planned}
+    if ctx.get("status") != "ok":
+        return {**base, "status": "unknown",
+                "reason": {"no_team": "No Classic team is configured.",
+                           "no_squad": "Could not resolve your squad, so no chip can be valued.",
+                           "empty_squad": "Your squad resolved to no players."}.get(
+                    ctx.get("status"), "Could not value your chips.")}
+    status = ctx["chip_status"]
+    states = status.get("states") or {}
+    values = ctx["values"]
+    deltas, h2h_ctx = {}, {}
+    h2h_note = None
+    if league_id:
+        try:
+            deltas, h2h_ctx = h2h_deltas(ctx, values, league_id)
+        except Exception as exc:
+            _logger.warning("Head-to-head chip lane failed: %s", exc)
+            h2h_note = H2H_UNAVAILABLE
+    rows = []
+    for chip in WEEK_CHIPS:
+        state = states.get(chip)
+        per_gw = values.get(chip) or {}
+        playable = chip in (status.get("available") or [])
+        end = getattr(state, "expires_after", None)
+        window = {g: v for g, v in per_gw.items() if end is None or g <= end}
+        best = chips.best_week(window)
+        rows.append({
+            "chip": chip, "label": chips.CHIP_LABELS[chip], "color": chips.CHIP_COLORS[chip],
+            "playable": playable, "reason": None if playable else _not_playable(chip, status),
+            "now": per_gw.get(gw), "best_gw": best[0] if best else None,
+            "best": best[1] if best else None,
+            "gws_left": getattr(state, "gws_left", None), "expires_after": end,
+            "unpriced_after": (max(per_gw) if per_gw else None)
+                              if end is not None and per_gw and max(per_gw) < end else None,
+            "h2h_now": (deltas.get(chip) or {}).get(gw),
+        })
+    opp = h2h_ctx.get(gw)
+    h2h_now = None
+    if opp:
+        margin = opp["mine"] - opp["theirs"]
+        h2h_now = {"opponent": _opponent_name(league_id, opp["opponent"]), "mine": round(opp["mine"], 1),
+                   "theirs": round(opp["theirs"], 1), "margin": round(margin, 1),
+                   "p_win": chips.win_probability(margin, opp["sigma"])}
+    bench = bench_health(ctx, gw)
+    return {**base, "status": "ok", "rows": rows, "h2h": h2h_now, "h2h_note": h2h_note,
+            "bench": bench, "verdict": _week_verdict(rows, bench, h2h_now, gw),
+            "horizon_warning": ctx.get("horizon_warning"), "stale_note": ctx.get("stale_note"),
+            "cancel_note": CANCEL_NOTE}
+
+
+def _opponent_name(league_id, entry_id) -> str:
+    """The opponent's team name from the league's own match list, keyed on the
+    entry id (two managers can share a name)."""
+    from scripts.common.fpl_classic_api import get_all_h2h_league_matches
+    try:
+        for m in get_all_h2h_league_matches(league_id) or []:
+            for side in ("1", "2"):
+                if m.get(f"entry_{side}_entry") == entry_id and m.get(f"entry_{side}_name"):
+                    return str(m[f"entry_{side}_name"])
+    except Exception as exc:
+        _logger.warning("Could not name H2H opponent %s: %s", entry_id, exc)
+    return f"entry {entry_id}"
+
+
+def _week_verdict(rows, bench, h2h_now, gw) -> str:
+    """One line: whether this is the week for Bench Boost, and why."""
+    bb = next((r for r in rows if r["chip"] == chips.CHIP_BBOOST), None)
+    if bb is None or not bb["playable"]:
+        return "Bench Boost is not playable this gameweek" + (f": {bb['reason']}." if bb and bb["reason"] else ".")
+    if bb["now"] is None:
+        return "Bench Boost could not be valued for this gameweek."
+    fix = sum(b["replacement"]["gain"] for b in bench if b.get("replacement") and b["replacement"]["gain"] > 0)
+    parts = [f"Bench Boost is worth **{bb['now']:.1f} pts** in GW{gw}"]
+    if bb["best_gw"] is not None and bb["best_gw"] != gw and bb["best"] is not None:
+        parts.append(f"against {bb['best']:.1f} in GW{bb['best_gw']}, the best week left in its window")
+        lead = "Save it" if bb["best"] - bb["now"] >= MIN_INTERESTING_GAIN else "Close call"
+    else:
+        parts.append("and no later week in its window beats that")
+        lead = "Play it now"
+    text = f"**{lead}.** " + ", ".join(parts) + "."
+    if bb.get("unpriced_after"):
+        text += (f" Forecasts stop at GW{bb['unpriced_after']}, so the window's last "
+                 f"{bb['expires_after'] - bb['unpriced_after']} gameweek(s) are not valued.")
+    if bb["gws_left"] is not None:
+        text += f" {bb['gws_left']} gameweek{'s' if bb['gws_left'] != 1 else ''} left before it expires."
+    if fix > 0:
+        text += f" Fixing the bench first adds about **{fix:.1f} pts** to it."
+    if h2h_now and bb.get("h2h_now") is not None:
+        text += (f" Against {h2h_now['opponent']} (projected {h2h_now['margin']:+.1f}) it moves "
+                 f"your win chance by {bb['h2h_now'] * 100:+.0f} points.")
+    return text

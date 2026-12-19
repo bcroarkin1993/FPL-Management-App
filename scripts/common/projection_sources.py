@@ -1037,3 +1037,82 @@ def fetch_match_odds(api_key: Optional[str] = None) -> Optional[pd.DataFrame]:
     except Exception as e:
         _logger.warning("Error processing Odds API data: %s", str(e))
         return None
+
+
+# ---------------------------------------------------------------------------
+# A club-week FFP has inflated
+# ---------------------------------------------------------------------------
+#: A club-week whose single-fixture forecasts sit this many times above the
+#: same players' own forecasts in their other single-fixture weeks (club
+#: median) is not a fixture effect. Measured on the GW16 horizon (120
+#: club-weeks): the largest real swing was 1.50x (Ipswich GW20); FFP's
+#: Newcastle GW21 was 1.97x on one listed fixture (v Fulham, H) -- every
+#: Newcastle player doubled, a double gameweek that neither FFP's own fixture
+#: count nor FPL's fixture list has.
+CLUB_WEEK_OUTLIER_RATIO = 1.75
+
+#: Players at a club needed to call a club-week inflated: one player's spike
+#: is team news, not a data error.
+CLUB_WEEK_MIN_PLAYERS = 5
+
+#: Only regular starters are compared: a rotation player's forecast swings
+#: with his start chance, which is not what this is looking for.
+CLUB_WEEK_MIN_START = 60.0
+
+
+def inflated_club_weeks(df: Optional[pd.DataFrame],
+                        threshold: float = CLUB_WEEK_OUTLIER_RATIO) -> list:
+    """``[{"team", "gw", "ratio", "n"}]``: club-weeks whose single-fixture
+    forecasts are far above the same players' other weeks.
+
+    Ratio per player: his conditional forecast (`StartingPredicted`) that week
+    over his median across the horizon's single-fixture weeks; the club-week
+    ratio is the median over its regular starters. A double gameweek
+    (`Fixture_Count` > 1) is excluded on both sides: doubling there is real.
+    """
+    need = {"Team", "FFP_GW", "Player_ID", "StartingPredicted"}
+    if df is None or df.empty or not need <= set(df.columns):
+        return []
+    d = df.copy()
+    count = (pd.to_numeric(d["Fixture_Count"], errors="coerce").fillna(1)
+             if "Fixture_Count" in d.columns else pd.Series(1, index=d.index))
+    start = (pd.to_numeric(d["Start"], errors="coerce").fillna(0)
+             if "Start" in d.columns else pd.Series(100.0, index=d.index))
+    d["_sp"] = pd.to_numeric(d["StartingPredicted"], errors="coerce")
+    d = d[(count == 1) & (start >= CLUB_WEEK_MIN_START) & d["_sp"].notna()]
+    if d.empty:
+        return []
+    med = d.groupby("Player_ID")["_sp"].transform("median")
+    d["_ratio"] = d["_sp"] / med.where(med > 0.3)
+    d = d[d["_ratio"].notna()]
+    out = []
+    for (team, gw), grp in d.groupby(["Team", "FFP_GW"]):
+        if len(grp) < CLUB_WEEK_MIN_PLAYERS:
+            continue
+        ratio = float(grp["_ratio"].median())
+        if ratio >= threshold:
+            out.append({"team": team, "gw": int(gw), "ratio": round(ratio, 2), "n": int(len(grp))})
+    return out
+
+
+def damp_inflated_club_weeks(df: Optional[pd.DataFrame],
+                             threshold: float = CLUB_WEEK_OUTLIER_RATIO):
+    """``(df, damped)``: the horizon with each inflated club-week scaled back
+    to the club's players' own typical level (divided by its ratio), and the
+    list from :func:`inflated_club_weeks`.
+
+    Scaled rather than dropped: a dropped week reads as a blank and scores 0,
+    which inverts the error. Both point columns are scaled, so the basis
+    relation between them is kept. The archive keeps FFP's raw numbers; this
+    runs on the read path only.
+    """
+    damped = inflated_club_weeks(df, threshold)
+    if not damped:
+        return df, []
+    df = df.copy()
+    for item in damped:
+        rows = (df["Team"] == item["team"]) & (pd.to_numeric(df["FFP_GW"], errors="coerce") == item["gw"])
+        for col in ("StartingPredicted", "Predicted"):
+            if col in df.columns:
+                df.loc[rows, col] = pd.to_numeric(df.loc[rows, col], errors="coerce") / item["ratio"]
+    return df, damped

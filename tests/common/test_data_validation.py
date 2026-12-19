@@ -1196,8 +1196,10 @@ class TestCheckTransferPlan:
         plan = dict(self._good(), gain_net=60.0)
         assert _warnings(check_transfer_plan(plan))
 
-    def test_a_horizon_outside_one_to_three_is_an_error(self):
-        assert _errors(check_transfer_plan(dict(self._good(), horizon_gws=4.5)))
+    def test_a_horizon_outside_one_to_six_is_an_error(self):
+        # The two-week plan looks across FFP's six published gameweeks.
+        assert not _errors(check_transfer_plan(dict(self._good(), horizon_gws=6)))
+        assert _errors(check_transfer_plan(dict(self._good(), horizon_gws=7.5)))
         assert _errors(check_transfer_plan(dict(self._good(), horizon_gws=0.5)))
 
     def test_prices_in_tenths_are_an_error(self):
