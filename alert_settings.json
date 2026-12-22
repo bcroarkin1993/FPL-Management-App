@@ -11,7 +11,16 @@
         24,
         6,
         1
-      ]
+      ],
+      "escalation_windows": [
+        24,
+        12,
+        6,
+        3,
+        1,
+        0.5
+      ],
+      "min_claim_gain": 0.5
     },
     "classic": {
       "enabled": true,
@@ -39,13 +48,13 @@
   "transfer_alerts": {
     "enabled": false
   },
-  "alert_state": {
-    "season": "2026/27",
-    "last_rotowire_alert_gw": 16,
-    "last_ffp_alert_gw": 0
-  },
   "free_agent_alerts": {
     "enabled": true,
     "min_gain": 1.5
+  },
+  "alert_state": {
+    "season": "2026/27",
+    "last_rotowire_alert_gw": 17,
+    "last_ffp_alert_gw": 0
   }
 }
