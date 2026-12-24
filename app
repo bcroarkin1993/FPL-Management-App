@@ -7,6 +7,9 @@
 #   ./app check    offline tests, golden check, typecheck, web build
 #   ./app setup    venv + requirements, .env from .env.example, pre-push hook
 #
+#   The live copy (always on, also on your phone; deploy/live.sh):
+#   ./app live setup | ./app deploy | ./app rollback | ./app live | ./app open | ./app logs
+#
 # A shell script rather than a Makefile, because `make` fails in some shells
 # here on an xcrun arch mismatch.
 #
@@ -31,6 +34,8 @@ case "${1:-dev}" in
     ;;
   api) api ;;
   web) web ;;
+  live)     shift; exec deploy/live.sh "${@:-status}" ;;
+  deploy|rollback|open|logs) exec deploy/live.sh "$@" ;;
   legacy) echo "The Streamlit app was removed in Dec 2026 (after GW17). Run ./app for the React app." >&2; exit 2 ;;
   setup)
     python3.12 -m venv venv
@@ -44,5 +49,5 @@ case "${1:-dev}" in
     "$PY" scripts/golden_numbers.py --check
     (cd web && npx tsc --noEmit && npm run build)
     ;;
-  *) sed -n '2,10p' "$0"; exit 2 ;;
+  *) sed -n '2,13p' "$0"; exit 2 ;;
 esac

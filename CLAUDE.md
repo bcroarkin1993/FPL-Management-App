@@ -33,6 +33,11 @@ FastAPI; the legacy Streamlit app was removed after GW17 (Dec 2026).
 ./app                         # FastAPI on 127.0.0.1:8100 + React on :5180 (= ./app dev)
 ./app check                   # offline tests + golden check + tsc + web build
 
+# The live copy: always on, same private URL on this Mac and phone (docs/design/live-app.md)
+./app live setup              # one time: release, launchd service, tailscale serve :8445
+./app deploy                  # ship main to it after a merge (--ref <branch> to try one)
+./app live | open | logs | rollback
+
 # Run Discord waiver alerts (used by GitHub Actions)
 python -m scripts.common.waiver_alerts
 
@@ -85,7 +90,11 @@ web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
 - **"Could not check" is never an all-clear over HTTP**: unreadable standings are
   a 503 with a reason; a failed week is `available: false, reason`.
 - **Ports 8100 / 5180, strict.** Another local project holds 8000 and 5173; a
-  Vite server that drifts to the next port proxies to the wrong API.
+  Vite server that drifts to the next port proxies to the wrong API. The live
+  copy is 8110 (API + `web/dist` via `FPL_WEB_DIST`), tailnet `:8445`.
+- **The live copy symlinks local state files back to the working checkout**, so
+  write them in place: a temp-file + rename (or an unlink) on one of them forks
+  or loses the state. → `docs/design/live-app.md`
 - **web/** is Vite + React 19 + TS + Tailwind v4 + TanStack Query (one query per
   page section) + TanStack Table. `web/src/lib/colors.ts` ports
   `styled_tables.value_rgb` exactly; `web/src/lib/pages.ts` keeps the legacy
@@ -420,6 +429,7 @@ league data), so the baseline is per machine.
 | `docs/design/testing.md` | every `data_validation` check, golden harness, test layers | adding a check or a test layer |
 | `docs/design/decisions.md` | the decision ledger: yours vs the app's lineup vs hindsight, move scoring | `decision_ledger`, `decisions_service`, Gameweek Review decisions |
 | `docs/design/alerts.md` | Discord deadline reminders: catch-up windows, sent state, external trigger, heartbeat | `waiver_alerts`, `alert_state`, `fpl-notifications.yml` |
+| `docs/design/live-app.md` | the always-on copy: releases, shared state symlinks, launchd, tailscale serve | `deploy/live.sh`, writing a local state file, `FPL_WEB_DIST` |
 | `docs/design/react-migration.md` | full migration notes and caching | `api/`, `web/`, `memo` |
 | `docs/ROADMAP.md` | every roadmap row, open and completed | planning |
 

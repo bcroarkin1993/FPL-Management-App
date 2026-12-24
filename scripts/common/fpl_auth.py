@@ -112,7 +112,10 @@ def save_auth(cookie: str, bearer: Optional[str] = None) -> None:
 def clear_auth() -> None:
     """Delete the stored credential."""
     try:
-        AUTH_FILE.unlink()
+        # resolve(): in the live copy (deploy/live.sh) this path is a symlink to
+        # the working checkout's file. Unlinking the link would sign the live
+        # app out while the credential stayed on disk; delete what it names.
+        AUTH_FILE.resolve().unlink()
     except FileNotFoundError:
         pass
     except OSError:

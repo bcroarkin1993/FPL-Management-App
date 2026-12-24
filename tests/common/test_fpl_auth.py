@@ -56,6 +56,24 @@ class TestStorage:
         fpl_auth.clear_auth()
         assert not auth_file.exists()
 
+    def test_live_copy_symlink_writes_and_clears_the_real_file(self, tmp_path, monkeypatch):
+        """deploy/live.sh links the release's .fpl_auth.json to the working
+        checkout's, possibly before that file exists. Saving must create the
+        real file; clearing must delete it, not just the link."""
+        real = tmp_path / "work" / ".fpl_auth.json"
+        real.parent.mkdir()
+        link = tmp_path / "release" / ".fpl_auth.json"
+        link.parent.mkdir()
+        link.symlink_to(real)
+        monkeypatch.setattr(fpl_auth, "AUTH_FILE", link)
+        fpl_auth.save_auth("sessionid=xyz")
+        assert real.is_file() and fpl_auth.has_auth()
+        assert (real.stat().st_mode & 0o077) == 0
+        fpl_auth.clear_auth()
+        assert not real.exists()
+        assert link.is_symlink()  # the link survives, so the next save lands there too
+        fpl_auth.clear_auth()  # dangling link: still idempotent
+
     def test_never_writes_league_settings(self, auth_file, tmp_path):
         """A credential must not land in league_settings.json — that file holds
         non-secret IDs and this repo is public."""
