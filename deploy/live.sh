@@ -187,11 +187,17 @@ EOF
 }
 
 restart() {
+  local i
   if launchctl print "gui/$(uid)/$LABEL" >/dev/null 2>&1; then
     launchctl kickstart -k "gui/$(uid)/$LABEL"
-  else
-    launchctl bootstrap "gui/$(uid)" "$PLIST"
+    return
   fi
+  # A job still being torn down refuses bootstrap for a moment; retry briefly.
+  for i in 1 2 3 4 5; do
+    launchctl bootstrap "gui/$(uid)" "$PLIST" 2>/dev/null && return 0
+    sleep 1
+  done
+  die "launchctl could not load $PLIST"
 }
 
 # ── commands ────────────────────────────────────────────────────────────────
@@ -244,11 +250,11 @@ cmd_rollback() {
 
 cmd_setup() {  # [--ref <branch>]
   [[ -x "$TAILSCALE" ]] || die "Tailscale.app not found at $TAILSCALE."
-  cmd_deploy --force "$@"
+  # Write the plist first; the deploy loads it. (Booting it out and straight
+  # back in races: bootout is asynchronous, and bootstrap then fails with
+  # "5: Input/output error".)
   write_plist
-  launchctl bootout "gui/$(uid)/$LABEL" 2>/dev/null || true
-  launchctl bootstrap "gui/$(uid)" "$PLIST"
-  wait_ready || die "Service did not come up; see $LOG_DIR/api.log"
+  cmd_deploy --force "$@"
   # Tailnet only (serve, never funnel): reachable from your own devices, not
   # the internet. --bg persists across reboots; tailscaled renews the cert.
   "$TAILSCALE" serve --bg --https "$TS_PORT" "http://127.0.0.1:$PORT"
