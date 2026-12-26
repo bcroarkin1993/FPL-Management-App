@@ -54,7 +54,18 @@ export function OverviewTable({ rows, live }: { rows: FxRow[]; live: boolean }) 
     <span className="inline-block min-w-14 rounded-md px-2 py-1 text-sm font-bold text-white" style={{ background: colour }}>{v.toFixed(0)}%</span>
   );
   return (
-    <div className="overflow-hidden rounded-xl border border-border">
+    <>
+    {/* Phone: one card per match. Seven columns cannot fit 390px. */}
+    <div className="space-y-2 md:hidden" data-testid="fixtures-cards">
+      {rows.map((r, i) => (
+        <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-xl border border-border bg-panel px-3 py-2.5 text-center">
+          <div className="min-w-0"><div className="truncate text-sm font-semibold">{r.team1}</div>{score(r, 1)}</div>
+          <div className="flex flex-col items-center gap-1">{pct(r.pct1, r.colour1)}<span className="text-[10px] text-dim">vs</span>{pct(r.pct2, r.colour2)}</div>
+          <div className="min-w-0"><div className="truncate text-sm font-semibold">{r.team2}</div>{score(r, 2)}</div>
+        </div>
+      ))}
+    </div>
+    <div className="hidden overflow-hidden rounded-xl border border-border md:block">
       <table className="w-full text-sm">
         <thead className="bg-gradient-to-br from-[#37003c] to-[#5a0050] text-xs uppercase tracking-wide text-white">
           <tr>{["Team", live ? "Live / Proj" : "Proj", "Win %", "", "Win %", live ? "Live / Proj" : "Proj", "Team"].map((h, i) => <th key={i} className="px-2 py-3">{h}</th>)}</tr>
@@ -74,6 +85,7 @@ export function OverviewTable({ rows, live }: { rows: FxRow[]; live: boolean }) 
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
@@ -134,11 +146,11 @@ function PlayerCard({ p }: { p: FxCard }) {
   return (
     <div className={`mb-1 flex items-center justify-between rounded-md border-l-[3px] bg-[#15152a] px-3 py-2 ${p.status === "played" ? "border-accent-alt" : "border-[#555]"} ${p.status === "dnp" ? "opacity-60" : ""}`}>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-semibold">{p.name}
-          {p.captain && <span className="ml-2 rounded bg-[#4a3d10] px-1.5 py-0.5 text-[9px] font-semibold text-[#ffd666]">C</span>}
-          {badge && <span className={`ml-2 rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase ${badge[1]}`}>{badge[0]}</span>}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm font-semibold"><span className="min-w-0 truncate">{p.name}</span>
+          {p.captain && <span className="rounded bg-[#4a3d10] px-1.5 py-0.5 text-[9px] font-semibold text-[#ffd666]">C</span>}
+          {badge && <span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase ${badge[1]}`}>{badge[0]}</span>}
           {p.xiOut && p.xiOut.length > 0 && (
-            <span className="ml-1.5 rounded-lg bg-[#4a3d10] px-1.5 text-[10px] font-bold text-[#ffd666]"
+            <span className="rounded-lg bg-[#4a3d10] px-1.5 text-[10px] font-bold text-[#ffd666]"
               title={`${p.xiOut.join(" and ")} ${p.xiOut.length > 1 ? "leave" : "leaves"} him out of the XI; another source names him, so the projection defers to FFP's start probability.`}>XI?</span>
           )}
         </div>
@@ -214,7 +226,7 @@ export function Differentials({ names, diffs, captain, caption }: {
           </div>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {([[names[0], diffs[0]], [names[1], diffs[1]]] as const).map(([name, list]) => (
           <div key={name} className="card">
             <div className="mb-2 font-semibold text-accent">{name}</div>

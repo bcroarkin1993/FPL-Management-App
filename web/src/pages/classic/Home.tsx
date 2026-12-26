@@ -111,7 +111,7 @@ function LeagueView({
   return (
     <>
       {/* The top band: one grid, so the cards stretch to each other. */}
-      <div className={`grid items-stretch gap-4 ${hasTeam ? "grid-cols-[1fr_1fr_2fr]" : "grid-cols-[1fr_2fr]"}`}>
+      <div className={`grid items-stretch gap-4 ${hasTeam ? "grid-cols-2 md:grid-cols-[1fr_1fr_2fr]" : "grid-cols-1 md:grid-cols-[1fr_2fr]"}`}>
         <div className="flex flex-col gap-2">
           <select
             value={leagueId}
@@ -131,7 +131,7 @@ function LeagueView({
             <QueryState q={meQ}>{(d) => (d.team ? <TeamCard team={d.team} /> : null)}</QueryState>
           </div>
         )}
-        <div className="flex flex-col">
+        <div className="flex flex-col max-md:col-span-full">
           {weekQ.isPending ? <Skeleton label="Checking your week…" /> : <QueryState q={weekQ}>{(w) => <WeekCard week={w} />}</QueryState>}
         </div>
       </div>
@@ -448,7 +448,7 @@ function SeasonRecords({ leagueId }: { leagueId: number }) {
     <section>
       <hr className="mb-6 border-border" />
       <SectionTitle>Season Records</SectionTitle>
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {q.data.records.map((r) => (
           <div key={r.title} className="card">
             <div className="eyebrow">{r.title}</div>

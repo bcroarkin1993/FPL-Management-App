@@ -405,7 +405,7 @@ function Run({ d }: { d: PlayerDetail }) {
   const max = Math.max(...weeks.map((w) => Math.max(w.points ?? 0, w.if_starts ?? 0)), 1);
   return (
     <>
-      <div className="grid grid-cols-6 gap-2 sm:gap-3">
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-3">
         {weeks.map((w) => {
           const fdr = w.difficulty != null ? fdrColours(w.difficulty) : null;
           return (

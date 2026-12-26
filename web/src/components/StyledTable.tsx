@@ -108,6 +108,12 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
     const dir = opts.negative?.includes(c) ? "negative" : "positive";
     return valueRgb(v, lo, hi, dir) ?? undefined;
   };
+  // Phone (docs/design/mobile.md): the first column -- the player or team the
+  // row is about -- stays in sight while the stats scroll sideways. A sticky
+  // cell needs an opaque background, so the striped rows' translucent panel is
+  // given as its solid equivalent over the page ground.
+  const first = visible[0];
+  const pin = (c: string) => (c === first ? "max-md:sticky max-md:left-0 max-md:z-[1]" : "");
   const align = (c: string) => (opts.left?.includes(c) || c === "Player" || c === "Team" || c === "Manager" ? "text-left" : "text-center");
 
   return (
@@ -120,7 +126,7 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
                 <th
                   key={h.id}
                   onClick={h.column.getToggleSortingHandler()}
-                  className={`select-none border-b border-border px-3 py-2 align-bottom font-semibold leading-tight text-accent-alt ${align(h.id)} ${h.column.getCanSort() ? "cursor-pointer" : ""}`}
+                  className={`select-none border-b border-border bg-panel-2 px-3 py-2 align-bottom font-semibold leading-tight text-accent-alt max-md:px-2 max-md:text-[13px] ${pin(h.id)} ${align(h.id)} ${h.column.getCanSort() ? "cursor-pointer" : ""}`}
                 >
                   {opts.help?.[h.id]
                     ? <span title={opts.help[h.id]} className="cursor-help underline decoration-dotted underline-offset-4">{flexRender(h.column.columnDef.header, h.getContext())}</span>
@@ -141,7 +147,7 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
               {r.getVisibleCells().map((cell) => (
                 <td
                   key={cell.id}
-                  className={`whitespace-nowrap border-b border-rule px-3 py-1.5 ${align(cell.column.id)}`}
+                  className={`whitespace-nowrap border-b border-rule px-3 py-1.5 max-md:px-2 max-md:text-[13px] ${pin(cell.column.id)} ${cell.column.id === first ? (opts.highlight?.(r.original) ? "max-md:bg-[#123329]" : i % 2 ? "max-md:bg-[#151625]" : "max-md:bg-panel") : ""} ${align(cell.column.id)}`}
                   style={{ color: colour(cell.column.id, cell.getValue() as Cell, r.original) }}
                 >
                   {flexRender(cell.column.columnDef.cell, cell.getContext())}

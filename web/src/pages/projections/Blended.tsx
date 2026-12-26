@@ -96,7 +96,7 @@ function Board({ d }: { d: Extract<Blended, { status: "ok" }> }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {d.tiles.map((t) => (
           <TileCard key={t.label} t={t} />
         ))}
@@ -247,7 +247,7 @@ function BoardCharts({ charts, boardSize, shown }: { charts: Extract<Blended, { 
   return (
     <section>
       <h5 className="mb-2 mt-4 font-semibold">What the table cannot say</h5>
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div>
           <div className="font-semibold">Where the two sources disagree</div>
           <Caption>

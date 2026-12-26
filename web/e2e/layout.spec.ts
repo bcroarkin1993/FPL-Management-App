@@ -13,11 +13,7 @@ import { DASHBOARD, SETTINGS_NAV, navFor } from "../src/lib/pages";
  *  page by page (plan phase 4). A listed page that has stopped overflowing
  *  fails too, so the list cannot go stale. */
 const KNOWN_WIDE = new Set<string>([
-  // Measured 26 Dec 2026, after the phone shell (phase 1).
-  "/fpl", "/fpl/availability", "/fpl/prices",
-  "/projections",
-  "/draft", "/draft/fixtures", "/draft/waivers", "/draft/team", "/draft/league", "/draft/wrapped",
-  "/classic", "/classic/fixtures", "/classic/team", "/classic/league",
+  // Emptied 26 Dec 2026 (phases 2-4). Add a page here only with a reason.
 ]);
 
 const ROUTES = [...new Set([
@@ -79,6 +75,7 @@ for (const route of ROUTES) {
     const offenders = await page.evaluate(outsideViewport, page.viewportSize()!.width);
     const wide = offenders.length > 0;
     if (phone && KNOWN_WIDE.has(route)) {
+      if (wide) console.log(`KNOWN_WIDE ${route}:\n  ${offenders.join("\n  ")}`);
       expect(wide, `${route} no longer overflows: take it off KNOWN_WIDE`).toBe(true);
     } else {
       expect(offenders, `${route} has content past the screen edge`).toEqual([]);

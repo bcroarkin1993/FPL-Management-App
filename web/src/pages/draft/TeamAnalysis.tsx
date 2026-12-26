@@ -69,7 +69,7 @@ function Body({ team, gameweek }: { team: string; gameweek: number }) {
           <SectionTitle>Head-to-head</SectionTitle>
           {!p.h2h ? <Caption>No head-to-head results yet.</Caption> : (
             <>
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 <Stat label="Wins" value={p.h2h.wins} />
                 <Stat label="Draws" value={p.h2h.draws} colour="#9ca3af" />
                 <Stat label="Losses" value={p.h2h.losses} colour="#f87171" />

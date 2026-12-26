@@ -54,7 +54,7 @@ function WindowBar({ p, set, clubs, toggle }: {
         <summary className="cursor-pointer rounded border border-border px-3 py-1.5 text-muted">
           Clubs: <span className="text-text">{clubs.length ? clubs.join(", ") : "all"}</span>
         </summary>
-        <div className="absolute z-20 mt-1 grid w-80 grid-cols-2 gap-x-3 gap-y-0.5 rounded-lg border border-border bg-panel p-3">
+        <div className="absolute z-20 mt-1 grid w-80 max-md:fixed max-md:inset-x-3 max-md:w-auto grid-cols-2 gap-x-3 gap-y-0.5 rounded-lg border border-border bg-panel p-3">
           {p.all_clubs.map((c) => (
             <label key={c} className="flex items-center gap-1.5">
               <input type="checkbox" checked={clubs.includes(c)} onChange={() => toggle(c)} /> {c}

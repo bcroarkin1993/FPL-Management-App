@@ -115,7 +115,7 @@ function DetailView({ index, auto }: { index: number; auto: boolean }) {
       <WinBar name1={names[0]} name2={names[1]} p={d.p_team1} />
       {d.subs.length > 0 && <Notice kind="info" text={"**Auto-subs:** " + d.subs.join(" | ")} />}
       <SectionTitle>Team Lineups</SectionTitle>
-      <div className="grid grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {[t1, t2].map((t) => (
           <div key={t.display_name} className="space-y-3">
             <ScoreCard title={t.display_name} isLive={d.is_live} live={t.live} score={t.score} preMatch={t.pre_match}

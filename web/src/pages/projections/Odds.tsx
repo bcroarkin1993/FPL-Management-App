@@ -145,7 +145,7 @@ export function MatchesView() {
               {d.groups.map((g, gi) => (
                 <section key={gi} className="mt-4">
                   <h4 className="mb-2 text-lg font-semibold">{g.gameweek != null ? `GW${g.gameweek} Match Odds` : "Match Odds"}</h4>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {g.matches.map((m, i) => (
                       <MatchCard key={i} m={m} />
                     ))}

@@ -30,13 +30,13 @@ export default function ProjectionsHub() {
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold">Projections Hub</h1>
           <p className="text-sm text-muted">What every player is worth this week, and how much to believe it.</p>
         </div>
-        <div className="flex items-center gap-2">
-        <PlayerSearch className="w-72" />
+        <div className="flex items-center gap-2 max-md:w-full">
+        <PlayerSearch className="w-72 max-md:w-auto max-md:flex-1" />
         <button
           onClick={() => qc.invalidateQueries({ queryKey: ["hub"] })}
           className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm text-muted hover:text-text"

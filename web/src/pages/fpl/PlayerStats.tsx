@@ -67,7 +67,7 @@ function TeamPicker({ teams, value, onChange, label = "Teams" }: { teams: string
   return (
     <details className="relative text-xs">
       <summary className="cursor-pointer rounded border border-border px-3 py-1.5 text-muted">{label}: <span className="text-text">{value.length ? `${value.length} selected` : "all"}</span></summary>
-      <div className="absolute z-20 mt-1 grid w-80 grid-cols-2 gap-x-3 gap-y-0.5 rounded-lg border border-border bg-panel p-3">
+      <div className="absolute z-20 mt-1 grid w-80 max-md:fixed max-md:inset-x-3 max-md:w-auto grid-cols-2 gap-x-3 gap-y-0.5 rounded-lg border border-border bg-panel p-3">
         {teams.map((t) => (
           <label key={t} className="flex items-center gap-1.5">
             <input type="checkbox" checked={value.includes(t)} onChange={() => onChange(value.includes(t) ? value.filter((x) => x !== t) : [...value, t])} /> {t}

@@ -76,12 +76,12 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="inline-flex rounded-lg border border-border bg-panel p-0.5 text-sm">
+    <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-border bg-panel p-0.5 text-sm [scrollbar-width:none]">
       {options.map((o) => (
         <button
           key={o}
           onClick={() => onChange(o)}
-          className={`rounded-md px-3 py-1 ${o === value ? "bg-panel-2 text-accent" : "text-muted hover:text-text"}`}
+          className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1 max-md:py-1.5 ${o === value ? "bg-panel-2 text-accent" : "text-muted hover:text-text"}`}
         >
           {o}
         </button>

@@ -56,7 +56,7 @@ function Form({ c }: { c: Context }) {
     <>
       {c.chip_note && <Message m={c.chip_note} />}
       <SectionTitle>Settings</SectionTitle>
-      <div className="grid grid-cols-3 gap-6 text-sm">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
         <label className="flex flex-col gap-1">
           <span className="text-xs text-muted">Total Budget (£m)</span>
           <input type="number" min={80} max={120} step={0.1} value={s.budget} onChange={(e) => set({ budget: Number(e.target.value) })}
@@ -78,7 +78,7 @@ function Form({ c }: { c: Context }) {
       </div>
       <details className="rounded-lg border border-border px-3 py-2 text-sm">
         <summary className="cursor-pointer">Player Filters</summary>
-        <div className="mt-2 grid grid-cols-2 gap-6">
+        <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-6">
           <label className="flex items-center gap-2" title="Filter out players with injury news or low chance of playing">
             <input type="checkbox" checked={s.exclude_injured} onChange={(e) => set({ exclude_injured: e.target.checked })} /> Exclude injured/doubtful players
           </label>
@@ -113,7 +113,7 @@ function Results({ s }: { s: Settings }) {
         <>
           <Notice kind="success" text="Optimization complete!" />
           <SectionTitle>Projected Score</SectionTitle>
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Card label="Starting XI Points" value={r.starter_points!.toFixed(1)} />
             <Card label="With Captain Bonus" value={r.with_captain!.toFixed(1)} />
             <Card label="Total Cost" value={r.total_cost!} color="#e0e0e0" />

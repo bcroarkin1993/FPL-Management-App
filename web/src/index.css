@@ -63,3 +63,14 @@ body {
   /* iOS zooms into any input under 16px; this keeps the page still. */
   input, select, textarea { font-size: 16px; }
 }
+/* In the base layer, so any min-w-* utility still wins: unlayered, this
+   outranked them and collapsed fixed label columns into the text beside them. */
+@layer base {
+  @media (max-width: 767px) {
+    /* A grid track is `minmax(auto, 1fr)`: without this, a cell holding a wide
+       table grows the track to the table's full width, and the page overflows
+       instead of the table scrolling in its own box. Phone only, so the laptop
+       layout cannot move. */
+    main .grid > *, main .flex > * { min-width: 0; }
+  }
+}

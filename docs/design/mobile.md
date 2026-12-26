@@ -22,6 +22,34 @@ phases: https://claude.ai/artifact/LK5egHpWJzQqv7SG6uxV6H (Dec 2026).
   icons and the Apple meta tags in `index.html`. The live copy serves them as
   root files (`api/app.py` `_mount_web_build`).
 
+## Pages (phases 2–4, 26 Dec 2026)
+
+- **The phone grid rule** (`index.css`): on a phone, every grid and flex child
+  in `main` gets `min-width: 0`. Without it a grid track grows to fit a wide
+  table, and the page overflows instead of the table scrolling in its box.
+  **It lives in `@layer base`.** Unlayered, it outranked every `min-w-*`
+  utility (unlayered CSS beats Tailwind's layers regardless of specificity) and
+  collapsed the fixed label columns of the My Week list into their text.
+- **The rule stops the overflow but can squash.** A three-column grid of cards
+  fits 390px only as three slivers. Side-by-side panels are therefore
+  `grid-cols-1 md:grid-cols-N`; rows of 4–5 stat tiles go to 2–3 per row; the
+  Home pages put League + Team side by side with Your week full width. **The
+  check cannot see squashing, only overflow, so look at the screenshots.**
+- `StyledTable`: on a phone the first column is sticky (with an opaque
+  background, the solid equivalent of the striped rows) and cells are tighter.
+- `Segmented` (34 uses): a strip that scrolls sideways when it does not fit.
+- `OverviewTable` (the fixtures matchups): one card per match on a phone, since
+  seven columns cannot fit.
+- `Chart`: on a phone (`usePhone`, the only JS breakpoint) the title is drawn
+  as text above the plot, because Plotly cannot wrap it and a long title ran
+  off the screen. Height drops to 70% (min 240), margins and type are tighter,
+  the legend is horizontal and the modebar is off.
+- Checkbox dropdowns anchored to a button are pinned to the screen width on a
+  phone.
+
+Still open from the plan: per-table "key columns" with a More columns toggle,
+and tap-to-open column help (hover only today).
+
 ## The check (`./app mobile-check`)
 
 Playwright, dev-only, against an app that is already up (`./app`, or
@@ -37,6 +65,7 @@ passed every page that way while Draft Home was visibly cut off. The check also
 counts content clipped by a parent, which `scrollWidth` cannot see. Content
 inside a box that scrolls sideways on purpose (a table) is allowed.
 
-`KNOWN_WIDE` lists the pages that still overflow at phone width: 14 on
-26 Dec 2026. Phases 2–4 empty it. A listed page that stops overflowing fails
+`KNOWN_WIDE` lists the pages that still overflow at phone width. It held 14
+after phase 1 and was emptied by phases 2–4 on 26 Dec 2026; add a page only
+with a reason. A listed page that stops overflowing fails
 the check, so the list stays honest.

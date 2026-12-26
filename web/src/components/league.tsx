@@ -231,7 +231,7 @@ export function H2HGridView({ g }: { g: H2HGrid }) {
                   if (row === col) return <td key={col} className="bg-[#111] px-2 py-1.5 text-center text-muted">·</td>;
                   if (!c || !c.games) return <td key={col} className="px-2 py-1.5 text-center text-muted">—</td>;
                   return <td key={col} title={`${row} v ${col}: ${c.w}W ${c.d}D ${c.l}L over ${c.games}, averaging ${(c.pf / c.games).toFixed(1)}–${(c.pa / c.games).toFixed(1)}`}
-                    className="px-2 py-1.5 text-center font-semibold tabular-nums" style={{ background: divergingFill(value(c), mid, up, down), color: fillText(value(c), mid, up, down) }}>{text(c)}</td>;
+                    className="whitespace-nowrap px-2 py-1.5 text-center font-semibold tabular-nums" style={{ background: divergingFill(value(c), mid, up, down), color: fillText(value(c), mid, up, down) }}>{text(c)}</td>;
                 })}
                 <td className="border-l-2 border-border px-3 py-1.5 text-center font-bold tabular-nums" style={{ background: divergingFill(value(all[row]!), allMid, allUp, allDown), color: fillText(value(all[row]!), allMid, allUp, allDown) }}>{text(all[row]!)}</td>
               </tr>

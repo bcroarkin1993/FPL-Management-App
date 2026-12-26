@@ -140,7 +140,7 @@ function Verdicts({ r }: { r: Extract<Report, { empty: false }> }) {
   return (
     <section>
       <SectionTitle>The short version</SectionTitle>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {r.verdicts.map((v) =>
           !v.best ? (
             <Notice key={v.question} kind="info" text={v.note || "Not scoreable yet."} />

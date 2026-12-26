@@ -50,7 +50,7 @@ export default function ClassicFixtures() {
   const live = lq.data?.is_live ?? false;
   return (
     <div className="mx-auto max-w-[1400px] space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-3xl font-bold">{live ? "🔴 " : ""}Classic League Fixture Projections</h1>
         <div className="flex items-center gap-3 text-sm">
           {live && (
@@ -167,7 +167,7 @@ function DetailView({ leagueId, index, auto }: { leagueId: number; index: number
       <WinBar name1={names[0]} name2={names[1]} p={d.p_team1} />
       {d.subs.length > 0 && <Notice kind="info" text={"**Auto-subs:** " + d.subs.join(" | ")} />}
       <SectionTitle>Team Lineups</SectionTitle>
-      <div className="grid grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {[t1, t2].map((t) => (
           <div key={t.name} className="space-y-3">
             <ScoreCard title={title(t)} isLive={d.is_live} live={t.live} score={t.score} preMatch={t.pre_match} label="Projected Points" />

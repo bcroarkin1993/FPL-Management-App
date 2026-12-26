@@ -73,7 +73,7 @@ export default function DraftHome() {
         <Notice kind="warning" text={(leagueQ.error as Error).message} />
       ) : (
         <>
-          <div className={`grid items-stretch gap-4 ${hasTeam ? "grid-cols-[1fr_1fr_2fr]" : "grid-cols-[1fr_2fr]"}`}>
+          <div className={`grid items-stretch gap-4 ${hasTeam ? "grid-cols-2 md:grid-cols-[1fr_1fr_2fr]" : "grid-cols-1 md:grid-cols-[1fr_2fr]"}`}>
             <div className="flex flex-col">
               {leagueQ.data ? <LeagueCard league={leagueQ.data} /> : <Skeleton label="Loading league…" />}
             </div>
@@ -82,7 +82,7 @@ export default function DraftHome() {
                 <TeamCard team={meQ.data!.team!} />
               </div>
             )}
-            <div className="flex flex-col">
+            <div className="flex flex-col max-md:col-span-full">
               {weekQ.isPending ? <Skeleton label="Checking your week…" /> : <QueryState q={weekQ}>{(w) => <WeekCard week={w} />}</QueryState>}
             </div>
           </div>
@@ -243,7 +243,7 @@ function LeagueTab({ league }: { league: DraftLeague }) {
         )}
       </section>
 
-      <section className="grid grid-cols-2 gap-6">
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div>
           <h4 className="mb-2 font-semibold">🔮 Season Odds</h4>
           <SeasonOdds url="/api/draft/odds" queryKey={["draft", "odds"]} />

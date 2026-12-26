@@ -61,7 +61,7 @@ function Form({ c }: { c: Context }) {
     <>
       {c.chip_note && <Message m={c.chip_note} />}
       <SectionTitle>Settings</SectionTitle>
-      <div className="grid grid-cols-3 gap-6 text-sm">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
         <label className="flex flex-col gap-1">
           <span className="text-xs text-muted">Total Budget (£m)</span>
           <input type="number" min={80} max={120} step={0.1} value={s.budget} onChange={(e) => set({ budget: Number(e.target.value) })}
@@ -81,7 +81,7 @@ function Form({ c }: { c: Context }) {
       </div>
       <details className="rounded-lg border border-border px-3 py-2 text-sm">
         <summary className="cursor-pointer">Advanced Settings</summary>
-        <div className="mt-2 grid grid-cols-2 gap-6">
+        <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-6">
           <label className="flex flex-col text-xs text-muted" title="The XI is picked each gameweek, so a bench player already counts in the weeks he starts. This is how much his points count in the weeks he is benched — cover for a starter who does not play.">
             Auto-sub insurance <span className="text-text">{s.bench_weight.toFixed(2)}</span>
             <input type="range" min={0} max={0.3} step={0.05} value={s.bench_weight}
@@ -89,7 +89,7 @@ function Form({ c }: { c: Context }) {
           </label>
         </div>
         <div className="mt-3 text-xs font-semibold text-muted">Player Filters</div>
-        <div className="mt-1 grid grid-cols-2 gap-6">
+        <div className="mt-1 grid grid-cols-1 md:grid-cols-2 gap-6">
           <label className="flex items-center gap-2" title="Filter out players with injury news or low chance of playing">
             <input type="checkbox" checked={s.exclude_injured} onChange={(e) => set({ exclude_injured: e.target.checked })} /> Exclude injured/doubtful players
           </label>
@@ -127,7 +127,7 @@ function Results({ s }: { s: Settings }) {
         <>
           <Notice kind="success" text="Optimization complete!" />
           <SectionTitle>Projected Score</SectionTitle>
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Card label="Starting XI Points" value={r.starter_points!.toFixed(1)} />
             <Card label="Captain Bonus" value={`+${r.cap_bonus!.toFixed(1)}`} />
             <Card label="Left on the Bench" value={r.bench_points!.toFixed(1)} color="#e0e0e0" />

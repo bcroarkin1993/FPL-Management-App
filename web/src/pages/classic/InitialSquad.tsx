@@ -81,7 +81,7 @@ function Form({ d }: { d: Defaults }) {
   return (
     <>
       <SectionTitle>Settings</SectionTitle>
-      <div className="grid grid-cols-3 gap-6 text-sm">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
         <label className="flex flex-col gap-1">
           <span className="text-xs text-muted">Total Budget (£m)</span>
           <input type="number" min={80} max={120} step={0.1} value={s.budget} onChange={(e) => set({ budget: Number(e.target.value) })} className={input} />
@@ -101,7 +101,7 @@ function Form({ d }: { d: Defaults }) {
       <details className="rounded-lg border border-border px-3 py-2 text-sm">
         <summary className="cursor-pointer">Advanced — Scoring Weights & Filters</summary>
         <Caption>One trade-off: season-long quality versus a fast start. Defaults to {d.w_season}/{d.w_opening} — a season-opening squad is a hold-for-many-weeks decision, so pedigree should lead.</Caption>
-        <div className="mt-2 grid grid-cols-2 gap-6">
+        <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-6">
           <label className="flex flex-col text-xs text-muted" title="Rotowire's season-long Top 400 — value over all 38 gameweeks.">
             Season-Long Weight (%) <span className="text-text">{s.w_season}</span>
             <input type="range" min={0} max={100} step={5} value={s.w_season} onChange={(e) => set({ w_season: Number(e.target.value) })} className="accent-[#ff4757]" />
@@ -121,7 +121,7 @@ function Form({ d }: { d: Defaults }) {
         <label className="mt-1 flex items-center gap-2" title="Skip players in neither the season rankings nor the GW1 table — no evidence they will ever score.">
           <input type="checkbox" checked={s.exclude_dead_weight} onChange={(e) => set({ exclude_dead_weight: e.target.checked })} /> Avoid players with no points appeal
         </label>
-        <div className="mt-1 grid grid-cols-2 gap-6">
+        <div className="mt-1 grid grid-cols-1 md:grid-cols-2 gap-6">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={s.exclude_injured} onChange={(e) => set({ exclude_injured: e.target.checked })} /> Exclude injured/doubtful players
           </label>
@@ -180,7 +180,7 @@ function Results({ s }: { s: Settings }) {
           <Notice kind="success" text="Squad built!" />
           {(r.issues ?? []).map((t, i) => <Notice key={i} kind="warning" text={t} />)}
           <SectionTitle>Squad Summary</SectionTitle>
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Card label="Starting XI" value={`${r.xi_exp_pts!.toFixed(1)} pts/GW`} />
             <Card label="Captain" value={r.captain!} color="#f0c419" />
             <Card label="Total Cost" value={r.total_cost!} color="#e0e0e0" />
