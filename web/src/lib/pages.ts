@@ -170,3 +170,18 @@ export function counterpart(path: string, to: Format): string {
   const here = all(from).find((i) => i.path === path);
   return all(to).find((i) => i.label === here?.label)?.path ?? (to === "draft" ? "/draft" : "/classic");
 }
+
+/** The heading the phone's top bar shows for a path: the nav item's label,
+ *  with Player pages under the Hub. */
+export function pageTitle(path: string): string {
+  if (path.startsWith("/projections/player/")) return "Player";
+  if (path === DASHBOARD.path) return DASHBOARD.label;
+  const f = formatOf(path);
+  for (const fmt of (f ? [f] : ["draft", "classic"]) as Format[]) {
+    for (const g of navFor(fmt)) {
+      const hit = g.items.find((i) => i.path === path);
+      if (hit) return f && hit.label === "Home" ? `${fmt === "draft" ? "Draft" : "Classic"} Home` : hit.label;
+    }
+  }
+  return SETTINGS_NAV.find((i) => i.path === path)?.label ?? "FPL Management";
+}

@@ -54,3 +54,12 @@ body {
   letter-spacing: 0.9px;
   margin-bottom: 6px;
 }
+
+/* Phone layout (docs/design/mobile.md): bars clear the notch and the home
+   indicator. env() is 0 everywhere else, so these are no-ops on a laptop. */
+.safe-top { padding-top: env(safe-area-inset-top); }
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+@media (max-width: 767px) {
+  /* iOS zooms into any input under 16px; this keeps the page still. */
+  input, select, textarea { font-size: 16px; }
+}

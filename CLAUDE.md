@@ -37,6 +37,7 @@ FastAPI; the legacy Streamlit app was removed after GW17 (Dec 2026).
 ./app live setup              # one time: release, launchd service, tailscale serve :8445
 ./app deploy                  # ship main to it after a merge (--ref <branch> to try one)
 ./app live | open | logs | rollback
+./app mobile-check            # every page at 390px + 1440px (Playwright; app must be up)
 
 # Run Discord waiver alerts (used by GitHub Actions)
 python -m scripts.common.waiver_alerts
@@ -100,6 +101,10 @@ web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
   `styled_tables.value_rgb` exactly; `web/src/lib/pages.ts` keeps the legacy
   section/page labels, which My Week items name their fix by (`routeFor`).
   Shared across formats: `api/routers/_shared.py` and `web/src/components/home.tsx`.
+- **Phone layout is by width, not device** (`md`, 768px): the sidebar becomes a top
+  bar + drawer + bottom tabs; laptop layout is unchanged. A page change must pass
+  `./app mobile-check`, whose overflow is measured against the device width (a
+  phone zooms out to fit, hiding overflow from `innerWidth`). → `docs/design/mobile.md`
 - **Services emit plain text** (`—`, `**bold**`), never HTML entities; React
   prints strings as text.
 - **Ranks travel with the data**: the Hub's `#` / `Pos RK` come from the service,
@@ -429,6 +434,7 @@ league data), so the baseline is per machine.
 | `docs/design/testing.md` | every `data_validation` check, golden harness, test layers | adding a check or a test layer |
 | `docs/design/decisions.md` | the decision ledger: yours vs the app's lineup vs hindsight, move scoring | `decision_ledger`, `decisions_service`, Gameweek Review decisions |
 | `docs/design/alerts.md` | Discord deadline reminders: catch-up windows, sent state, external trigger, heartbeat | `waiver_alerts`, `alert_state`, `fpl-notifications.yml` |
+| `docs/design/mobile.md` | phone layout: shell, tabs, home-screen app, the Playwright width check | `Layout.tsx`, any page's layout |
 | `docs/design/live-app.md` | the always-on copy: releases, shared state symlinks, launchd, tailscale serve | `deploy/live.sh`, writing a local state file, `FPL_WEB_DIST` |
 | `docs/design/react-migration.md` | full migration notes and caching | `api/`, `web/`, `memo` |
 | `docs/ROADMAP.md` | every roadmap row, open and completed | planning |

@@ -5,6 +5,8 @@
 #   ./app api      API only
 #   ./app web      React dev server only (expects the API on :8100)
 #   ./app check    offline tests, golden check, typecheck, web build
+#   ./app mobile-check  every page at phone + laptop width (Playwright); needs
+#                  the app up (./app, or FPL_E2E_URL=http://127.0.0.1:8110)
 #   ./app setup    venv + requirements, .env from .env.example, pre-push hook
 #
 #   The live copy (always on, also on your phone; deploy/live.sh):
@@ -34,6 +36,7 @@ case "${1:-dev}" in
     ;;
   api) api ;;
   web) web ;;
+  mobile-check) cd web && exec npx playwright test "${@:2}" ;;
   live)     shift; exec deploy/live.sh "${@:-status}" ;;
   deploy|rollback|open|logs) exec deploy/live.sh "$@" ;;
   legacy) echo "The Streamlit app was removed in Dec 2026 (after GW17). Run ./app for the React app." >&2; exit 2 ;;
@@ -49,5 +52,5 @@ case "${1:-dev}" in
     "$PY" scripts/golden_numbers.py --check
     (cd web && npx tsc --noEmit && npm run build)
     ;;
-  *) sed -n '2,13p' "$0"; exit 2 ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
 esac
