@@ -10,6 +10,7 @@ Zero external dependencies — uses Python stdlib sqlite3.
 
 import functools
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -62,7 +63,11 @@ def _find_project_root() -> Path:
 
 
 def _default_db_path() -> Path:
-    return _find_project_root() / ".fpl_cache.db"
+    # FPL_CACHE_DB: the live copy (deploy/live.sh) keeps one cache across its
+    # releases, so a deploy does not start cold (Availability took ~6 minutes on
+    # an empty cache, 26 Dec 2026). Unset everywhere else.
+    override = os.getenv("FPL_CACHE_DB")
+    return Path(override) if override else _find_project_root() / ".fpl_cache.db"
 
 
 def _init_connection(path: str) -> sqlite3.Connection:

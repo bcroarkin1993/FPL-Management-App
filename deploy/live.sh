@@ -53,9 +53,10 @@ export PATH="$NODE_BIN:$PATH"
 # working checkout. alert_settings.json is tracked but the app writes it, so it
 # is shared too. archive/ holds the committed FFP and projection archives plus
 # the local Wrapped exports; the live app keeps writing them where `git` sees
-# them. The SQLite cache (.fpl_cache.db) is NOT shared or linked: it is only a
-# cache, each release starts its own, and a second process on a WAL file in
-# iCloud is how the old one got corrupted.
+# them. The SQLite cache is NOT shared with the working copy (a second process
+# on a WAL file in iCloud is how the old one got corrupted). The live copy keeps
+# its own in $SHARED, outside iCloud, across releases (FPL_CACHE_DB), so a
+# deploy does not start cold.
 STATE_FILES=(.env league_settings.json alert_settings.json .fpl_auth.json
              .fpl_pending_transfers.json .fpl_ft_overrides.json
              .fpl_lineup_confirmations.json)
@@ -174,6 +175,7 @@ write_plist() {
     <dict>
         <key>FPL_BACKGROUND_JOBS</key><string>1</string>
         <key>FPL_WEB_DIST</key><string>$CURRENT/web/dist</string>
+        <key>FPL_CACHE_DB</key><string>$SHARED/fpl_cache.db</string>
         <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
     </dict>
     <key>StandardOutPath</key><string>$LOG_DIR/api.log</string>
@@ -186,8 +188,20 @@ write_plist() {
 EOF
 }
 
-restart() {
+# Rewrite the plist; succeed (0) only if its content changed. launchd reads a
+# plist when the job is loaded, so a changed one needs a reload, not a kick.
+write_plist_if_changed() {
+  local old=""
+  [[ -f "$PLIST" ]] && old="$(cat "$PLIST")"
+  write_plist
+  [[ "$old" != "$(cat "$PLIST")" ]]
+}
+
+restart() {  # [reload]
   local i
+  if [[ -n "${1:-}" ]] && launchctl print "gui/$(uid)/$LABEL" >/dev/null 2>&1; then
+    launchctl bootout "gui/$(uid)/$LABEL" 2>/dev/null || true
+  fi
   if launchctl print "gui/$(uid)/$LABEL" >/dev/null 2>&1; then
     launchctl kickstart -k "gui/$(uid)/$LABEL"
     return
@@ -222,8 +236,8 @@ cmd_deploy() {  # [--force] [--ref <branch or commit>]  (default: main)
   say "Deploying $ref ${sha:0:7}..."
   new="$(make_release "$sha" "$prev")"
   ln -sfn "$new" "$CURRENT"
-  [[ -f "$PLIST" ]] || write_plist
-  restart
+  plist_changed=; write_plist_if_changed && plist_changed=1
+  restart "$plist_changed"
   if wait_ready; then
     prune_releases
     say "Live: ${sha:0:7}  ->  $(url)"
