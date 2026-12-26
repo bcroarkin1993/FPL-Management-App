@@ -44,9 +44,18 @@ Deploying is a manual step after a merge. The working copy's `./app` (Vite on
   to any of them would replace the link with a private copy** and quietly fork
   the state. Deleting has the same trap: `fpl_auth.clear_auth()` unlinks the
   resolved path.
-- **The SQLite cache is not shared.** Each release starts its own
-  `.fpl_cache.db`. It is only a cache, and two processes on a WAL file in
-  iCloud is how the old one was corrupted.
+- **The SQLite cache is not shared with the working copy**, because two
+  processes on a WAL file in iCloud is how the old one was corrupted. The live
+  service keeps its own at `~/dev/fpl-live/shared/fpl_cache.db`
+  (`FPL_CACHE_DB`), outside iCloud, and it carries over between releases. At
+  first each release started cold, and Availability then took about 6 minutes
+  on its first load after a deploy; with the shared cache it takes 7.6 s
+  (26 Dec 2026).
+- **A deploy rewrites the plist and reloads the job when it changed** (launchd
+  reads a plist only at load). `bootout` returns before the job is gone, so the
+  reload waits for it. Bootstrapping too early fails with "5: Input/output
+  error", and the first version of this left the service down without rolling
+  back. A failed restart now takes the rollback path.
 - **One process.** When `FPL_WEB_DIST` is set (only the live service sets it),
   FastAPI serves the React build itself, so no Caddy is needed. An unknown
   `/api/...` stays a JSON 404 and is never `index.html`
