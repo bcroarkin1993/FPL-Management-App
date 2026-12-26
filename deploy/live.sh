@@ -197,21 +197,27 @@ write_plist_if_changed() {
   [[ "$old" != "$(cat "$PLIST")" ]]
 }
 
-restart() {  # [reload]
+loaded() { launchctl print "gui/$(uid)/$LABEL" >/dev/null 2>&1; }
+
+restart() {  # [reload]  -- returns non-zero (never exits) so a deploy can roll back
   local i
-  if [[ -n "${1:-}" ]] && launchctl print "gui/$(uid)/$LABEL" >/dev/null 2>&1; then
+  if [[ -n "${1:-}" ]] && loaded; then
     launchctl bootout "gui/$(uid)/$LABEL" 2>/dev/null || true
+    # bootout returns before the job is gone; bootstrapping into a job still
+    # being torn down fails with "5: Input/output error" (26 Dec 2026: the
+    # service stayed down). Wait for it to go.
+    for i in $(seq 1 30); do loaded || break; sleep 0.5; done
   fi
-  if launchctl print "gui/$(uid)/$LABEL" >/dev/null 2>&1; then
+  if loaded; then
     launchctl kickstart -k "gui/$(uid)/$LABEL"
     return
   fi
-  # A job still being torn down refuses bootstrap for a moment; retry briefly.
-  for i in 1 2 3 4 5; do
+  for i in $(seq 1 10); do
     launchctl bootstrap "gui/$(uid)" "$PLIST" 2>/dev/null && return 0
     sleep 1
   done
-  die "launchctl could not load $PLIST"
+  say "launchctl could not load $PLIST" >&2
+  return 1
 }
 
 # ── commands ────────────────────────────────────────────────────────────────
@@ -237,8 +243,7 @@ cmd_deploy() {  # [--force] [--ref <branch or commit>]  (default: main)
   new="$(make_release "$sha" "$prev")"
   ln -sfn "$new" "$CURRENT"
   plist_changed=; write_plist_if_changed && plist_changed=1
-  restart "$plist_changed"
-  if wait_ready; then
+  if restart "$plist_changed" && wait_ready; then
     prune_releases
     say "Live: ${sha:0:7}  ->  $(url)"
   else
