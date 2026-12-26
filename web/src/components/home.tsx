@@ -117,6 +117,9 @@ export function WeekUnavailable({ reason, setup }: { reason: "no_team" | "failed
   );
 }
 
+/** An H2H standings table on a phone (Draft and Classic): who, the record, the points. */
+export const STANDINGS_KEY = ["Team", "W", "D", "L", "Pts"];
+
 export const streakCell = (v: unknown) => {
   const s = String(v ?? "-");
   const color = s.endsWith("W") ? ACCENT : s.endsWith("L") ? "#ff4757" : "#9ca3af";
@@ -171,6 +174,7 @@ export function SeasonOdds({ url, queryKey }: { url: string; queryKey: unknown[]
               table={table}
               opts={{
                 positive: ["Title", top],
+                keyColumns: ["Title", top, "Proj Pts"],
                 format: { Title: pct, [top]: pct, Last: pct, "Proj Pts": (v) => v.toFixed(1), "Avg Finish": (v) => v.toFixed(2), PPG: (v) => v.toFixed(1) },
               }}
             />

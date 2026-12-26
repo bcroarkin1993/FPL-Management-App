@@ -59,7 +59,7 @@ function Body({ team, gameweek }: { team: string; gameweek: number }) {
           <SectionTitle>Gameweek {p.gameweek} projections</SectionTitle>
           {!p.projections ? <Notice kind="info" text="Rotowire hasn't published a usable rankings table for this gameweek yet (common preseason). Check back nearer the deadline." /> : (
             <>
-              <StyledTable table={p.projections} opts={{ positive: ["Proj Pts"], format: { "Proj Pts": (v) => v.toFixed(1), "If Starts": (v) => v.toFixed(1), "Start %": (v) => `${Math.round(v)}%` }, sortable: true }} />
+              <StyledTable table={p.projections} opts={{ positive: ["Proj Pts"], format: { "Proj Pts": (v) => v.toFixed(1), "If Starts": (v) => v.toFixed(1), "Start %": (v) => `${Math.round(v)}%` }, sortable: true, keyColumns: ["Matchup", "Proj Pts", "Start %"] }} />
               <Caption><b>Proj Pts</b> is expected points, start chance priced in; <b>If Starts</b> is what he scores if he plays. <b>Src</b> names the sources blended.{p.ffp?.note ? ` FFP: ${p.ffp.note}` : ""}</Caption>
             </>
           )}

@@ -365,7 +365,7 @@ function BoardSections({ b }: { b: Extract<Board, { status: "ok" }> }) {
           <Notice kind="info" text={avPos.length ? "No available players at the selected positions." : "Select at least one position to see the board."} />
         ) : (
           <>
-            <StyledTable table={{ columns: b.available.columns, rows: shown }} opts={{ positive: ["1GW", "ROS", "Transfer Score"], maxHeight: 500, format: pyFormats(b.available_formats) }} />
+            <StyledTable table={{ columns: b.available.columns, rows: shown }} opts={{ positive: ["1GW", "ROS", "Transfer Score"], keyColumns: ["Position", "Proj Pts", "Transfer Score"], maxHeight: 500, format: pyFormats(b.available_formats) }} />
             <Caption>
               {shown.length !== avail.length ? `Showing ${shown.length} of ${avail.length} available players.` : `${avail.length} available players.`}
               {nLocked > 0 && ` 🔒 ${nLocked} are locked: recently dropped or added, so they cannot be picked up until the next waiver deadline. They are ranked here for planning but never proposed.`}
@@ -392,7 +392,7 @@ function BoardSections({ b }: { b: Extract<Board, { status: "ok" }> }) {
           </div>
         )}
         {b.roster ? (
-          <StyledTable table={b.roster} opts={{ positive: ["1GW", "ROS", "Keep Score"], format: pyFormats(b.roster_formats) }} />
+          <StyledTable table={b.roster} opts={{ positive: ["1GW", "ROS", "Keep Score"], keyColumns: ["Position", "Proj Pts", "Keep Score"], format: pyFormats(b.roster_formats) }} />
         ) : (
           <Notice kind="info" text="No roster data available for this team." />
         )}
@@ -466,7 +466,7 @@ function ActivitySection() {
                 <Select label="Type" value={type} onChange={setType} options={["All", ...uniqueSorted(a.history.rows, "Type")].map((v) => [v, v])} />
                 <Select label="Result" value={result} onChange={setResult} options={["All", ...uniqueSorted(a.history.rows, "Result")].map((v) => [v, v])} />
               </div>
-              <StyledTable table={{ columns: a.history.columns, rows }} opts={{ maxHeight: 400, left: ["Player In", "Player Out"] }} />
+              <StyledTable table={{ columns: a.history.columns, rows }} opts={{ maxHeight: 400, left: ["Player In", "Player Out"], keyColumns: ["Team", "Player In", "Player Out"] }} />
             </>
           );
         }}

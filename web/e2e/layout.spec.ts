@@ -69,6 +69,11 @@ for (const route of ROUTES) {
       await expect(page.locator("aside.md\\:flex")).toBeVisible();
     }
 
+    // A table's key columns name columns it really has: a renamed column
+    // would otherwise drop silently out of the phone view.
+    const missing = await page.locator("[data-key-missing]").evaluateAll((els) => els.map((e) => e.getAttribute("data-key-missing")));
+    expect(missing, `${route}: keyColumns names a column the table lacks`).toEqual([]);
+
     const slug = route.replace(/^\//, "").replace(/\//g, "_") || "root";
     await page.screenshot({ path: `e2e/screenshots/${info.project.name}/${slug}.png`, fullPage: true });
 
@@ -110,4 +115,27 @@ test("home-screen app manifest and icons are served", async ({ request }) => {
   expect(m.display).toBe("standalone");
   for (const i of m.icons) expect((await request.get(i.src)).status()).toBe(200);
   expect((await request.get("/apple-touch-icon.png")).status()).toBe(200);
+});
+
+test("phone tables show key columns until All columns is tapped", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone");
+  await page.goto("/projections");
+  await settle(page);
+  const bar = page.getByTestId("table-columns").first();
+  const table = page.locator("main table").first();
+  const heads = () => table.locator("thead th").count();
+  await expect(bar).toContainText(/\d+ of \d+ columns/);
+  const few = await heads();
+  await bar.getByRole("button", { name: "All columns" }).click();
+  expect(await heads()).toBeGreaterThan(few);
+  await bar.getByRole("button", { name: "Key columns" }).click();
+  expect(await heads()).toBe(few);
+});
+
+test("laptop tables show every column, with no toggle", async ({ page }, info) => {
+  test.skip(info.project.name !== "laptop");
+  await page.goto("/projections");
+  await settle(page);
+  await expect(page.locator("main table").first()).toBeVisible();
+  await expect(page.getByTestId("table-columns")).toHaveCount(0);
 });

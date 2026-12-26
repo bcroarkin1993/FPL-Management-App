@@ -36,6 +36,7 @@ import {
   WeekAlerts,
   WeekChecks,
   WeekUnavailable,
+  STANDINGS_KEY,
   streakCell,
 } from "../../components/home";
 
@@ -301,6 +302,7 @@ function LeagueTab({ league }: { league: League }) {
                   positive: h2h ? ["W", "PF", "Pts"] : ["Total Pts", "GW Pts"],
                   negative: h2h ? ["L"] : [],
                   cell: { Streak: streakCell },
+                  keyColumns: h2h ? STANDINGS_KEY : undefined,
                 }}
               />
             )}
@@ -310,7 +312,7 @@ function LeagueTab({ league }: { league: League }) {
       </section>
 
       {!empty && (
-        <section className={h2h ? "grid grid-cols-2 gap-6" : ""}>
+        <section className={h2h ? "grid grid-cols-1 gap-6 md:grid-cols-2" : ""}>
           <div>
             <h4 className="mb-2 font-semibold">🔮 Season Odds</h4>
             <SeasonOdds url={`/api/classic/leagues/${league.league_id}/odds`} queryKey={["classic", "odds", league.league_id]} />

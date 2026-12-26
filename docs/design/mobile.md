@@ -47,8 +47,26 @@ phases: https://claude.ai/artifact/LK5egHpWJzQqv7SG6uxV6H (Dec 2026).
 - Checkbox dropdowns anchored to a button are pinned to the screen width on a
   phone.
 
-Still open from the plan: per-table "key columns" with a More columns toggle,
-and tap-to-open column help (hover only today).
+## Key columns (26 Dec 2026)
+
+A table with `keyColumns` shows only those on a phone, plus the first column
+(pinned) and whichever column it is sorted by, with an "All columns" button
+above it. Laptop always shows everything. The lists are chosen by hand per
+table, aiming at a table that fits 390px without scrolling: a rule ("first five
+columns") would hide the number that matters on half the tables. Where two
+columns say the same thing, the summary one stays (Hub keeps Proj, not Start %;
+Waivers keeps Transfer Score, not ROS; Availability keeps the Status badge, not
+Chance to play %). Set on: Hub, Waivers (available, your squad, history), Draft
+and Classic H2H standings (`STANDINGS_KEY`), Season Odds, both Team Analysis
+squads, Availability, Draft Helper.
+
+- Fewer than two matching columns shows everything (the names have drifted).
+- **A name the table lacks fails `./app mobile-check`** (`data-key-missing` on
+  the wrapper), so a renamed API column cannot drop silently out of view.
+- Some tables cannot fit whatever is kept (transfer history: two full names
+  with clubs); they scroll inside their box as before.
+
+Still open from the plan: tap-to-open column help (hover only today).
 
 ## The check (`./app mobile-check`)
 

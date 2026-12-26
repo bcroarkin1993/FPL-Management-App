@@ -165,7 +165,7 @@ function BoardView({ b }: { b: Board }) {
 
       <SectionTitle>📋 Rankings</SectionTitle>
       <Caption><Md text="Tip: Uncheck **Show only available** if you need to mark players as taken. Marks save in this browser as you tick them." /></Caption>
-      <StyledTable table={table} opts={{ maxHeight: 640, format: fmt, left: ["Transfer Note"], cell: { Taken: box("taken"), Mine: box("mine") } }} />
+      <StyledTable table={table} opts={{ maxHeight: 640, format: fmt, left: ["Transfer Note"], keyColumns: ["Player", "Adj Points", "Taken", "Mine"], cell: { Taken: box("taken"), Mine: box("mine") } }} />
       <details className="text-sm text-muted">
         <summary className="cursor-pointer">Column guide</summary>
         <ul className="mt-1 list-disc space-y-1 pl-5">

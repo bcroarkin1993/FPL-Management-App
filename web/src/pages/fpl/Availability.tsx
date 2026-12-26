@@ -113,7 +113,7 @@ function Injuries({ t, pl }: { t: Table | null; pl: Table | null }) {
         positive: ["Chance to play %", "Importance"], range: { "Chance to play %": [0, 100], Importance: [0, 100] }, maxHeight: 620,
         help: { Importance: IMPORTANCE_HELP, "Chance to play %": "FPL's chance he plays his club's next match.",
           "Out For": "Gameweeks he misses. A plain number comes from a return date in FPL's news; ~ is a guess from the status; 'due back' means his stated date has arrived.",
-          Basis: "stated: FPL's news gives a date. no stated date: the length is a guess.", Updated: "When FPL last changed his news." }, left: ["News", "Out For", "Basis"],
+          Basis: "stated: FPL's news gives a date. no stated date: the length is a guess.", Updated: "When FPL last changed his news." }, left: ["News", "Out For", "Basis"], keyColumns: ["Club", "Status", "Out For"],
         cell: { Status: (v) => <span className="rounded px-1.5 text-xs font-semibold text-white" style={{ background: BUCKET_COLOUR[String(v)] ?? "#555" }}>{String(v)}</span> },
       }} />
       <Caption>{rows.length} players{showAll ? "" : " with something to report"}{showDeparted ? "" : ", excluding those who have left the league"}; most important first. <b>Importance</b> (0–100) averages each player's league-wide rank on season points, price and ownership, so a star who has stopped scoring while injured still ranks high. Click a heading to sort. <b>Out For</b> is a stated return where FPL's news gives one, and a hedged guess (~) where it does not; a departure reads "season".</Caption>

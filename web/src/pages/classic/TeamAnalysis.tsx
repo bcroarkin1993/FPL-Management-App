@@ -102,11 +102,11 @@ export default function ClassicTeamAnalysis() {
                     <div className="space-y-4">
                       <div>
                         <div className="mb-1 text-sm font-semibold">Starting XI{s.xi_proj ? <span className="ml-2 font-normal text-muted">projected {s.xi_proj.toFixed(1)}</span> : null}</div>
-                        <StyledTable table={s.xi} opts={{ positive: ["GW Pts", "Proj Pts"], format: fmt, sortable: false }} />
+                        <StyledTable table={s.xi} opts={{ positive: ["GW Pts", "Proj Pts"], format: fmt, sortable: false, keyColumns: ["Position", "GW Pts", "Proj Pts", "Start %"] }} />
                       </div>
                       <div>
                         <div className="mb-1 text-sm font-semibold">Bench{s.bench_proj ? <span className="ml-2 font-normal text-muted">projected {s.bench_proj.toFixed(1)}</span> : null}</div>
-                        <StyledTable table={s.bench} opts={{ format: fmt, sortable: false }} />
+                        <StyledTable table={s.bench} opts={{ format: fmt, sortable: false, keyColumns: ["Priority", "GW Pts", "Proj Pts", "Start %"] }} />
                       </div>
                     </div>
                   )}

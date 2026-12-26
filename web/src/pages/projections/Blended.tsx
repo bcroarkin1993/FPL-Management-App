@@ -161,6 +161,7 @@ function Board({ d }: { d: Extract<Blended, { status: "ok" }> }) {
             opts={{
               positive: ["Proj", "If Starts"],
               negative: ["Spread"],
+              keyColumns: ["Player", "Pos", "Proj", "Next 6"],
               limit: 300,
               maxHeight: 600,
               format: {

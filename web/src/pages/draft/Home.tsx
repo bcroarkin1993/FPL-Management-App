@@ -29,6 +29,7 @@ import {
   WeekAlerts,
   WeekChecks,
   WeekUnavailable,
+  STANDINGS_KEY,
   streakCell,
 } from "../../components/home";
 import { WaiverAckButton } from "../../components/waiverAck";
@@ -237,7 +238,7 @@ function LeagueTab({ league }: { league: DraftLeague }) {
             )}
             <StyledTable
               table={league.standings}
-              opts={{ positive: ["W", "PF", "Pts"], negative: ["L"], left: ["Player"], cell: { Streak: streakCell } }}
+              opts={{ positive: ["W", "PF", "Pts"], negative: ["L"], left: ["Player"], cell: { Streak: streakCell }, keyColumns: STANDINGS_KEY }}
             />
           </>
         )}

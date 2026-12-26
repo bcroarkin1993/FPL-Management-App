@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-table";
 import type { Cell, Row, Table } from "../lib/api";
 import { valueRgb } from "../lib/colors";
+import { usePhone } from "../lib/usePhone";
 
 export interface TableOptions {
   /** Columns coloured red->green (high is good). */
@@ -35,6 +36,10 @@ export interface TableOptions {
   help?: Record<string, string>;
   /** Mark one row (the player you came back from), scrolled into view. */
   highlight?: (row: Row) => boolean;
+  /** Phone only: the columns shown until "All columns" is tapped. The first
+   *  column and the sorted one always show. A name the table lacks is
+   *  ignored here and fails `./app mobile-check` (docs/design/mobile.md). */
+  keyColumns?: string[];
 }
 
 /** "{:.1f}" / "{:.0f}%" / "{:+.2f}" -- the legacy col_formats, as functions. */
@@ -69,6 +74,23 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
     return out;
   }, [table, opts.positive, opts.negative, opts.range, opts.colourBy]);
   const visible = useMemo(() => table.columns.filter((c) => !c.startsWith("_")), [table.columns]);
+  const phone = usePhone();
+  const [allColumns, setAllColumns] = useState(false);
+  const missingKeys = useMemo(() => (opts.keyColumns ?? []).filter((c) => !visible.includes(c)), [opts.keyColumns, visible]);
+  // The columns a phone shows before "All columns": the key ones, the first
+  // (the row's subject, pinned) and whatever the table is sorted by. Fewer
+  // than two found means the names have drifted, so everything shows.
+  const keyed = useMemo(() => {
+    if (!opts.keyColumns) return null;
+    const want = new Set([visible[0], ...opts.keyColumns, ...sorting.map((s) => s.id)]);
+    const shown = visible.filter((c) => want.has(c));
+    return shown.length >= 2 && shown.length < visible.length ? shown : null;
+  }, [opts.keyColumns, visible, sorting]);
+  const trimmed = phone && keyed && !allColumns;
+  const columnVisibility = useMemo(
+    () => (trimmed ? Object.fromEntries(visible.map((c) => [c, keyed.includes(c)])) : {}),
+    [trimmed, keyed, visible],
+  );
 
   const columns = useMemo<ColumnDef<Row>[]>(
     () =>
@@ -94,7 +116,7 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
   const t = useReactTable({
     data: table.rows,
     columns,
-    state: { sorting },
+    state: { sorting, columnVisibility },
     onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -116,7 +138,7 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
   const pin = (c: string) => (c === first ? "max-md:sticky max-md:left-0 max-md:z-[1]" : "");
   const align = (c: string) => (opts.left?.includes(c) || c === "Player" || c === "Team" || c === "Manager" ? "text-left" : "text-center");
 
-  return (
+  const grid = (
     <div className="overflow-auto rounded-lg border border-border" style={opts.maxHeight ? { maxHeight: opts.maxHeight } : undefined}>
       <table className="w-full border-collapse text-sm">
         <thead>
@@ -157,6 +179,23 @@ export default function StyledTable({ table, opts = {} }: { table: Table; opts?:
           ))}
         </tbody>
       </table>
+    </div>
+  );
+  if (!opts.keyColumns) return grid;
+  return (
+    <div data-key-missing={missingKeys.length ? missingKeys.join("|") : undefined}>
+      {phone && keyed && (
+        <div className="mb-1.5 flex items-center justify-end gap-2 text-xs text-muted" data-testid="table-columns">
+          <span>{allColumns ? `All ${visible.length} columns` : `${keyed.length} of ${visible.length} columns`}</span>
+          <button
+            onClick={() => setAllColumns(!allColumns)}
+            className="rounded-full border border-border px-2.5 py-1 text-text active:bg-panel-2"
+          >
+            {allColumns ? "Key columns" : "All columns"}
+          </button>
+        </div>
+      )}
+      {grid}
     </div>
   );
 }
