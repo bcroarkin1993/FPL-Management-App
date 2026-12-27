@@ -129,7 +129,23 @@ def _attach_projection_ids(df):
         return df
 
 
-@memo(ttl=3600)
+def _frame_ok(df) -> bool:
+    """A frame worth serving stale: present and non-empty (see `memo`'s `ok=`)."""
+    return df is not None and not getattr(df, "empty", True)
+
+
+def _feed_ok(result) -> bool:
+    """A feed result (`FFPFeed`, `LineupXI`) that reports itself a success."""
+    return bool(getattr(result, "ok", False))
+
+
+#: How long a slow source's last success keeps being served while it refreshes
+#: in the background (`memo`'s stale-while-revalidate). Short enough that
+#: team news reaches the start signal within the half hour.
+_STALE_SECONDS = 1800
+
+
+@memo(ttl=3600, stale=3600, ok=_frame_ok)
 def get_rotowire_player_projections(url, limit=None):
     """Fetch Rotowire's weekly rankings table (cached), resolved to element ids.
 
@@ -143,7 +159,7 @@ def get_rotowire_player_projections(url, limit=None):
     return _attach_projection_ids(df)
 
 
-@memo(ttl=300)
+@memo(ttl=300, stale=_STALE_SECONDS, ok=_feed_ok)
 def get_rotowire_lineup_xi(url=None, gameweek=None):
     """Rotowire's projected XIs as FPL element ids (cached).
 
@@ -159,7 +175,7 @@ def get_rotowire_lineup_xi(url=None, gameweek=None):
     return rotowire_lineups.fetch_lineup_xi(url, gameweek)
 
 
-@memo(ttl=300)
+@memo(ttl=300, stale=_STALE_SECONDS, ok=_feed_ok)
 def get_sportsgambler_lineup_xi(url=None, gameweek=None):
     """Sportsgambler's projected XIs as FPL element ids (cached).
 
@@ -446,7 +462,7 @@ class FFPFeed(NamedTuple):
         return int(self.gameweek) != int(expected_gw)
 
 
-@memo(ttl=300, show_spinner=False)
+@memo(ttl=300, show_spinner=False, stale=_STALE_SECONDS, ok=_feed_ok)
 def get_ffp_feed(gameweek: Optional[int] = None) -> FFPFeed:
     """Fetch FFP, site first, published Google Sheet second.
 

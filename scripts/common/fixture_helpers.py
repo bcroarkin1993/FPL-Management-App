@@ -155,7 +155,7 @@ def get_next_transaction_deadline(offset_hours: int, gw: int):
     return kickoff_et - timedelta(hours=offset_hours), gw
 
 
-@memo(ttl=600)
+@memo(ttl=600, stale=1800, ok=bool)
 def get_team_matchups(gameweek: int) -> dict:
     """``{team_short: "MCI v. AVL"}`` for one gameweek, from the real fixture list.
 

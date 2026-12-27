@@ -264,3 +264,29 @@ class TestWarmer:
             with TestClient(app):
                 pass
         thread.assert_not_called()
+
+    def test_the_source_warmer_touches_every_slow_source(self, monkeypatch):
+        """The pool is what pulls Rotowire and both XI feeds in, so it must be
+        warmed for the scoring gameweek and the configured article."""
+        import config
+        from api import background
+        monkeypatch.setattr(config, "CURRENT_GAMEWEEK", 17, raising=False)
+        monkeypatch.setattr(config, "ROTOWIRE_URL", "https://rw.example/gw17", raising=False)
+        with patch("scripts.common.fpl_classic_api.get_classic_bootstrap_static") as boot, \
+                patch("scripts.common.scraping.get_ffp_feed") as ffp, \
+                patch("scripts.common.fixture_helpers.get_team_matchups") as matchups, \
+                patch("scripts.common.player_pool.blended_pool") as pool:
+            background.warm_sources_once()
+        boot.assert_called_once_with()
+        ffp.assert_called_once_with()
+        matchups.assert_called_once_with(17)
+        pool.assert_called_once_with(17, "https://rw.example/gw17")
+
+    def test_start_runs_both_loops(self, monkeypatch):
+        from api import background
+        monkeypatch.setenv("FPL_BACKGROUND_JOBS", "1")
+        monkeypatch.setattr(background, "_STARTED", background.threading.Event())
+        with patch.object(background.threading, "Thread") as thread:
+            assert background.start() is True
+        names = sorted(c.kwargs["name"] for c in thread.call_args_list)
+        assert names == ["projection-source-warmer", "transfer-news-warmer"]

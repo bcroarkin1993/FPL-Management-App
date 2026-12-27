@@ -22,7 +22,7 @@ _logger = get_logger("fpl_app.fpl_classic_api")
 # BOOTSTRAP & STANDINGS
 # =============================================================================
 
-@memo(show_spinner=False, ttl=300)
+@memo(show_spinner=False, ttl=300, stale=900, ok=bool)
 def get_classic_bootstrap_static() -> Optional[Dict[str, Any]]:
     """
     Fetch Classic FPL bootstrap data (players, teams, events).

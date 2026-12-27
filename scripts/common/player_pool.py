@@ -87,7 +87,8 @@ def build_pool(bootstrap) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-@memo(ttl=300, show_spinner=False)
+@memo(ttl=300, show_spinner=False, stale=900,
+      ok=lambda df: df is not None and not df.empty)
 def blended_pool(current_gw: int, rotowire_url: str):
     """The blended projection for ``current_gw``, built once per page load.
 
