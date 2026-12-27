@@ -13,6 +13,7 @@ Streamlit-free in its own body: ``week_service`` imports
 from __future__ import annotations
 
 import math
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -20,15 +21,14 @@ import pandas as pd
 
 import config
 from scripts.common.error_helpers import get_logger
-from scripts.common.analytics import (
-    attach_weekly_projections, blend_fixture_projections, simulate_auto_subs,
-)
+from scripts.common.analytics import numeric_col, simulate_auto_subs
 from scripts.common.classic_squad import SOURCE_MY_TEAM, chip_intent, resolve_classic_squad
 from scripts.common.display_names import display_of
 from scripts.common.fixture_helpers import (
     attach_matchups, compute_key_differentials, live_player_status,
 )
 from scripts.common.fpl_auth import STATUS_EXPIRED, STATUS_NO_AUTH
+from scripts.common.player_pool import blended_pool
 from scripts.common.scraping import get_ffp_feed
 from scripts.common.text_helpers import to_display_name
 from scripts.common.utils import (
@@ -244,31 +244,67 @@ def _build_squad_dataframe(picks: list, bootstrap: dict) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _add_projections_to_squad(squad_df: pd.DataFrame, projections_df: pd.DataFrame) -> pd.DataFrame:
-    """Attach Rotowire's weekly ``Points``, ``Pos Rank`` and ``Matchup``.
+#: What a squad takes from the shared blend. ``Points`` is Rotowire's own number
+#: (the fallback a card shows where there is no blend), the rest the engine's
+#: output contract plus each projected-XI source's vote.
+_POOL_COLS = ("Points", "Proj", "Proj_Start", "Start_Pct", "Proj_Src")
 
-    Goes through ``analytics.attach_weekly_projections`` -- the shared tiered
-    matcher -- whose docstring records what the hand-rolled ladder this
-    replaces actually did on this page: it rendered the Arsenal goalkeeper as
-    "Rayan", on 4.72 points, against Bournemouth's fixture.
+#: The legacy labels ``_proj_source`` carried (``blend_fixture_projections``).
+_PROJ_SOURCE_LABELS = {"RW": "Rotowire", "FFP": "FFP", "RW+FFP": "Rotowire + FFP", "None": "None"}
 
-    **The player's name is no longer overwritten with the matched source's.**
-    It used to be, "matching Draft behavior", and that is what turned a bad
-    match from a wrong number into a wrong *person*: the card was captioned
-    with whichever row the ladder had picked. The name belongs to the FPL
-    bootstrap -- the same rule as CLAUDE.md's "Waiver Wire names come from the
-    bootstrap, not the frame" -- so ``Display_Name`` is what renders and
-    ``Player`` stays the legal name the merges key on.
+
+def _squad_pool(gameweek) -> pd.DataFrame:
+    """The app's one blended projection for ``gameweek`` (``player_pool.blended_pool``),
+    or an empty frame if it cannot be built.
+
+    This page used to blend each fifteen-man squad on its own -- twenty blends
+    for a ten-fixture league, and every one of them without the bootstrap's
+    ``chance_of_playing_next_round``, ``starts``, ``status`` or ``news``, so it
+    skipped the availability ceiling and the start-history floor every other
+    page applies. Reading the shared pool is both faster and the same number
+    the Hub, My Week and Chip Strategy show.
     """
-    attached = attach_weekly_projections(
-        squad_df, projections_df,
-        name_col="Player", web_col="Web Name",
-        source_name="Rotowire weekly (classic fixture projections)",
-    )
-    squad_df["Points"] = attached["Points"]
-    squad_df["Pos Rank"] = attached["Pos Rank"]
-    squad_df["Matchup"] = attached["Matchup"].fillna("")
-    return squad_df
+    try:
+        pool = blended_pool(int(gameweek), config.ROTOWIRE_URL)
+    except Exception as exc:
+        _logger.warning("Blended pool unavailable for GW%s: %s", gameweek, exc)
+        return pd.DataFrame()
+    return pool if pool is not None else pd.DataFrame()
+
+
+def _project_squad(squad_df: pd.DataFrame, pool: pd.DataFrame, gameweek) -> pd.DataFrame:
+    """Join a squad to the shared blend **by element id** and set its fixture.
+
+    Both sides are Classic-space (the picks and the pool both come from the
+    Classic API), so the element id is a sound key here. The player's name
+    stays the bootstrap's: a projection never renames a card (see the Raya /
+    Rayan history in ``tests/classic/test_squad_projection_matching.py``).
+    A player the pool does not price gets NaN, never a borrowed number.
+    """
+    out = squad_df.copy()
+    if out.empty:
+        return out
+    cols = []
+    if pool is not None and not pool.empty and "Player_ID" in pool.columns:
+        cols = [c for c in pool.columns if c in _POOL_COLS or c.startswith("Start_XI__")]
+        ids = pd.to_numeric(pool["Player_ID"], errors="coerce")
+        ref = pool.loc[ids.notna(), cols].set_index(ids[ids.notna()].astype(int))
+        ref = ref[~ref.index.duplicated()]
+        keys = pd.to_numeric(out["element_id"], errors="coerce")
+        for c in cols:
+            out[c] = keys.map(ref[c]).values
+    for c in ("Points", "Proj"):
+        if c not in out.columns:
+            out[c] = float("nan")
+    if "Proj_Src" not in out.columns:
+        out["Proj_Src"] = "None"
+    out["Points"] = pd.to_numeric(out["Points"], errors="coerce")
+    out["Proj_Blended"] = numeric_col(out, "Proj", 0).round(2)
+    out["_proj_source"] = out["Proj_Src"].fillna("None").replace(_PROJ_SOURCE_LABELS)
+    # The fixture comes from the fixture list, not from whichever projection
+    # source happened to list the player (Rotowire covers only expected
+    # starters, so everyone else rendered the literal string "N/A").
+    return attach_matchups(out, gameweek)
 
 
 def _calculate_projected_score(squad_df: pd.DataFrame, active_chip: str = None, use_blended: bool = False) -> float:
@@ -384,22 +420,12 @@ def _get_league_display_options() -> list:
     return options
 
 
-def _get_team_squad_and_lineup(
-    team_id: int,
-    current_gw: int,
-    bootstrap: dict,
-    projections_df: pd.DataFrame,
-    gw_started: bool,
-    ffp_df=None,
-) -> tuple:
-    """
-    Get a team's squad and calculate projections.
+def _fetch_squad(team_id: int, current_gw: int, bootstrap: dict, gw_started: bool) -> tuple:
+    """A team's fifteen before any projection -- the network half of
+    `_get_team_squad_and_lineup`, so a league's squads can be fetched in parallel.
 
-    Returns:
-    - (squad_df, active_chip, is_predicted) tuple
-      - squad_df: DataFrame with squad and projections
-      - active_chip: Active chip for the GW (or None)
-      - is_predicted: True if lineup was predicted (pre-deadline)
+    Returns ``(squad_df, active_chip, is_predicted)``; an empty frame where the
+    squad cannot be resolved.
     """
     picks_data = None
     active_chip = None
@@ -410,7 +436,6 @@ def _get_team_squad_and_lineup(
         picks_data = get_classic_team_picks(team_id, current_gw)
 
     if picks_data and picks_data.get("picks"):
-        # Use actual picks
         squad_df = _build_squad_dataframe(picks_data.get("picks", []), bootstrap)
         active_chip = picks_data.get("active_chip")
     else:
@@ -430,47 +455,37 @@ def _get_team_squad_and_lineup(
 
         if resolution.source == SOURCE_MY_TEAM:
             # This IS the registered lineup — real positions, real captain.
-            # Nothing to predict.
             squad_df = _build_squad_dataframe(resolution.picks, bootstrap)
         else:
             is_predicted = True
             squad_df = _build_squad_from_elements(
                 [p["element"] for p in resolution.picks], bootstrap
             )
+    return squad_df, active_chip, is_predicted
 
-    # Add Rotowire projections then blend with FFP
-    if projections_df is not None and not projections_df.empty:
-        squad_df = _add_projections_to_squad(squad_df, projections_df)
-    else:
-        squad_df["Points"] = 0.0
-        squad_df["Pos Rank"] = "N/A"
 
-    # The fixture comes from the fixture list, not from whichever projection
-    # source happened to list the player. Rotowire covers only expected starters,
-    # so every other player was rendering the literal string "N/A" beside a real
-    # projection -- visible now that the blend gives FFP-only players numbers
-    # good enough to reach a lineup.
-    squad_df = attach_matchups(squad_df, config.CURRENT_GAMEWEEK)
+def _finish_squad(squad_df: pd.DataFrame, active_chip, is_predicted: bool,
+                  pool: pd.DataFrame, current_gw: int) -> tuple:
+    """Project a fetched squad from the shared pool and, where the lineup is
+    predicted, pick its best XI and captain."""
+    if squad_df.empty:
+        return squad_df, active_chip, is_predicted
+    squad_df = _project_squad(squad_df, pool, current_gw)
 
-    squad_df = blend_fixture_projections(squad_df, ffp_df)
-
-    # If predicted lineup, calculate optimal and assign captain
-    if is_predicted and not squad_df.empty:
-        # Use find_optimal_lineup to get best 11. Rank on the same column the team
-        # total is reported on (_calculate_projected_score prefers Proj_Blended),
-        # otherwise the XI and captain are chosen on raw Rotowire points while the
-        # score shown comes from the blend.
+    if is_predicted:
+        # Rank on the same column the team total is reported on
+        # (_calculate_projected_score prefers Proj_Blended), otherwise the XI
+        # and captain are chosen on raw Rotowire points while the score shown
+        # comes from the blend.
         squad_df["Points"] = pd.to_numeric(squad_df["Points"], errors="coerce").fillna(0.0)
         xi_col = "Proj_Blended" if "Proj_Blended" in squad_df.columns else "Points"
         optimal_xi = find_optimal_lineup(squad_df.copy(), points_col=xi_col)
 
-        # Mark starting XI
         optimal_players = optimal_xi["Player"].tolist()
         squad_df["squad_position"] = squad_df["Player"].apply(
             lambda x: optimal_players.index(x) + 1 if x in optimal_players else 12
         )
 
-        # Assign captain to highest scorer in starting XI
         starting_xi = squad_df[squad_df["squad_position"] <= 11].copy()
         if not starting_xi.empty:
             max_idx = starting_xi[xi_col].idxmax()
@@ -480,6 +495,35 @@ def _get_team_squad_and_lineup(
             squad_df.loc[max_idx, "multiplier"] = 2
 
     return squad_df, active_chip, is_predicted
+
+
+def _get_team_squad_and_lineup(team_id: int, current_gw: int, bootstrap: dict,
+                               pool: pd.DataFrame, gw_started: bool) -> tuple:
+    """A team's squad with projections: ``(squad_df, active_chip, is_predicted)``."""
+    squad_df, chip, predicted = _fetch_squad(team_id, current_gw, bootstrap, gw_started)
+    return _finish_squad(squad_df, chip, predicted, pool, current_gw)
+
+
+#: Squads fetched at once. FPL answers a picks request in ~0.1s; twenty of them
+#: one after another were ~2s of a cold page load.
+_FETCH_WORKERS = 8
+
+
+def _fetch_squads(team_ids, ctx) -> Dict[Any, Any]:
+    """``{team_id: (squad_df, chip, predicted) or the exception it raised}``,
+    fetched in parallel. An exception is kept, not raised, so each caller meets
+    it exactly where the sequential fetch used to raise it."""
+    ids = list(dict.fromkeys(t for t in team_ids if t))
+    if not ids:
+        return {}
+
+    def one(team_id):
+        return _fetch_squad(team_id, ctx["gw"], ctx["bootstrap"], ctx["started"])
+
+    with ThreadPoolExecutor(max_workers=min(_FETCH_WORKERS, len(ids)),
+                            thread_name_prefix="squad-fetch") as pool:
+        futures = {t: pool.submit(one, t) for t in ids}
+    return {t: (f.exception() or f.result()) for t, f in futures.items()}
 
 
 # One scale for both formats (`scripts/common/win_model.py`). The private
@@ -670,7 +714,7 @@ def h2h_context(league_id, current_gw) -> Dict[str, Any]:
     ctx["fixtures"] = fixtures
     ctx["projections"] = _projections()
     ctx["ffp_feed"] = get_ffp_feed()
-    ctx["ffp_df"] = ctx["ffp_feed"].df
+    ctx["pool"] = _squad_pool(current_gw)
     # The league's own spread, as Chip Strategy and Season Odds measure it,
     # not the flat 15 this page used to assume.
     from scripts.common.h2h import h2h_sigma
@@ -689,22 +733,27 @@ def h2h_caption(ctx) -> str:
     return f"Win probability model: P(A>B) = Φ((μA−μB)/√(2σ²)). {note}"
 
 
-def _side(team_id, ctx):
-    squad, chip, predicted = _get_team_squad_and_lineup(
-        team_id, ctx["gw"], ctx["bootstrap"], ctx["projections"], ctx["started"],
-        ffp_df=ctx["ffp_df"])
-    return squad, chip, predicted
+def _side(team_id, ctx, fetched=None):
+    """One side's projected squad; ``fetched`` is `_fetch_squads`' result, if any."""
+    raw = (fetched or {}).get(team_id)
+    if raw is None:
+        raw = _fetch_squad(team_id, ctx["gw"], ctx["bootstrap"], ctx["started"])
+    if isinstance(raw, BaseException):
+        raise raw
+    return _finish_squad(*raw, ctx["pool"], ctx["gw"])
 
 
 def h2h_overview(ctx, progress=None) -> List[Dict[str, Any]]:
     """Every fixture's projected (or live) score and win probability, from the
     same squads and scoring the detail view uses."""
     live, live_stats, sigma = ctx["live"], ctx["live_stats"] or {}, ctx["sigma"]
+    fetched = _fetch_squads([t for f in ctx["fixtures"]
+                             for t in (f["team1_id"], f["team2_id"])], ctx)
     rows = []
     for i, fixture in enumerate(ctx["fixtures"]):
         try:
-            squad_1, chip_1, _ = _side(fixture["team1_id"], ctx)
-            squad_2, chip_2, _ = _side(fixture["team2_id"], ctx)
+            squad_1, chip_1, _ = _side(fixture["team1_id"], ctx, fetched)
+            squad_2, chip_2, _ = _side(fixture["team2_id"], ctx, fetched)
             if squad_1.empty or squad_2.empty:
                 continue
             if live and live_stats:
@@ -847,8 +896,9 @@ def _captain_info(squad_1, squad_2, live, predicted):
 def h2h_detail(ctx, fixture) -> Optional[Dict[str, Any]]:
     """One fixture in full, or None where either squad cannot be loaded."""
     live, live_stats, bootstrap, gw = ctx["live"], ctx["live_stats"], ctx["bootstrap"], ctx["gw"]
-    squad_1, chip_1, predicted_1 = _side(fixture["team1_id"], ctx)
-    squad_2, chip_2, predicted_2 = _side(fixture["team2_id"], ctx)
+    fetched = _fetch_squads([fixture["team1_id"], fixture["team2_id"]], ctx)
+    squad_1, chip_1, predicted_1 = _side(fixture["team1_id"], ctx, fetched)
+    squad_2, chip_2, predicted_2 = _side(fixture["team2_id"], ctx, fetched)
     if squad_1.empty or squad_2.empty:
         return None
     subs_1, subs_2 = [], []
@@ -919,7 +969,8 @@ def leaderboard_context(current_gw) -> Dict[str, Any]:
     projections = _projections()
     feed = get_ffp_feed()
     return {"status": "ok", "gw": current_gw, "bootstrap": bootstrap, "started": started,
-            "live": live, "projections": projections, "ffp_feed": feed, "ffp_df": feed.df,
+            "live": live, "projections": projections, "ffp_feed": feed,
+            "pool": _squad_pool(current_gw),
             "projections_available": projections is not None and not projections.empty,
             "provenance": [] if started else squad_provenance(
                 config.FPL_CLASSIC_TEAM_ID, bootstrap, current_gw),
@@ -941,11 +992,10 @@ def leaderboard(ctx, results, num_teams, progress=None) -> Dict[str, Any]:
     displayed one."""
     live, live_stats = ctx["live"], ctx["live_stats"]
     rows, any_predicted = [], False
+    fetched = _fetch_squads([e.get("entry") for e in results[:num_teams]], ctx)
     for i, entry in enumerate(results[:num_teams]):
         team_id, team_name = entry.get("entry"), entry.get("entry_name", "Unknown")
-        squad_df, chip, predicted = _get_team_squad_and_lineup(
-            team_id, ctx["gw"], ctx["bootstrap"], ctx["projections"], ctx["started"],
-            ffp_df=ctx["ffp_df"])
+        squad_df, chip, predicted = _side(team_id, ctx, fetched)
         any_predicted = any_predicted or predicted
         projected_gw, live_gw, blended_gw = 0.0, 0, 0.0
         if not squad_df.empty:

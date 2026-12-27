@@ -23,12 +23,13 @@ where a phantom projection does not merely render wrongly but *buys a player*.
 
 import ast
 import pathlib
+from unittest.mock import patch
 
 import pandas as pd
 
 from scripts.classic.fixture_service import (
-    _add_projections_to_squad as fixture_attach,
     _build_squad_dataframe as fixture_squad,
+    _project_squad as fixture_project,
 )
 from scripts.classic.team_analysis_service import (
     add_weekly_projections as analysis_attach,
@@ -68,51 +69,53 @@ def _picks(*element_ids):
 
 
 class TestFixtureProjections:
-    def _squad(self, projections=RAYA_ROWS):
-        return fixture_attach(fixture_squad(_picks(1, 2), BOOTSTRAP),
-                              projections.copy())
+    """Fixture Projections no longer name-matches per squad: it joins each
+    squad to the shared blended pool (whose Rotowire merge runs once, over the
+    whole bootstrap) **by element id**. What the Raya bug taught still holds
+    there: a projection is a number, never a rename, and an unpriced player
+    gets nothing rather than a neighbour's row."""
 
-    def test_raya_gets_rayas_row_and_rayan_gets_rayans(self):
-        squad = self._squad().set_index("element_id")
+    #: The pool as `player_pool.blended_pool` returns it, keyed on Player_ID.
+    POOL = pd.DataFrame([
+        {"Player_ID": 1, "Player": "Rayan", "Display_Name": "Rayan",
+         "Points": 4.16, "Proj": 3.9, "Proj_Src": "RW+FFP", "Start_XI__rotowire": 1.0},
+        {"Player_ID": 2, "Player": "somebody else", "Display_Name": "somebody else",
+         "Points": 4.72, "Proj": 4.5, "Proj_Src": "RW"},
+    ])
+
+    def _squad(self, *ids, pool=None):
+        with patch("scripts.classic.fixture_service.attach_matchups",
+                   side_effect=lambda df, gw: df.assign(Matchup="ARS at NFO")):
+            return fixture_project(fixture_squad(_picks(*ids), BOOTSTRAP),
+                                   self.POOL if pool is None else pool, 17)
+
+    def test_each_player_gets_his_own_rows_numbers(self):
+        squad = self._squad(1, 2).set_index("element_id")
         assert squad.at[1, "Points"] == 4.16
-        assert squad.at[1, "Pos Rank"] == 1
+        assert squad.at[1, "Proj_Blended"] == 3.9
+        assert squad.at[1, "_proj_source"] == "Rotowire + FFP"
+        assert squad.at[1, "Start_XI__rotowire"] == 1.0
+        assert squad.at[2, "Proj_Blended"] == 4.5
         assert squad.at[1, "Matchup"] == "ARS at NFO"
-        assert squad.at[2, "Points"] == 4.72
 
-    def test_the_players_name_is_not_replaced_by_the_sources(self):
+    def test_the_players_name_is_not_replaced_by_the_pools(self):
         """The reported symptom. A match is a number, never a rename."""
-        squad = self._squad().set_index("element_id")
+        squad = self._squad(1).set_index("element_id")
         assert squad.at[1, "Display_Name"] == "David Raya"
         assert squad.at[1, "Player"] == "David Raya Martín"
-        assert "Rayan" not in str(squad.at[1, "Display_Name"])
 
-    def test_a_tilde_in_the_legal_name_is_no_obstacle(self):
-        """Matching normalises accents, so the frame keeps the real spelling."""
-        squad = fixture_attach(
-            fixture_squad(_picks(3), BOOTSTRAP),
-            pd.DataFrame([{"Player": "Joao Pedro", "Team": "CHE",
-                           "Position": "F", "Points": 5.15, "Pos Rank": 6,
-                           "Matchup": "CHE at EVE"}]),
-        ).set_index("element_id")
-        assert squad.at[3, "Points"] == 5.15
-        assert squad.at[3, "Display_Name"] == "João Pedro"
-
-    def test_an_unlisted_player_keeps_his_own_name_and_gets_no_number(self):
-        """Rotowire lists 20 clubs x 11, so absence is the "not starting"
-        signal -- and a blank matchup must render as nothing, never as a
-        confident claim about a fixture."""
-        squad = fixture_attach(fixture_squad(_picks(3), BOOTSTRAP),
-                               RAYA_ROWS.copy()).set_index("element_id")
+    def test_an_unpriced_player_keeps_his_own_name_and_gets_no_number(self):
+        squad = self._squad(3).set_index("element_id")
         assert pd.isna(squad.at[3, "Points"])
-        assert squad.at[3, "Matchup"] == ""
+        assert squad.at[3, "Proj_Blended"] == 0.0
         assert squad.at[3, "Display_Name"] == "João Pedro"
 
-    def test_an_empty_projections_frame_leaves_every_column_present(self):
-        squad = fixture_attach(fixture_squad(_picks(1, 2), BOOTSTRAP),
-                               pd.DataFrame())
-        for col in ("Points", "Pos Rank", "Matchup"):
+    def test_an_empty_pool_leaves_every_column_present(self):
+        squad = self._squad(1, 2, pool=pd.DataFrame())
+        for col in ("Points", "Proj", "Proj_Blended", "_proj_source", "Matchup"):
             assert col in squad.columns
         assert squad["Points"].isna().all()
+        assert (squad["Proj_Blended"] == 0).all()
 
 
 class TestTeamAnalysis:
