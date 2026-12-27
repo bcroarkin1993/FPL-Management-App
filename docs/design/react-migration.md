@@ -181,6 +181,46 @@ Two-tier caching strategy for fast page navigation:
 
 Gameweek is cached at module level in config.py via lazy loading.
 
+#### Cold loads: stale-while-revalidate and the source warmer (Dec 2026)
+
+Measured 26 Dec 2026 (GW17 live), Classic Fixture Projections took **5-7s on
+first open** and 1-1.6s warm, against an FPL API that answers in 0.05-0.4s. Two
+causes:
+
+- **Every slow source sat under a 5-minute TTL that blocks on expiry.** FFP's
+  feed (1.8s), Rotowire's article (0.7s) and the two projected-XI scrapes
+  (0.7s + 0.8s) were refetched in the foreground by whoever opened a page
+  first after five minutes away.
+- **The page blended each squad on its own**: twenty `blend_aligned` calls on
+  fifteen-row frames, plus twenty `ReferenceMatcher` builds, and twenty picks
+  requests made one after another.
+
+The fixes:
+
+- **`@memo(stale=, ok=)`**. After `ttl`, and until `ttl + stale`, the last
+  entry that passed `ok` is returned at once and one daemon thread refreshes
+  it. `ok` is needed because these fetchers *return* failures (None, an empty
+  frame, `FFPFeed.ok` False) rather than raising. A failed entry is never served
+  stale, and a refresh that fails `ok` never replaces the success it was
+  refreshing. Past `ttl + stale` the caller blocks again and sees whatever the
+  fetch now says, so staleness is bounded. Opted in: `get_ffp_feed`, both XI
+  fetchers (stale 30 min), `get_rotowire_player_projections` (1h),
+  `get_classic_bootstrap_static` and `blended_pool` (15 min), and
+  `get_team_matchups`. **Not** squad picks, live stats or `my-team`.
+- **Single-flight**: concurrent misses on one key wait for one computation, and
+  a waiter whose computation failed retries for itself (so it sees the error).
+- **Source warmer** (`api/background.py`, under `FPL_BACKGROUND_JOBS=1`):
+  rebuilds `blended_pool` every 240s (inside the 300s TTLs), which pulls in
+  every source above.
+- **Fixture Projections reads `blended_pool`**, joining squads by element id,
+  and fetches its squads through an 8-worker pool. The per-squad blend had
+  also lacked `chance_of_playing_next_round` / `starts` / `status` / `news`, so
+  it skipped the availability ceiling: the golden replay had a suspended Dedić
+  on 0.78. The re-freeze moved only `api.classic_fixtures`.
+
+After the change: cold 3.6s, 1.0s right after a warmer run (the rest is the
+league's own picks, H2H matches and live points), warm 0.26s.
+
 **`scripts/common/` is Streamlit-free, and a test enforces it.** It is the layer
 the FastAPI app calls, and Streamlit is uninstalled at cutover. Three rules:
 

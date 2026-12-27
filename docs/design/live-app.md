@@ -68,9 +68,11 @@ Deploying is a manual step after a merge. The working copy's `./app` (Vite on
   shared with someone else, add an identity check** on `Tailscale-User-Login`
   (which serve injects) before they join.
 - **No `--reload`** in the service: it watches files and restarts mid-request.
-- **Background jobs** (`FPL_BACKGROUND_JOBS=1`) run in the live service too.
-  With dev running as well, the transfer-news warmer runs twice. That is
-  harmless, because each process warms its own cache.
+- **Background jobs** (`FPL_BACKGROUND_JOBS=1`) run in the live service too:
+  the transfer-news warmer and the projection-source warmer (`blended_pool`
+  every 240s, so a first open from the phone finds every feed fresh). With dev
+  running as well, each warmer runs twice. That is harmless, because each
+  process warms its own cache.
 - A shared venv (`~/dev/fpl-live/shared/venv`, Python 3.12) is re-synced only
   when `requirements.txt` changes. `node_modules` is APFS-cloned from the
   previous release when `package-lock.json` is unchanged.

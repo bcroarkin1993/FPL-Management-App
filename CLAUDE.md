@@ -116,7 +116,9 @@ web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
 - **Cache with `@memo`** (`scripts/common/memo.py`): in-process TTL cache, value-keyed
   arguments, `_`-prefixed params unkeyed, results pickled, exceptions never
   cached, `clear_all()`. Pass primitives, not frames, and do not vary incidental
-  arguments (e.g. timeouts) between callers.
+  arguments (e.g. timeouts) between callers. Slow sources opt into `stale=`
+  (serve the last success while one thread refreshes) with an `ok=` test, since
+  they return failures rather than raise. Never on picks, live stats or `my-team`.
 - Draft's gated claim search is kept per `(league, team, gameweek)` in
   `draft.week_service.CLAIM_RESULTS`; its row stays `unknown` until it has run.
 
