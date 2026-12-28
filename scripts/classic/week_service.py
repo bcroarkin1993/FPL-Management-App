@@ -33,7 +33,7 @@ from scripts.common.fpl_classic_api import (
 )
 from scripts.classic import h2h_lineup
 from scripts.common.memo import memo
-from scripts.common.optimization import best_xi_index
+from scripts.common.optimization import best_xi_index, xi_total
 from scripts.common.player_pool import blended_pool, squad_frame
 from scripts.common.price_signals import build_price_data, squad_price_pressure
 from scripts.common.text_helpers import _map_position_to_rw
@@ -136,10 +136,9 @@ def _lineup(squad_df):
     if squad_df is None or squad_df.empty or "Proj" not in squad_df.columns:
         return None, None, None
     points = pd.to_numeric(squad_df["Proj"], errors="coerce").fillna(0.0)
-    frame = pd.DataFrame({"Position": squad_df["Position"].map(_map_position_to_rw),
-                          "_p": points})
+    frame = _lineup_frame(squad_df)
     try:
-        chosen = best_xi_index(frame, "_p")
+        chosen = best_xi_index(frame, "_p", start_col="_s")
     except KeyError as exc:
         _logger.warning("Could not pick an XI: %s", exc)
         return None, None, None
@@ -147,8 +146,19 @@ def _lineup(squad_df):
         return None, None, None
     xi = points.loc[chosen]
     skipper = xi.idxmax()
-    return (float(xi.sum() + xi.max()), display_of(squad_df.loc[skipper]),
+    return (xi_total(frame, chosen, "_p", "_s") + float(xi.max()),
+            display_of(squad_df.loc[skipper]),
             float(xi.max()))
+
+
+def _lineup_frame(rows):
+    """``Position`` / ``_p`` (Proj) / ``_s`` (Proj_Start) for the lineup maths;
+    ``_s`` chooses the keeper on points *if he starts* (`optimization.pick_keeper`)."""
+    frame = pd.DataFrame({"Position": rows["Position"].map(_map_position_to_rw),
+                          "_p": pd.to_numeric(rows["Proj"], errors="coerce").fillna(0.0)})
+    if "Proj_Start" in rows.columns:
+        frame["_s"] = pd.to_numeric(rows["Proj_Start"], errors="coerce")
+    return frame
 
 
 def _set_lineup(squad_df):
@@ -185,17 +195,19 @@ def _set_lineup(squad_df):
     if captain_idx is None or captain_idx not in starters:
         captain_idx = points.loc[starters].idxmax()
 
-    total = float(points.loc[starters].sum() + points.loc[captain_idx])
+    whole = _lineup_frame(squad_df)
+    xi_value = xi_total(whole, starters, "_p", "_s")     # keeper with the reserve's cover
+    total = float(xi_value + points.loc[captain_idx])
     captain = display_of(squad_df.loc[captain_idx])
 
-    positions = squad_df["Position"].map(_map_position_to_rw)
+    positions = whole["Position"]
     best = None
     for out_idx in starters:
         for in_idx in bench:
-            delta = float(points.loc[in_idx] - points.loc[out_idx])
-            if delta <= 0 or (best is not None and delta <= best["delta"]):
-                continue
             proposed = [i for i in starters if i != out_idx] + [in_idx]
+            delta = xi_total(whole, proposed, "_p", "_s") - xi_value
+            if delta <= 1e-9 or (best is not None and delta <= best["delta"]):
+                continue
             frame = pd.DataFrame({"Position": positions.loc[proposed],
                                   "_p": points.loc[proposed]})
             try:

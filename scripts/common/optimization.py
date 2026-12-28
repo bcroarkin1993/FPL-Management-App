@@ -4,10 +4,13 @@ Lineup Optimization Functions.
 FPL lineup validation, optimal lineup selection, and shared squad-building ILP.
 """
 
+import logging
 from typing import Collection, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 import pulp
+
+_logger = logging.getLogger("fpl_app.optimization")
 
 #: FPL's squad size. The change constraint counts kept players out of this, so
 #: it must be the rulebook constant and never ``len(owned_in_pool)`` -- an owned
@@ -57,7 +60,93 @@ POS_MIN = {"G": 1, "D": 3, "M": 2, "F": 1}
 POS_MAX = {"G": 1, "D": 5, "M": 5, "F": 3}
 
 
-def best_xi_index(df, points_col="Points"):
+def _keeper_terms(df, points_col, start_col):
+    """``(p, s)`` per row: start probability and points if he starts.
+
+    ``p = Proj / Proj_Start`` -- the engine's contract is
+    ``Proj = Proj_Start x Start_Pct`` -- so only the two point columns are
+    needed, which every lineup frame already carries. No ``Proj_Start`` means
+    the row is read as nailed on its expected points (p = 1, s = Proj).
+    """
+    proj = pd.to_numeric(df[points_col], errors="coerce").fillna(0.0)
+    if start_col in df.columns:
+        s = pd.to_numeric(df[start_col], errors="coerce")
+        s = s.where(s.notna() & (s > 0), proj)
+    else:
+        s = proj
+    p = (proj / s).where(s > 0, 0.0).clip(0.0, 1.0)
+    return p, s
+
+
+def keeper_slot_value(p_a, s_a, p_b=0.0, s_b=0.0):
+    """Expected points from the goalkeeper slot, starting A with B in reserve.
+
+    A keeper who does not play is auto-subbed one-for-one by the reserve (FPL
+    slot 12, both formats), and keepers are almost never brought on, so
+    benched means 0 minutes: ``pA*sA + (1-pA)*pB*sB``. The difference between
+    the two arrangements is exactly ``pA*pB*(sA - sB)`` -- start the keeper
+    with the higher *if-he-starts* projection, whatever the start odds.
+    """
+    return float(p_a * s_a + (1.0 - p_a) * p_b * s_b)
+
+
+def pick_keeper(df, points_col="Proj", start_col="Proj_Start"):
+    """``(starter, reserve)`` labels for the goalkeeper slot, or ``(None, None)``.
+
+    By `keeper_slot_value` against the best remaining keeper. On a tie (it is
+    one whenever either keeper cannot play, p = 0) the likelier starter --
+    higher ``points_col`` -- goes in, then the index, so reruns agree.
+    GW18: Kelleher (3.82 if he starts, 50%) over Roefs (3.27, 95%), worth
+    3.46 against 3.20.
+    """
+    keepers = list(df.index[df["Position"] == "G"])
+    if not keepers:
+        return None, None
+    p, s = _keeper_terms(df, points_col, start_col)
+    proj = pd.to_numeric(df[points_col], errors="coerce").fillna(0.0)
+    best = None
+    for a in keepers:
+        others = [b for b in keepers if b != a]
+        if others:
+            reserve = max(others, key=lambda b: (keeper_slot_value(p[a], s[a], p[b], s[b]),
+                                                 float(proj[b])))
+            value = keeper_slot_value(p[a], s[a], p[reserve], s[reserve])
+        else:
+            reserve, value = None, keeper_slot_value(p[a], s[a])
+        key = (round(value, 9), float(proj[a]))
+        if best is None or key > best[0]:
+            best = (key, a, reserve)
+    return best[1], best[2]
+
+
+def xi_total(df, xi, points_col="Proj", start_col="Proj_Start"):
+    """Expected points of the eleven ``xi`` (index labels of ``df``): outfield
+    ``points_col`` plus the keeper slot with the bench keeper's cover.
+
+    The reserve is the best keeper outside the eleven, which in a real squad
+    is the one in slot 12. Without ``start_col`` this is the plain sum, as
+    before.
+    """
+    xi = list(xi)
+    proj = pd.to_numeric(df[points_col], errors="coerce").fillna(0.0)
+    if start_col not in df.columns:
+        return float(proj.loc[xi].sum())
+    pos = df["Position"]
+    outfield = float(proj.loc[[i for i in xi if pos.at[i] != "G"]].sum())
+    starters = [i for i in xi if pos.at[i] == "G"]
+    if not starters:
+        return outfield
+    a = starters[0]
+    p, s = _keeper_terms(df, points_col, start_col)
+    reserves = [b for b in df.index[pos == "G"] if b not in xi]
+    if reserves:
+        cover = max(keeper_slot_value(p[a], s[a], p[b], s[b]) for b in reserves)
+    else:
+        cover = keeper_slot_value(p[a], s[a])
+    return outfield + cover
+
+
+def best_xi_index(df, points_col="Points", start_col=None):
     """Index labels of the best legal XI in `df`, ranked by `points_col`.
 
     The one implementation of "which eleven of these play". Extracted from
@@ -106,6 +195,20 @@ def best_xi_index(df, points_col="Points"):
         raise KeyError("best_xi_index: frame has no 'Position' column")
     positions = df["Position"]
 
+    # The keeper slot, when asked, by points *if he starts* (`pick_keeper`):
+    # the reserve covers a no-show one-for-one. Outfield stays on
+    # `points_col` -- an outfield sub comes on only in bench order and only
+    # where the formation allows, so his start risk is not free.
+    if start_col is not None:
+        if start_col not in df.columns:
+            _logger.warning("best_xi_index: no %r column -- choosing the keeper on %r",
+                            start_col, points_col)
+        else:
+            keeper, _reserve = pick_keeper(df, points_col, start_col)
+            if keeper is not None:
+                chosen.append(keeper)
+                counts["G"] = 1
+
     # Pass 1 -- each position's required minimum, best first.
     for label in order:
         pos = positions.at[label]
@@ -129,7 +232,7 @@ def best_xi_index(df, points_col="Points"):
     return chosen
 
 
-def find_optimal_lineup(df, points_col='Points'):
+def find_optimal_lineup(df, points_col='Points', start_col=None):
     """
     Function to find a team's optimal lineup given their player_projections_df.
 
@@ -145,9 +248,11 @@ def find_optimal_lineup(df, points_col='Points'):
         projections (e.g. 'Proj_Blended') must pass that column, otherwise the XI is
         selected on one metric while the team total is reported on another -- an
         FFP-only player (Points == 0, Proj_Blended > 0) could never be picked.
+    :param start_col: points *if he starts* (``Proj_Start``); given, the keeper
+        is chosen on it (`pick_keeper`), outfield still on ``points_col``.
     :return: optimal 11-player lineup DataFrame, ordered by position then points
     """
-    chosen = best_xi_index(df, points_col=points_col)
+    chosen = best_xi_index(df, points_col=points_col, start_col=start_col)
     final_selection = df.loc[chosen]
 
     # Organize the final selection by Position, then descending projected points.

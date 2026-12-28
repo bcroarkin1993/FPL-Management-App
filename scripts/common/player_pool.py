@@ -185,6 +185,8 @@ def squad_frame(picks, pool) -> pd.DataFrame:
             "Team_ID": (ref.get("Team_ID") if ref is not None else None),
             "Position": (ref.get("Position") if ref is not None else ""),
             "Proj": (ref.get("Proj") if ref is not None else 0.0),
+            # Points if he starts: the keeper is chosen on it (pick_keeper).
+            "Proj_Start": (ref.get("Proj_Start") if ref is not None else None),
             "Proj_Next3": (ref.get("Proj_Next3") if ref is not None else None),
             "Price": (ref.get("Price") if ref is not None else 0.0),
             "now_cost": (ref.get("now_cost") if ref is not None else None),

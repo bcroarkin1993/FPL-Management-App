@@ -119,7 +119,8 @@ def app_lineup(squad: List[dict], proj: Optional[Dict[int, dict]], *,
         "Proj": float((proj.get(p["code"]) or {}).get("proj") or 0.0),
         "Proj_Start": float((proj.get(p["code"]) or {}).get("proj_start") or 0.0),
     } for p in squad])
-    xi = best_xi_index(rows, points_col="Proj")
+    # The keeper on points *if he starts*, as My Week advises (pick_keeper).
+    xi = best_xi_index(rows, points_col="Proj", start_col="Proj_Start")
     bench = rows.drop(index=xi)
     keepers = bench[bench["Position"] == "G"]
     outfield = bench[bench["Position"] != "G"].sort_values(
