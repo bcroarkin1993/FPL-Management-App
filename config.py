@@ -244,6 +244,20 @@ _DEFAULT_PROJECTION_WEIGHTS = {"rotowire": 0.2, "ffp": 0.75, "fpl_ep": 0.05, "od
 #: week three, which a flat three-week window ignored.
 PLAN_WEEK_WEIGHTS = (1.0, 0.92, 0.69, 0.52, 0.39, 0.29)
 
+#: The Draft Hold lane's bar: weighted expected points (over
+#: `PLAN_WEEK_WEIGHTS`, ~3.8 week-equivalents) a lasting claim must add.
+#: Two points (~0.5 pts/GW) because a claim is not free: a successful one
+#: sends you to the back of the waiver order, and one player's projection
+#: misses by ~2.5 pts a week (projection-accuracy.md). At 1.0 the GW18 board
+#: proposed Struijk -> Maguire for +1.16, which is noise. A judgement, not a
+#: fit -- there is no measured cost of a waiver slot yet (waiver-wire.md,
+#: "Hold decides in points").
+HOLD_MIN_GAIN = 2.0
+#: The Hold lane's rest-of-season veto fires only when the add's ROS is below
+#: the drop's by more than this. A hard `>` let a 0.71-vs-0.71 tie veto
+#: Maguire at GW18; the Igor Thiago case it exists for was 0.38 vs 0.19.
+ROS_VETO_MARGIN = 0.05
+
 PROJECTION_SOURCE_WEIGHTS = _parse_projection_weights(
     os.getenv("FPL_PROJECTION_WEIGHTS"), _DEFAULT_PROJECTION_WEIGHTS
 )

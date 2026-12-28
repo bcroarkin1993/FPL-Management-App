@@ -23,7 +23,7 @@ import pandas as pd
 
 import config
 from scripts.common.analytics import positional_rank
-from scripts.common.claim_value import LANE_HOLD, LANE_RENT
+from scripts.common.claim_value import LANE_HOLD, LANE_RENT, LANE_WAIT
 from scripts.common.error_helpers import get_logger
 from scripts.common.fpl_draft_api import (
     ELEMENT_STATE_LOCKED,
@@ -278,14 +278,18 @@ def suggestions_note(suggestions, total_found=None, free_agency=False,
         note = f"{shown} improving move{'s' if shown != 1 else ''} found."
     if len(suggestions) > 1:
         note += (" Within each kind of claim each player appears once, so a "
-                 "Hold and a Rent card may share a player: they are alternatives, "
-                 "and the claim order marks which one FPL skips. The best "
+                 "Hold and a Rent card may share the player you drop: they are "
+                 "alternatives, and the claim order marks which one FPL skips. "
+                 "A move that loses points this week but gains later, for a "
+                 "player rivals are unlikely to take, is listed under **Better "
+                 "next round** instead of being claimed now. The best "
                  "target goes to the player you most want to replace, and the "
                  "next drop takes the next-best target. They are ordered by the "
-                 "**expected points** the swap adds over the next few gameweeks "
-                 "(or this gameweek, if you switch the sort) -- a keeper counts "
-                 "his whole window, a one-week rental is charged for the player "
-                 "he costs you -- which is the "
+                 "**expected points** the swap adds (or this gameweek's, if you "
+                 "switch the sort) -- a keeper over the next six gameweeks, "
+                 "nearer weeks counting more, and only if he adds at least two "
+                 "points; a one-week rental is charged for the player he costs "
+                 "you -- which is the "
                  "only way a goalkeeper move and a forward move can be compared "
                  "— so a big upgrade over a weak player outranks a smaller one "
                  "over a player who is already decent, even where the incoming "
@@ -327,8 +331,11 @@ def suggestion_card(s: Dict[str, Any], mgw: str) -> Dict[str, Any]:
                        "costs over the window"
                        + (f" ({rc:.2f} pts/GW)" if rc is not None else ""))
     elif points_gain > 0:
-        badge = f"+{points_gain:.2f} pts/GW"
-        badge_title = f"Score gap +{score:.3f} (positional percentile)"
+        # Hold / Wait: weighted expected points over the next six gameweeks.
+        badge = f"+{points_gain:.1f} pts"
+        badge_title = ("Expected points gained over the next six gameweeks, "
+                       "nearer weeks counting more "
+                       f"(positional score gap {score:+.3f})")
     else:
         badge = f"+{score:.3f}"
         badge_title = "Positional percentile gap — no projection to price the move"
@@ -376,7 +383,17 @@ def suggestion_card(s: Dict[str, Any], mgw: str) -> Dict[str, Any]:
     add.update(value=s['add_value'], season_pts=s.get('add_season_pts', 0), form=s['add_form'])
     band = s.get('outlook_band', '')
     kind = ("both" if s.get('also_rent') else
-            "rent" if is_rent else "hold")
+            "rent" if is_rent else
+            "wait" if s.get('lane') == LANE_WAIT else "hold")
+    timing = s.get('timing') or None
+    weeks = None
+    if s.get('drop_weeks') and s.get('add_weeks'):
+        n = min(len(s['drop_weeks']), len(s['add_weeks']))
+        weeks = [{"drop": s['drop_weeks'][k], "add": s['add_weeks'][k],
+                  "gain": round(s['add_weeks'][k] - s['drop_weeks'][k], 2)}
+                 for k in range(n)]
+    flat = ("No fixture-by-fixture forecast for one side, so its later weeks "
+            "use a flat rate.") if s.get('horizon_flat') else None
     return {"lane": s.get('lane', LANE_HOLD), "kind": kind,
             "gain_gw": s.get('gain_gw'), "gain_window": s.get('gain_window'),
             "position": pos_label, "badge": badge,
@@ -385,7 +402,11 @@ def suggestion_card(s: Dict[str, Any], mgw: str) -> Dict[str, Any]:
                         if band in OUTLOOK_LABELS else None),
             "outlook_reason": s.get('outlook_reason') or None,
             "drop": drop, "add": add, "mgw_label": mgw, "rationale": s['rationale'],
-            "blocker": blocker, "thin": thin, "release": release}
+            "blocker": blocker, "thin": thin, "release": release,
+            "timing": (None if not timing else
+                       {"text": timing.get("reason"), "p_gone": timing.get("p_gone"),
+                        "wait_value": timing.get("wait_value")}),
+            "weeks": weeks, "horizon_flat": flat}
 
 
 def ranked_cards(suggestions, mgw) -> List[Dict[str, Any]]:
@@ -419,7 +440,9 @@ def debug_summary(debug_rows) -> Optional[Dict[str, Any]]:
         lines = []
         for p in row.get('pairs', []):
             sanity = p.get('sanity', 'n/a')
-            gap_passed = p['gap'] > p['threshold']
+            on_points = p.get('basis') == 'points' and p.get('points_gain') is not None
+            gap_passed = ((p['points_gain'] > p['threshold']) if on_points
+                          else p['gap'] > p['threshold'])
             if p['passed']:
                 icon = "✅"
             elif gap_passed and sanity not in ('n/a', 'ok', 'no data', 'injury override'):
@@ -433,7 +456,10 @@ def debug_summary(debug_rows) -> Optional[Dict[str, Any]]:
             lines.append(
                 f"{icon} **Drop** {p['drop']} (Keep {p['drop_keep']}, adj {p['drop_adj']}) → "
                 f"**Add** {p['add']}{chance_str} (Transfer {p['add_transfer']}, adj {p['add_adj']}) "
-                f"| Gap {p['gap']:+.3f} vs threshold {p['threshold']:.2f}{sanity_str}")
+                + (f"| Gain {p['points_gain']:+.2f} pts vs bar {p['threshold']:.1f}"
+                   if on_points else
+                   f"| Gap {p['gap']:+.3f} vs threshold {p['threshold']:.2f}")
+                + sanity_str)
         sections.append({"label": label, "skipped": None, "lines": lines})
     return {
         "locked_excluded": max((int(r.get('locked_excluded', 0) or 0) for r in debug_rows), default=0),

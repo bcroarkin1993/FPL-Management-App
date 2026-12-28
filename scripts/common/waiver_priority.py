@@ -669,7 +669,10 @@ def rank_claim_plan(suggestions: Sequence[Dict[str, Any]],
     def _gain(row):
         g = row.get(field)
         gain = _number(row, field) if g is not None else _number(row, "points_gain")
-        return (gain, _number(row, "transaction_score"))
+        # A Wait card is next round's claim: after every claim for this one,
+        # whatever its gain (claim_value.LANE_WAIT; the string, since that
+        # module imports this one).
+        return (row.get("lane") != "wait", gain, _number(row, "transaction_score"))
 
     rows.sort(key=_gain, reverse=True)
     for i, row in enumerate(rows, start=1):

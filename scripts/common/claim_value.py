@@ -102,6 +102,11 @@ HORIZON_HOLD = HORIZON_GWS
 
 LANE_RENT = "rent"
 LANE_HOLD = "hold"
+#: A Hold-quality move that is better made next round: it loses points this
+#: gameweek, and the add is unlikely to be taken meanwhile. Shown below this
+#: round's claims and never counted as a claim to enter (waiver-wire.md,
+#: "Claim now or wait a round").
+LANE_WAIT = "wait"
 
 _POS_CODES = ("G", "D", "M", "F")
 

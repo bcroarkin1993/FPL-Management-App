@@ -3679,16 +3679,30 @@ def check_claim_lanes(suggestions: Optional[Sequence[dict]],
                     "over that span; a value outside it is a broken projection "
                     "or a crossed unit." % bound))
         if win is not None and pg is not None:
-            expect = float(pg) * (horizon if s.get("lane", "hold") == "hold" else 1)
+            # Since GW18 every lane's points_gain is a window total: Hold and
+            # Wait over the weighted six-week horizon, Rent the rental gain.
+            expect = float(pg)
             if abs(float(win) - expect) > 0.05:
                 issues.append(Issue(
                     check, "error",
                     "Claim %s: gain_window %.2f does not follow from its %s "
                     "points_gain %.2f (expected %.2f)."
                     % (name, float(win), s.get("lane", "hold"), float(pg), expect),
-                    "Hold's points_gain is per gameweek and must be multiplied by "
-                    "the horizon; Rent's is already a window total. Mixing them "
-                    "sorts a per-GW figure against a 3-GW one."))
+                    "Every lane's points_gain is already a window total in "
+                    "expected points; gain_window must be that figure, or the "
+                    "one list sorts two different quantities."))
+        # **A lasting claim must gain over its own window.** At GW18 a Hold
+        # (Tarkowski -> Thiaw) lost 1.13 points over three gameweeks. Only on
+        # the points basis, i.e. when both sides were priced.
+        if (s.get("lane", "hold") in ("hold", "wait") and win is not None
+                and s.get("drop_hold_pts") is not None
+                and s.get("add_hold_pts") is not None and float(win) <= 0):
+            issues.append(Issue(
+                check, "error",
+                "%s claim %s gains %.2f points over its window."
+                % (s.get("lane", "hold").title(), name, float(win)),
+                "The Hold lane qualifies a pair on its weighted horizon gain "
+                "(config.HOLD_MIN_GAIN); a non-positive one is a broken gate."))
 
     for s in rentals:
         gain = s.get("points_gain")

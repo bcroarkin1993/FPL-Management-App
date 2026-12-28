@@ -1508,6 +1508,11 @@ def pull_fpl_player_stats():
             'corners_and_indirect_freekicks_order', 'corners_and_indirect_freekicks_text', 'direct_freekicks_order',
             'direct_freekicks_text', 'penalties_order', 'penalties_text', 'chance_of_playing_this_round',
             'chance_of_playing_next_round', 'status', 'news', 'news_added']
+    # This round's Classic transfers-in: the market's read on who is hot, which
+    # the Draft Wait card uses as rivals' order of desire (waiver_core). Optional,
+    # so a fixture without it still builds.
+    if 'transfers_in_event' in player_df.columns:
+        cols.append('transfers_in_event')
     player_df = player_df[cols]
 
     # Ensure expected_goal_involvements is numeric

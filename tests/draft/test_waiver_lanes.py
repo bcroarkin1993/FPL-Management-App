@@ -167,13 +167,14 @@ class TestLaneSelection:
         assert gains == sorted(gains, reverse=True)
 
     def test_window_gain_puts_both_lanes_in_one_unit(self):
-        """Hold's `points_gain` is per gameweek, Rent's a window total. The
-        sort unit converts Hold and leaves Rent as it is."""
+        """Both lanes' `points_gain` are window totals in expected points:
+        Hold's over the decay-weighted horizon (`hold_horizon`), Rent's the
+        rental gain. The sort unit is that figure for both."""
         for s in _run():
+            assert s["gain_window"] == pytest.approx(s["points_gain"], abs=0.01)
             if s["lane"] == cv.LANE_HOLD:
-                assert s["gain_window"] == pytest.approx(3 * s["points_gain"], abs=0.02)
-            else:
-                assert s["gain_window"] == pytest.approx(s["points_gain"], abs=0.01)
+                assert s["add_hold_pts"] - s["drop_hold_pts"] == pytest.approx(
+                    s["points_gain"], abs=0.02)
             assert s["gain_gw"] == pytest.approx(s["add_proj_pts"] - s["drop_proj_pts"], abs=0.11)
 
     def test_top_n_is_a_flat_slice_of_the_one_list(self):
@@ -263,7 +264,9 @@ class TestTheThinWireWarning:
         own -- it recommended the deputy keeper anyway."""
         avail = pd.DataFrame([
             {"Player": "Mike Penders", "Display_Name": "Mike Penders", "Team": "CHE",
-             "Position": "G", "Proj": 3.63, "Proj_Next3": 10.57, "Points": 3.6,
+             # A clear upgrade (the live 10.57 was +0.26 pts/GW, under the
+             # Hold bar since GW18); this test is about the flag, not the bar.
+             "Position": "G", "Proj": 4.40, "Proj_Next3": 13.20, "Points": 4.4,
              "Transfer Score": 0.70, "Season_Points": 8, "status": "a",
              "chance_of_playing_next_round": 100, "Draft_State": "a"},
         ])
