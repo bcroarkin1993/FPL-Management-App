@@ -1180,12 +1180,15 @@ this was the one decision left that treated them as if they were.
   `_ros_horizon` gives ROS): the GW15 replay otherwise made dropping Enzo Le Fee,
   "Expected back 13 Dec", a +15.4 claim; relieved it is +5.25, most of it the
   week he is out.
-- **The bar** is `config.HOLD_MIN_GAIN` = 2.0 weighted points (~0.5 pts/GW). A
-  claim is not free: a success sends you to the back of the order, and one
-  player's projection misses by ~2.5 points a week. At 1.0 the board offered
-  Struijk -> Maguire for +1.16. **A judgement, not a fit**: there is no
-  measured cost of a waiver slot yet. The percentile ladder survives only as
-  the fallback for a pair with no points on one side.
+- **The bar** is `config.HOLD_MIN_GAIN` = **0**: any positive weighted gain
+  is a claim. It shipped at 2.0 (~0.5 pts/GW, on the grounds that a success
+  sends you to the back of the order and a projection misses by ~2.5 a
+  week); the same day it hid Rayan -> Jack Hinshelwood at +1.6, and the
+  manager's call was "even 0.1 pts gained should be preferred, it still
+  makes us better." A small gain is now shown as small, the list stays
+  ranked by gain, and the slot cost stays an open measurement (ROADMAP). The
+  percentile ladder survives only as the fallback for a pair with no points
+  on one side.
 - **Assignment is exact**: the set of pairs, each player once, with the largest
   total gain (`_best_assignment`, a bounded search; every drop's partner is
   among its top `n_drops` adds). It takes Tarkowski -> Maguire. Exact rather

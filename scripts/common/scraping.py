@@ -729,6 +729,29 @@ def _news_cache_key(player) -> str:
     return "transfer_news:v2:%s" % digest
 
 
+#: How long the last successful read stands in for an expired one. The
+#: 6-hour cache expires on schedule while Google News throttles the refresh
+#: (429s), and every player's headlines then vanished at once: Rashford's ROS
+#: discount went x0.61 -> x0.96 on cache warmth alone (2026-12-28).
+TRANSFER_NEWS_LAST_KNOWN_SECONDS = 14 * 86400
+
+
+def _news_last_known_key(player) -> str:
+    return "transfer_news_last:v2:" + _news_cache_key(player).rsplit(":", 1)[-1]
+
+
+def _last_known_news(pairs):
+    """The last successful read for each player that has one (rows only)."""
+    from scripts.common.cache import cache_get
+
+    rows = []
+    for name, _team in pairs:
+        cached = cache_get(_news_last_known_key(name))
+        if cached:
+            rows.extend(cached)
+    return rows
+
+
 def _read_cached_news(pairs):
     """Split players into cached rows and the ones still needing a fetch.
 
@@ -753,6 +776,8 @@ def _write_cached_news(player, records) -> None:
 
     try:
         cache_set(_news_cache_key(player), records or [], ttl=TRANSFER_NEWS_TTL_SECONDS)
+        cache_set(_news_last_known_key(player), records or [],
+                  ttl=TRANSFER_NEWS_LAST_KNOWN_SECONDS)
     except Exception:
         _logger.warning("Could not cache transfer news for %s", player, exc_info=True)
 
@@ -790,6 +815,10 @@ def get_transfer_news(players, force_refresh: bool = False, cached_only: bool = 
         cached_rows, missing = _read_cached_news(pairs)
 
     if cached_only or not missing:
+        # An expired read is still the best one we have: stand in the last
+        # successful read rather than show "no news" (a refetch is still due,
+        # since the player stays `missing` for the next scan).
+        cached_rows = cached_rows + _last_known_news(missing)
         return _pd.DataFrame(cached_rows, columns=NEWS_COLUMNS) if cached_rows \
             else _pd.DataFrame(columns=NEWS_COLUMNS)
 
@@ -800,6 +829,13 @@ def get_transfer_news(players, force_refresh: bool = False, cached_only: bool = 
     except Exception as e:
         _logger.warning("Transfer news batch failed: %s", e)
         fetched = _pd.DataFrame(columns=NEWS_COLUMNS)
+
+    # Players whose fetch failed (a 429, a timeout) keep their last read.
+    got = set(fetched["Player"].astype(str)) if not fetched.empty and "Player" in fetched else set()
+    from scripts.common.cache import cache_get
+    failed = [(n, t) for n, t in missing
+              if str(n) not in got and cache_get(_news_cache_key(n)) is None]
+    cached_rows = cached_rows + _last_known_news(failed)
 
     frames = []
     if cached_rows:

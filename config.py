@@ -246,13 +246,21 @@ PLAN_WEEK_WEIGHTS = (1.0, 0.92, 0.69, 0.52, 0.39, 0.29)
 
 #: The Draft Hold lane's bar: weighted expected points (over
 #: `PLAN_WEEK_WEIGHTS`, ~3.8 week-equivalents) a lasting claim must add.
-#: Two points (~0.5 pts/GW) because a claim is not free: a successful one
-#: sends you to the back of the waiver order, and one player's projection
-#: misses by ~2.5 pts a week (projection-accuracy.md). At 1.0 the GW18 board
-#: proposed Struijk -> Maguire for +1.16, which is noise. A judgement, not a
-#: fit -- there is no measured cost of a waiver slot yet (waiver-wire.md,
-#: "Hold decides in points").
-HOLD_MIN_GAIN = 2.0
+#: Zero: any positive gain is a claim worth listing. The manager's call
+#: (2026-12-28, Hinshelwood at +1.6 hidden under a 2.0 bar): "even 0.1 pts
+#: gained should be preferred since it still makes us better." The cost of
+#: a waiver slot is still unmeasured (ROADMAP "Cost of a waiver claim"); a
+#: small gain is shown as small rather than hidden, and the list stays
+#: ranked by gain so the big moves lead.
+HOLD_MIN_GAIN = 0.0
+
+#: Transfer risk discounts ROS only before the season starts (the draft, the
+#: initial squad), when a player is picked for the whole year. In season the
+#: manager can drop or sell him the week he leaves, so a rumour should not
+#: hide what he is worth while he is here (2026-12-28: Rashford, starting up
+#: front, shown at ROS 0.49 for Barcelona headlines). The risk stays visible
+#: on the Availability page and in the roster alerts.
+TRANSFER_DISCOUNT_PRESEASON_ONLY = True
 #: The Hold lane's rest-of-season veto fires only when the add's ROS is below
 #: the drop's by more than this. A hard `>` let a 0.71-vs-0.71 tie veto
 #: Maguire at GW18; the Igor Thiago case it exists for was 0.38 vs 0.19.

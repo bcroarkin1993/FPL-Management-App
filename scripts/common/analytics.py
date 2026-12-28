@@ -598,7 +598,8 @@ def _referenced_percentile(df, reference_df, value_col, *, ref_value_col=None,
     ).fillna(neutral)
 
 
-def _apply_transfer_discount(result: pd.DataFrame, multipliers=None) -> pd.DataFrame:
+def _apply_transfer_discount(result: pd.DataFrame, multipliers=None,
+                             current_gw: Optional[int] = None) -> pd.DataFrame:
     """Discount ROS by each player's transfer multiplier, keyed on `Player_Code`.
 
     ROS is rest-of-season value, and a player likely to leave in the next
@@ -619,6 +620,12 @@ def _apply_transfer_discount(result: pd.DataFrame, multipliers=None) -> pd.DataF
     result["ROS_Raw"] = result["ROS"]
     result["Transfer_Mult"] = 1.0
     if result.empty:
+        return result
+    # In season a leaver is dropped the week he goes, so the discount is for
+    # picking a whole season at once only (config.TRANSFER_DISCOUNT_PRESEASON_ONLY).
+    # `Transfer_Mult` is the multiplier ROS carries, so it stays 1.0 here.
+    if (current_gw is not None and int(current_gw) > 1
+            and getattr(config, "TRANSFER_DISCOUNT_PRESEASON_ONLY", True)):
         return result
     if "Player_Code" not in result.columns:
         _logger.warning("Transfer discount skipped: the scored frame has no Player_Code "
@@ -943,7 +950,7 @@ def compute_player_scores(
         w_start * start_consistency_pctile +
         w_fdr * fdr_ease_pctile
     )
-    result = _apply_transfer_discount(result)
+    result = _apply_transfer_discount(result, current_gw=current_gw)
 
     # --- Transfer Score / Keep Score (dynamic alpha blend) ---
     # Compute per-player alpha based on position, ROS quality, format, and depth

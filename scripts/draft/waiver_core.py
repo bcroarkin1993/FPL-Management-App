@@ -2155,7 +2155,7 @@ def _compute_transfer_suggestions(
         # points" in waiver-wire.md. The ladder survives only as the fallback
         # for a pair with no points on one side, so a week without published
         # projections degrades to the old behaviour rather than to nothing.
-        _min_gain = float(getattr(config, "HOLD_MIN_GAIN", 1.0) or 0.0)
+        _min_gain = float(getattr(config, "HOLD_MIN_GAIN", 0.0) or 0.0)
         avail_hold = avail_pos.assign(
             _hold=pd.to_numeric(avail_pos.get("Hold_Pts"), errors="coerce")
         ).sort_values(["_hold", "_adj_value"], ascending=False, na_position="last")
