@@ -22,6 +22,7 @@
 import math
 from typing import Any, Dict, List, NamedTuple, Optional, Sequence
 
+import numpy as np
 import pandas as pd
 
 # `text_helpers` is Streamlit-free, so importing it here keeps this module
@@ -3594,6 +3595,44 @@ def check_lineup_consensus(xis: Optional[dict],
             "one of them resolved its own, which is how a benching lands on a "
             "player who is not in this week's fixture list at all."))
 
+    return issues
+
+
+def check_season_role_rates(rates: Optional["pd.Series"],
+                            positions: Optional["pd.Series"] = None) -> List[Issue]:
+    """Is ROS's season-quality figure (points per 90, shrunk, x recent minutes
+    share -- `season_quality.role_rates`) a possible number?
+
+    It cannot be negative by much (a red card and an own goal in a cameo is
+    about -3 per 90, then shrunk), and nobody sustains 15 points per 90 over a
+    season even before the share discounts it. A median regular at midfield
+    or defence sits around 2-4. Wide on purpose.
+    """
+    check = "season_role_rates"
+    if rates is None or len(rates) == 0:
+        return [Issue(check, "warning", "No season role rates to check.",
+                      "season_quality.minutes_points_grid could not be built; ROS "
+                      "falls back to season totals.")]
+    vals = pd.to_numeric(rates, errors="coerce")
+    issues: List[Issue] = []
+    bad = vals[~np.isfinite(vals) | (vals < -1.0) | (vals > 15.0)]
+    if len(bad):
+        issues.append(Issue(
+            check, "error",
+            "%d season role rate(s) outside [-1, 15], e.g. %s."
+            % (len(bad), ", ".join("%s=%.2f" % (k, v) for k, v in bad.head(3).items())),
+            "A per-90 rate x a 0-1 minutes share cannot leave that range; check the "
+            "minutes grid is in minutes (not matches) and the share is clipped."))
+    if positions is not None:
+        pos = positions.reindex(vals.index)
+        for p in ("D", "M"):
+            played = vals[(pos == p) & (vals > 0)]
+            if len(played) >= 20 and not 0.3 <= float(played.median()) <= 6.0:
+                issues.append(Issue(
+                    check, "error",
+                    "Median role rate at %s is %.2f." % (p, float(played.median())),
+                    "A typical regular scores 2-4 per 90; a median outside 0.3-6 "
+                    "means the points or minutes grid is misaligned."))
     return issues
 
 

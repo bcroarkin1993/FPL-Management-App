@@ -755,3 +755,63 @@ the integer `Player_ID` and never name-matches. And a six-week horizon cannot
 really be judged against fewer than six weeks of results — the warning on the
 section says that too.
 
+
+### Season quality: rate x role (GW18, Dec 2026)
+
+`scripts/common/season_quality.py`, `analytics._season_actuals_pctile`,
+`scripts/season_quality_backtest.py`, `tests/common/test_season_quality.py`,
+`data_validation.check_season_role_rates`.
+
+The roadmap row "ROS season quality on rates, not totals" was blocked on a
+retrospective scorer. This is that scorer, for the **actuals half** of season
+quality (`season_pts_pctile`). The preseason-projection half is still a pinned
+total and still open.
+
+**The question.** ROS percentiled the season points total, which mixes quality
+with minutes played. Marcus Rashford at GW18: benched for form, starting again,
+30 points in 574 minutes (4.7 per 90) and ROS 0.45. The manager wanted a
+regained place to count quickly and a lost one to count just as quickly.
+
+**The scorer.** For each "as of" gameweek n, every player with 90+ minutes,
+scored from FPL's per-gameweek `event/{gw}/live`, ranked against his actual
+points over the next h gameweeks, per position, Spearman, weighted by count.
+`python -m scripts.season_quality_backtest`.
+
+**Rates alone lose badly**: shrunk points per 90 scored 0.16 against totals'
+0.44, because future points are mostly minutes and a rate throws minutes
+away. Totals were proxying role. So the term became **rate x role**: points
+per 90 shrunk toward the position (`(pts + K x prior)/(mins/90 + K)`, K = 6
+matches) times the recent minutes share, decayed with a two-gameweek
+half-life.
+
+| As of / target | Totals | Rate x role |
+|---|---|---|
+| GW4-11, next 6 | 0.445 | **0.514** |
+| GW8-11, next 6 | 0.473 | **0.554** |
+| GW4-14, next 3 | 0.422 | **0.497** |
+| GW10-14, next 3 | 0.432 | **0.527** |
+| GW3-16, next 1 | 0.361 | **0.459** |
+
+Better at every outfield position (D 0.484 -> 0.531, M 0.380 -> 0.464, F 0.374 ->
+0.508); goalkeepers even (0.675 / 0.679). K from 2 to 10 and half-lives 1-3 were
+all within 0.01 of each other, so neither is a fine-tuned constant.
+
+**xG did not earn a place.** The manager asked whether underlying numbers
+should count: a team conceding more than expected should regress. The test:
+"expected points", the player's actual points with realised goals, assists,
+clean sheets (P(CS) = e^-xGC per 60-minute match) and goals conceded replaced
+by their expected values -- so defensive-contribution, bonus and appearance
+points stay as scored -- blended with the actual rate. 50/50 scored **0.515
+against 0.514**, and 0.499 / 0.525 / 0.464 against 0.497 / 0.527 / 0.459 on the
+other windows: noise at 17 gameweeks. Not shipped. A team-level xG regression
+feeding the projections is a different question and is on the roadmap.
+
+**Where Rashford landed**: his raw ROS went from ~0.74 to 0.80. His shown ROS
+stays 0.49 because the transfer-risk discount (x0.61, `_apply_transfer_discount`)
+reads his news as a likely January exit, which is that model's call.
+
+The grid reads the Gameweek Review's own cached fetchers. Building it found
+that `_get_classic_gw_live_minutes` had cached an **empty** GW2 page
+permanently; an empty page is now a failure (`_live_cached` purges and
+refetches one). Offline tests stub the grid to None (`tests/conftest.py`), so
+ROS falls back to totals there, with a warning; the live suite restores it.

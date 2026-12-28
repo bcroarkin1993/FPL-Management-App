@@ -1144,3 +1144,86 @@ uses `G/D/M/F`. A frame with no position column still merges but gets exact
 `(name, team)` only, which costs matches rather than inventing wrong ones.
 
 
+
+### Hold decides in points (GW18, Dec 2026)
+
+`scripts/common/hold_horizon.py`, `waiver_core._compute_transfer_suggestions`,
+`_best_assignment`, `_claim_timing`, `_p_gone_if_wait`,
+`tests/draft/test_waiver_points_and_timing.py`.
+
+**The incident.** The GW18 board (league 11347, pick 8 of 10) offered three
+cards the manager rejected, each for a reason an FPL player would give at once:
+
+| Card | The numbers | Why the engine did it |
+|---|---|---|
+| Hold: Rashford -> Ampadu | -0.68 this GW, +1.18 over three; Ampadu 22nd-24th on Classic transfers-in | Qualified on a percentile gap (0.158 > 0.07). Nothing asked whether the move could wait a round |
+| Rent: Struijk -> Maguire | Maguire better this GW (+1.29) **and** over three (10.6 vs 9.7) | Hold vetoed Maguire as "worse rest-of-season" on ROS 0.71 vs 0.71; Rent then released the lowest Keep Score |
+| Hold: Tarkowski -> Thiaw | +0.75 this GW, **-1.13** over three | A Hold never had to gain points. It beat Tarkowski -> Maguire (+3.1) on a 0.001 percentile gap |
+
+One root: **the Hold lane decided in percentiles.** It qualified a pair on the
+Transfer-minus-Keep gap against a 0.12 / 0.07 / 0.05 ladder and paired them
+greedily on the same gap. CLAUDE.md already said percentiles are not amounts;
+this was the one decision left that treated them as if they were.
+
+**What it does now.**
+
+- **The horizon** is six gameweeks of expected points, `Hold_W1..Hold_W6`, with
+  week 1 the engine's `Proj` and the rest FFP's `Predicted`, joined on
+  `Player_Code` (never `Player_ID`), weighted by `config.PLAN_WEEK_WEIGHTS` into
+  `Hold_Pts`. Those are the Classic two-period plan's weights, fitted from FFP's
+  accuracy by lead time, so both formats price a lasting move the same way.
+  Attached once per board. A week FFP has not published is dropped for
+  everyone; a player FFP prices but not that week has a blank (0).
+- **A player FFP does not price** keeps a flat rate (`Proj_Next3 / 3`) and the
+  card says so (`horizon_flat`). If he is out, the flat weeks after his expected
+  return are his fit rate, not 0 (`_relieve_absent_flat`, the relief
+  `_ros_horizon` gives ROS): the GW15 replay otherwise made dropping Enzo Le Fee,
+  "Expected back 13 Dec", a +15.4 claim; relieved it is +5.25, most of it the
+  week he is out.
+- **The bar** is `config.HOLD_MIN_GAIN` = 2.0 weighted points (~0.5 pts/GW). A
+  claim is not free: a success sends you to the back of the order, and one
+  player's projection misses by ~2.5 points a week. At 1.0 the board offered
+  Struijk -> Maguire for +1.16. **A judgement, not a fit**: there is no
+  measured cost of a waiver slot yet. The percentile ladder survives only as
+  the fallback for a pair with no points on one side.
+- **Assignment is exact**: the set of pairs, each player once, with the largest
+  total gain (`_best_assignment`, a bounded search; every drop's partner is
+  among its top `n_drops` adds). It takes Tarkowski -> Maguire. Exact rather
+  than greedy can pair a drop with its second-best add when that frees the best
+  add for a bigger move elsewhere, which is the point.
+- **The ROS veto has a tolerance** (`config.ROS_VETO_MARGIN` = 0.05). It still
+  blocks the Igor Thiago case it was built for (0.38 vs 0.19).
+- **Rent never rents a Hold add**: if he is worth keeping, renting him and
+  handing him back is the wrong advice. Among drops for one rental, the one
+  whose release costs the fewest horizon points from next week goes.
+- `check_claim_lanes` errors on a Hold or Wait card that loses points over its
+  window, and its unit check now expects `gain_window == points_gain` for every
+  lane (both are window totals).
+
+#### Claim now or wait a round
+
+A pair that clears the bar but **loses points this gameweek** can be made next
+round instead. Waiting saves this week's loss and risks the add being taken:
+
+    wait_value = -gain_now - P(gone) x (weighted gain from next week)
+
+`P(gone)` is Poisson: rivals' claims at his position in a full round have mean
+`n_rivals x` the league's measured per-manager rate there (the figure behind
+the Contested / Long shot bands), and they take the **market's** hottest first,
+so he is gone if at least `market_rank` go. `market_rank` is his rank at the
+position on Classic `transfers_in_event` -- not our Transfer Score, which
+rivals do not see and which put Ampadu first where the market had him 22nd.
+
+`wait_value > 0` makes the card `LANE_WAIT`: shown under **Better next round**,
+after every claim, never `best_claim`, never in My Week's claim plan, and its
+reason states the chance. An unmeasured rate (no claim history) leaves it a
+Hold and says so. Live after the change: Wilson -> Ampadu, -0.40 now, ~0%
+chance he goes, is a Wait card; Rashford is no longer offered as a drop.
+
+#### The flat horizon is biased upward, and that is open
+
+Rotowire's projections ran +0.74 pts/GW high at GW3 against FFP's +0.05
+(`projection-accuracy.md`). A Rotowire-only player's flat horizon repeats that
+for six weeks. Measured the same day: Ampadu's horizon was 16.45 flat and 10.89
+once FFP priced him. The card flags flat horizons; correcting Rotowire's bias
+belongs in the projection engine, not here (ROADMAP).

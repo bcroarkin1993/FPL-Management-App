@@ -933,3 +933,20 @@ class TestLiveFixtureStatus:
             "only %d players logged minutes across %d finished clubs"
             % (played, len(finished))
         )
+
+
+def test_season_role_rates_are_plausible():
+    """ROS season quality on the live grid (season_quality.role_rates)."""
+    from tests.live.conftest import skip_if_unreachable
+    import config
+    from scripts.common import season_quality as sq
+    from scripts.common.data_validation import check_season_role_rates
+    from scripts.common.fpl_classic_api import get_classic_bootstrap_static
+
+    grid = skip_if_unreachable(
+        lambda: sq.minutes_points_grid(int(config.CURRENT_GAMEWEEK)), "FPL event/live pages")
+    boot = skip_if_unreachable(get_classic_bootstrap_static, "FPL bootstrap") or {}
+    assert grid is not None, "the per-gameweek minutes grid could not be built"
+    pos = pd.Series({e["code"]: "GDMF"[e["element_type"] - 1] for e in boot["elements"]})
+    issues = check_season_role_rates(sq.role_rates(grid, pos), pos)
+    assert not [i for i in issues if i.severity == "error"], issues

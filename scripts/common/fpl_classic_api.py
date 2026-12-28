@@ -468,6 +468,18 @@ def get_entry_details(team_id: int) -> Optional[Dict[str, Any]]:
 # CLASSIC LIVE POINTS & POSITION DATA
 # =============================================================================
 
+def _live_cached(key, fetch, ttl):
+    """`cached_api_call`, except that an empty cached page is purged and
+    refetched rather than served: older code cached `{}` for good."""
+    from scripts.common.cache import purge_cache_prefix
+    result = cached_api_call(key, fetch, ttl=ttl)
+    if result == {}:
+        _logger.warning("Cached live page %s was empty -- refetching.", key)
+        purge_cache_prefix(key)
+        result = cached_api_call(key, fetch, ttl=ttl)
+    return result
+
+
 @memo(ttl=3600)
 def _get_classic_gw_live_points(gw: int) -> dict:
     """Returns {element_id: gw_points} from the Classic live endpoint for a single GW."""
@@ -480,15 +492,19 @@ def _get_classic_gw_live_points(gw: int) -> dict:
             url = f"https://fantasy.premierleague.com/api/event/{gw}/live/"
             resp = requests.get(url, timeout=30)
             data = resp.json()
-            return {
+            out = {
                 str(elem["id"]): elem.get("stats", {}).get("total_points", 0)
                 for elem in data.get("elements", [])
             }
+            # An empty page is a failure, never an answer: cached permanently
+            # for a finished gameweek it read as "nobody played" (found
+            # 2026-12-28 for GW2, which then blanked season quality).
+            return out or None
         except Exception:
             _logger.warning("Failed to fetch classic GW %s live points", gw, exc_info=True)
             return None
 
-    result = cached_api_call(f"classic_live_points:{gw}", _fetch, ttl=cache_ttl)
+    result = _live_cached(f"classic_live_points:{gw}", _fetch, cache_ttl)
     if result is None:
         return {}
     # Convert string keys back to int (JSON serialization converts int keys to strings)
@@ -505,15 +521,19 @@ def _get_classic_gw_live_minutes(gw: int) -> dict:
             url = f"https://fantasy.premierleague.com/api/event/{gw}/live/"
             resp = requests.get(url, timeout=30)
             data = resp.json()
-            return {
+            out = {
                 str(elem["id"]): elem.get("stats", {}).get("minutes", 0)
                 for elem in data.get("elements", [])
             }
+            # An empty page is a failure, never an answer: cached permanently
+            # for a finished gameweek it read as "nobody played" (found
+            # 2026-12-28 for GW2, which then blanked season quality).
+            return out or None
         except Exception:
             _logger.warning("Failed to fetch classic GW %s live minutes", gw, exc_info=True)
             return None
 
-    result = cached_api_call(f"classic_live_minutes:{gw}", _fetch, ttl=cache_ttl)
+    result = _live_cached(f"classic_live_minutes:{gw}", _fetch, cache_ttl)
     if result is None:
         return {}
     return {int(k): v for k, v in result.items()}

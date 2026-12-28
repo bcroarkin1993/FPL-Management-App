@@ -638,6 +638,37 @@ def _apply_transfer_discount(result: pd.DataFrame, multipliers=None) -> pd.DataF
     return result
 
 
+def _season_actuals_pctile(result, all_players_df, season_col, ref_season_col,
+                           current_gw) -> pd.Series:
+    """The actuals half of ROS season quality, as a positional percentile.
+
+    **Rate x role** where the per-gameweek minutes are available for both the
+    frame and the reference pool (keyed on ``Player_Code``); otherwise the
+    season total, as before, with a warning -- the two are never mixed within
+    one percentile.
+    """
+    from scripts.common import season_quality as sq
+
+    grid = sq.minutes_points_grid(int(current_gw or 0)) if (current_gw or 0) > 2 else None
+    have_codes = (all_players_df is not None
+                  and any(c in all_players_df.columns for c in ("Player_Code", "code"))
+                  and any(c in result.columns for c in ("Player_Code", "code")))
+    if grid is not None and have_codes:
+        rates = sq.role_rates(grid, sq.positions_by_code(all_players_df, result))
+        mine = sq.attach_role_rate(result, rates)
+        ref = sq.attach_role_rate(all_players_df, rates)
+        return positional_percentile(
+            mine, ref, sq.SQ_RATE_COL, ref_value_col=sq.SQ_RATE_COL, min_minutes=90,
+        ).fillna(0.5)
+    if (current_gw or 0) > 2:
+        _logger.warning(
+            "season quality: %s -- using season point totals.",
+            "no per-gameweek minutes" if grid is None else "no Player_Code on the frames")
+    return positional_percentile(
+        result, all_players_df, season_col, ref_value_col=ref_season_col, min_minutes=90
+    ).fillna(0.5)
+
+
 def compute_player_scores(
     df: pd.DataFrame,
     all_players_df: Optional[pd.DataFrame],
@@ -789,10 +820,13 @@ def compute_player_scores(
     # --- ROS Score (multi-GW dominant, dynamic weights) ---
     p = season_progress_weight(current_gw)
 
-    # Season quality: blend actual season points with Rotowire season projection
-    season_pts_pctile = positional_percentile(
-        result, all_players_df, season_col, ref_value_col=ref_season_col, min_minutes=90
-    ).fillna(0.5)
+    # Season quality: blend the actuals with Rotowire's season projection. The
+    # actuals are **rate x current role** (`season_quality`), not the season
+    # total: measured 0.514 vs 0.445 rank correlation with the next six
+    # gameweeks' points. Falls back to the total, with a warning, when the
+    # per-gameweek minutes cannot be read.
+    season_pts_pctile = _season_actuals_pctile(
+        result, all_players_df, season_col, ref_season_col, current_gw)
 
     if ("SeasonProjection" in result.columns and result["SeasonProjection"].notna().any()
             and all_players_df is not None and "SeasonProjection" in all_players_df.columns):
