@@ -69,6 +69,7 @@ export default function ClassicTeamAnalysis() {
       <QueryState q={q} loading="Loading your team…">{(p) => {
         const h = p.header;
         const s = p.squad;
+        const projKeys = s?.projected ? ["Proj Pts", "Start %"] : [];
         return (
           <div className="space-y-6">
             <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_1fr_1fr]">
@@ -98,15 +99,19 @@ export default function ClassicTeamAnalysis() {
                       <Stat label="Chip" value={s.summary.chip ? s.summary.chip_name : "None"} colour={s.summary.chip ? "#f39c12" : "#9ca3af"} />
                     </div>
                   )}
+                  {/* The service adds the projection columns only for the current
+                      gameweek, once Rotowire has published (team_analysis_service.squad);
+                      a past gameweek shows what each scored. Name them as key columns
+                      only when they exist, or the phone view drops them silently. */}
                   {!s ? <Notice kind="warning" text={`Could not load the squad for GW${p.gameweek}.`} /> : (
                     <div className="space-y-4">
                       <div>
                         <div className="mb-1 text-sm font-semibold">Starting XI{s.xi_proj ? <span className="ml-2 font-normal text-muted">projected {s.xi_proj.toFixed(1)}</span> : null}</div>
-                        <StyledTable table={s.xi} opts={{ positive: ["GW Pts", "Proj Pts"], format: fmt, sortable: false, keyColumns: ["Position", "GW Pts", "Proj Pts", "Start %"] }} />
+                        <StyledTable table={s.xi} opts={{ positive: ["GW Pts", "Proj Pts"], format: fmt, sortable: false, keyColumns: ["Position", "GW Pts", ...projKeys] }} />
                       </div>
                       <div>
                         <div className="mb-1 text-sm font-semibold">Bench{s.bench_proj ? <span className="ml-2 font-normal text-muted">projected {s.bench_proj.toFixed(1)}</span> : null}</div>
-                        <StyledTable table={s.bench} opts={{ format: fmt, sortable: false, keyColumns: ["Priority", "GW Pts", "Proj Pts", "Start %"] }} />
+                        <StyledTable table={s.bench} opts={{ format: fmt, sortable: false, keyColumns: ["Priority", "GW Pts", ...projKeys] }} />
                       </div>
                     </div>
                   )}
