@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { get } from "../../lib/api";
+import { apiFetch, get } from "../../lib/api";
 import { Caption, Notice, QueryState, SectionTitle } from "../../components/ui";
 import { Stat } from "../../components/team";
 
@@ -18,7 +18,7 @@ const money = (v: number) => `$${v.toLocaleString(undefined, { maximumFractionDi
 const PLACE = { "1": "🥇 1st", "2": "🥈 2nd", "3": "🥉 3rd" } as Record<string, string>;
 
 async function post<T>(url: string, body: unknown): Promise<T> {
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const r = await apiFetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) { const t = await r.text(); let m = t; try { m = JSON.parse(t).detail ?? t; } catch { /* plain text */ } throw new Error(m); }
   return r.json() as Promise<T>;
 }

@@ -11,6 +11,7 @@
 #
 #   The live copy (always on, also on your phone; deploy/live.sh):
 #   ./app live setup | ./app deploy | ./app rollback | ./app live | ./app open | ./app logs
+#   sudo ./app live keepawake install   stay awake on AC power, lid closed too
 #
 # A shell script rather than a Makefile, because `make` fails in some shells
 # here on an xcrun arch mismatch.

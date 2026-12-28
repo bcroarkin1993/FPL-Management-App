@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { OfflineBanner } from "./offline";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { ArrowLeftRight, BarChart3, CalendarDays, House, Menu, X, type LucideIcon } from "lucide-react";
 import { DASHBOARD, SETTINGS_NAV, counterpart, formatOf, navFor, pageTitle, type Format, type NavItem } from "../lib/pages";
@@ -118,6 +119,7 @@ export default function Layout() {
       </div>
 
       <main className="min-w-0 flex-1 px-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pt-[calc(3.75rem+env(safe-area-inset-top))] md:px-8 md:py-6">
+        <OfflineBanner />
         <Outlet />
       </main>
 

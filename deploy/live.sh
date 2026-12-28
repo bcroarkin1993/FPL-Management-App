@@ -10,6 +10,8 @@
 #   ./app live           status: running?, which commit, is it `main`, the URL
 #   ./app open           open the live app in the browser
 #   ./app logs           tail the service log
+#   sudo ./app live keepawake install|uninstall   stay awake on AC power, lid
+#                        closed included (./app live keepawake: its status)
 #
 # ── Why a copy, not the working checkout ─────────────────────────────────────
 # The working checkout is in iCloud-synced Documents and switches branches.
@@ -43,6 +45,10 @@ TS_PORT=8445
 LABEL=com.fplmanagement.api
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG_DIR="$HOME/Library/Logs/FPLApp"
+KA_LABEL=com.fplmanagement.keepawake
+KA_PLIST="/Library/LaunchDaemons/$KA_LABEL.plist"
+KA_DIR="/Library/Application Support/FPLApp"
+KA_LOG=/Library/Logs/FPLApp/keepawake.log
 TAILSCALE=/Applications/Tailscale.app/Contents/MacOS/Tailscale
 NODE_BIN="$HOME/.local/node-v22/bin"
 PY312="$HOME/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/bin/python3.12"
@@ -220,6 +226,86 @@ restart() {  # [reload]  -- returns non-zero (never exits) so a deploy can roll 
   return 1
 }
 
+# ── keep awake on AC power ──────────────────────────────────────────────────
+# A sleeping Mac cannot answer the phone (27 Dec 2026: the lid closed on
+# battery and the app was unreachable for 80 minutes while it ran fine). A root
+# LaunchDaemon sets `pmset disablesleep` on AC power only; see keepawake.sh.
+
+power_line() {
+  local src dis
+  src="$(pmset -g ps 2>/dev/null | head -1)"
+  dis="$(pmset -g 2>/dev/null | awk '$1 == "SleepDisabled" {print $2}')"
+  if [[ ! -f "$KA_PLIST" ]]; then
+    say "Power:    keep-awake not installed: the app is offline whenever the Mac sleeps"
+    say "          (sudo ./app live keepawake install)"
+  elif [[ "$src" == *"'AC Power'"* && "${dis:-0}" == 1 ]]; then
+    say "Power:    AC: stays awake (lid closed OK)"
+  elif [[ "$src" == *"'AC Power'"* ]]; then
+    say "Power:    AC, but sleep is NOT disabled yet (see $KA_LOG)"
+  else
+    say "Power:    battery: the Mac sleeps as usual, and the app is offline while it does"
+  fi
+}
+
+ka_install() {
+  [[ "$(id -u)" == 0 ]] || die "Needs root: sudo ./app live keepawake install"
+  mkdir -p "$KA_DIR" "$(dirname "$KA_LOG")"
+  install -m 0755 -o root -g wheel "$WORK/deploy/keepawake.sh" "$KA_DIR/keepawake.sh"
+  # Remember the charger's idle-sleep setting once, so uninstall restores it.
+  if [[ ! -f "$KA_DIR/ac-sleep.before" ]]; then
+    pmset -g custom | awk '/^AC Power:/ {ac=1} ac && $1 == "sleep" {print $2; exit}' \
+      > "$KA_DIR/ac-sleep.before"
+  fi
+  cat > "$KA_PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Written by deploy/live.sh in the FPL Management App; edit that, not this. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>$KA_LABEL</string>
+    <key>ProgramArguments</key>
+    <array><string>/bin/bash</string><string>$KA_DIR/keepawake.sh</string></array>
+    <key>StandardOutPath</key><string>$KA_LOG</string>
+    <key>StandardErrorPath</key><string>$KA_LOG</string>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>ThrottleInterval</key><integer>10</integer>
+</dict>
+</plist>
+PLIST
+  chown root:wheel "$KA_PLIST"; chmod 0644 "$KA_PLIST"
+  launchctl bootout "system/$KA_LABEL" 2>/dev/null || true
+  local i
+  for i in $(seq 1 20); do launchctl print "system/$KA_LABEL" >/dev/null 2>&1 || break; sleep 0.5; done
+  launchctl bootstrap system "$KA_PLIST"
+  # Never idle-sleep on the charger (lid open). Display sleep is untouched.
+  pmset -c sleep 0
+  sleep 2
+  say "Installed. On AC power the Mac now stays awake, lid closed included."
+  power_line
+}
+
+ka_uninstall() {
+  [[ "$(id -u)" == 0 ]] || die "Needs root: sudo ./app live keepawake uninstall"
+  launchctl bootout "system/$KA_LABEL" 2>/dev/null || true
+  rm -f "$KA_PLIST"
+  pmset -a disablesleep 0
+  local before
+  before="$(cat "$KA_DIR/ac-sleep.before" 2>/dev/null || true)"
+  [[ "$before" =~ ^[0-9]+$ ]] && pmset -c sleep "$before"
+  rm -rf "$KA_DIR"
+  say "Removed. The Mac sleeps normally again (charger idle sleep: ${before:-unchanged} min)."
+}
+
+cmd_keepawake() {
+  case "${1:-status}" in
+    install)   ka_install ;;
+    uninstall) ka_uninstall ;;
+    status)    power_line; if [[ -f "$KA_LOG" ]]; then tail -n 5 "$KA_LOG"; fi ;;
+    *) die "Usage: ./app live keepawake [install|uninstall|status]" ;;
+  esac
+}
+
 # ── commands ────────────────────────────────────────────────────────────────
 
 cmd_deploy() {  # [--force] [--ref <branch or commit>]  (default: main)
@@ -293,6 +379,7 @@ cmd_status() {
   if curl -fsS -m 2 "http://127.0.0.1:$PORT/api/ready" >/dev/null 2>&1; then say "Service:  up"
   else say "Service:  DOWN (see ./app logs)"; fi
   say "URL:      $(url)"
+  power_line
 }
 
 case "${1:-status}" in
@@ -300,6 +387,7 @@ case "${1:-status}" in
   rollback) cmd_rollback ;;
   setup)    shift; cmd_setup "$@" ;;
   status)   cmd_status ;;
+  keepawake) shift; cmd_keepawake "$@" ;;
   open)     open "$(url)" ;;
   logs)     tail -n 100 -f "$LOG_DIR/api.log" ;;
   url)      url ;;

@@ -13,6 +13,10 @@ export function QueryState<T>({
   children: (data: T) => ReactNode;
   loading?: string;
 }) {
+  // Paused = offline (lib/reach.ts) with nothing saved for this query: say
+  // so, rather than a skeleton that never resolves.
+  if (q.isPending && q.fetchStatus === "paused")
+    return <Notice kind="warning" text="Offline, and this section has no saved copy yet. It loads once the app is reachable." />;
   if (q.isPending) return <Skeleton label={loading} />;
   if (q.isError) return <Notice kind="warning" text={(q.error as Error).message} />;
   return <>{children(q.data)}</>;

@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { get } from "../../lib/api";
+import { apiFetch, get } from "../../lib/api";
 import { Caption, Notice, QueryState, SectionTitle } from "../../components/ui";
 
 type Deadline = { enabled: boolean; alert_windows: number[] };
@@ -34,7 +34,7 @@ const SOURCES: { key: keyof Settings["data_source_alerts"]; title: string; what:
 ];
 
 async function send<T>(url: string, body?: unknown): Promise<T> {
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await apiFetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   if (!r.ok) { const t = await r.text(); let m = t; try { m = JSON.parse(t).detail ?? t; } catch { /* plain text */ } throw new Error(m); }
   return r.json() as Promise<T>;
 }

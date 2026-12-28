@@ -7,7 +7,7 @@
  */
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { get } from "../../lib/api";
+import { apiFetch, get } from "../../lib/api";
 import { Caption, Md, Notice, QueryState, SectionTitle } from "../../components/ui";
 
 interface League { id: number; name: string }
@@ -27,7 +27,7 @@ type Auth = Page["auth"];
 
 class HttpError extends Error { constructor(public status: number, msg: string) { super(msg); } }
 async function post<T>(url: string, body?: unknown): Promise<T> {
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await apiFetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   if (!r.ok) {
     const t = await r.text(); let m = t;
     try { const d = JSON.parse(t).detail; m = typeof d === "string" ? d : Array.isArray(d) ? d.map((x: { msg: string }) => x.msg).join("; ") : t; } catch { /* plain text */ }

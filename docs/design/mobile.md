@@ -68,6 +68,13 @@ squads, Availability, Draft Helper.
 
 Still open from the plan: tap-to-open column help (hover only today).
 
+## Offline (28 Dec 2026)
+
+When the Mac running the live app sleeps, the phone opens on the last data it
+loaded, under a yellow Offline banner placed above `<Outlet />` in both layouts
+(`components/offline.tsx`). The service worker, the saved cache and the
+reachability rules are in `live-app.md`, "Why the phone sometimes can't reach it".
+
 ## The check (`./app mobile-check`)
 
 Playwright, dev-only, against an app that is already up (`./app`, or

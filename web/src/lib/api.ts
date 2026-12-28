@@ -6,14 +6,53 @@
  * arrives.
  */
 
+import { OFFLINE_MESSAGE, WATCHDOG_MS, getOfflineSince, isGatewayFailure, markReachable, markUnreachable, probe } from "./reach";
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
   }
 }
 
+/**
+ * Every request to the API goes through here (the pages' own small `post`
+ * helpers included), so every one can tell "the server said no" from "the
+ * server isn't there" (lib/reach.ts). A request still running after
+ * WATCHDOG_MS triggers a probe of /api/ready: if that answers, the request
+ * keeps waiting (some pages are slow); if not, it is abandoned as unreachable.
+ * Unreachable is ApiError status 0; while it lasts, queries pause on their
+ * last data and writes fail at once, never queued.
+ */
+export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const write = (init.method ?? "GET").toUpperCase() !== "GET";
+  const offline = () => new ApiError(0, write ? OFFLINE_MESSAGE : "Offline: the app isn't reachable.");
+  // Already offline: one quick probe rather than a full watchdog wait.
+  if (getOfflineSince() !== null && !(await probe())) throw offline();
+  const ctl = new AbortController();
+  init.signal?.addEventListener("abort", () => ctl.abort(init.signal?.reason));
+  const watchdog = setTimeout(() => {
+    void probe().then((up) => { if (!up) ctl.abort(); });
+  }, WATCHDOG_MS);
+  try {
+    const res = await fetch(path, { ...init, signal: ctl.signal });
+    if (isGatewayFailure(res.status)) {
+      markUnreachable();
+      throw offline();
+    }
+    markReachable();
+    return res;
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    if (init.signal?.aborted) throw e; // the caller cancelled: not an outage
+    markUnreachable();
+    throw offline();
+  } finally {
+    clearTimeout(watchdog);
+  }
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, {
+  const res = await apiFetch(path, {
     ...init,
     headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(init.headers ?? {}) },
   });

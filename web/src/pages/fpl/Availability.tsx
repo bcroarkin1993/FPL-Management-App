@@ -7,7 +7,7 @@
  */
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { get, type Row, type Table } from "../../lib/api";
+import { apiFetch, get, type Row, type Table } from "../../lib/api";
 import StyledTable from "../../components/StyledTable";
 import { Caption, Notice, QueryState, SectionTitle, Segmented, Skeleton } from "../../components/ui";
 
@@ -45,7 +45,7 @@ const shortDate = (v: unknown) => {
 };
 
 async function post<T>(url: string): Promise<T> {
-  const r = await fetch(url, { method: "POST" });
+  const r = await apiFetch(url, { method: "POST" });
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
   return r.json() as Promise<T>;
 }

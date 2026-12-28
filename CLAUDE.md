@@ -93,6 +93,11 @@ web/src/pages/classic/Home.tsx  --/api proxy-->  api/routers/classic.py
 - **Ports 8100 / 5180, strict.** Another local project holds 8000 and 5173; a
   Vite server that drifts to the next port proxies to the wrong API. The live
   copy is 8110 (API + `web/dist` via `FPL_WEB_DIST`), tailnet `:8445`.
+- **The live copy is only as up as the MacBook**: asleep = unreachable. It stays awake
+  on AC power only (`sudo ./app live keepawake install`); otherwise the phone shows
+  the last data under an Offline banner. Every request goes through `api.ts`'s
+  `apiFetch`, writes fail rather than queue, and `/api/*` is never cached by
+  `web/public/sw.js`. → `docs/design/live-app.md`
 - **The live copy symlinks local state files back to the working checkout**, so
   write them in place: a temp-file + rename (or an unlink) on one of them forks
   or loses the state. → `docs/design/live-app.md`
@@ -437,7 +442,7 @@ league data), so the baseline is per machine.
 | `docs/design/decisions.md` | the decision ledger: yours vs the app's lineup vs hindsight, move scoring | `decision_ledger`, `decisions_service`, Gameweek Review decisions |
 | `docs/design/alerts.md` | Discord deadline reminders: catch-up windows, sent state, external trigger, heartbeat | `waiver_alerts`, `alert_state`, `fpl-notifications.yml` |
 | `docs/design/mobile.md` | phone layout: shell, tabs, home-screen app, the Playwright width check | `Layout.tsx`, any page's layout |
-| `docs/design/live-app.md` | the always-on copy: releases, shared state symlinks, launchd, tailscale serve | `deploy/live.sh`, writing a local state file, `FPL_WEB_DIST` |
+| `docs/design/live-app.md` | the always-on copy: releases, shared state symlinks, launchd, tailscale serve, keep-awake, the offline view | `deploy/live.sh`, writing a local state file, `FPL_WEB_DIST` |
 | `docs/design/react-migration.md` | full migration notes and caching | `api/`, `web/`, `memo` |
 | `docs/ROADMAP.md` | every roadmap row, open and completed | planning |
 

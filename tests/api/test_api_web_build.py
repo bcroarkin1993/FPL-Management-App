@@ -65,3 +65,38 @@ def test_a_build_without_index_fails_loudly(tmp_path, monkeypatch):
     monkeypatch.setenv("FPL_WEB_DIST", str(tmp_path))
     with pytest.raises(RuntimeError):
         create_app()
+
+
+# ── offline shell (web/public/sw.js; docs/design/live-app.md) ────────────────
+
+def test_service_worker_is_served_as_javascript_and_never_cached(dist, monkeypatch):
+    (dist / "sw.js").write_text("self.addEventListener('fetch', () => {});")
+    (dist / "sw-assets.json").write_text('{"build": "x", "assets": ["/assets/app-abc123.js"]}')
+    monkeypatch.setenv("FPL_WEB_DIST", str(dist))
+    with TestClient(create_app()) as c:
+        r = c.get("/sw.js")
+        assert r.status_code == 200 and "addEventListener" in r.text
+        # A browser refuses to register a worker served as anything else.
+        assert "javascript" in r.headers["content-type"]
+        # no-store, so a changed worker is picked up on the next load.
+        assert r.headers["cache-control"] == "no-store"
+        assert c.get("/sw-assets.json").json()["assets"] == ["/assets/app-abc123.js"]
+
+
+def test_the_real_build_lists_only_files_it_contains():
+    """`vite build` writes sw-assets.json for the worker to precache: every
+    listed file must exist, or the install fetches a 404 (index.html, really)."""
+    import json
+    from pathlib import Path
+
+    dist = Path(__file__).resolve().parents[2] / "web" / "dist"
+    listing = dist / "sw-assets.json"
+    if not listing.is_file():
+        pytest.skip("web/dist not built (./app check builds it)")
+    assets = json.loads(listing.read_text())["assets"]
+    assert assets, "sw-assets.json lists no assets"
+    assert any(a.endswith(".js") for a in assets)
+    for a in assets:
+        assert a.startswith("/assets/") and not a.endswith(".map"), a
+        assert (dist / a.lstrip("/")).is_file(), a
+    assert (dist / "sw.js").is_file()
