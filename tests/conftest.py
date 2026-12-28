@@ -170,6 +170,24 @@ def _stub_lookahead_points():
 _stub_lookahead_points()
 
 
+# Season quality's per-gameweek minutes grid reads 17 `event/{gw}/live` pages.
+# Offline, ROS falls back to season totals (the pre-GW18 behaviour every
+# fixture was written for); `tests/common/test_season_quality.py` passes a
+# grid explicitly, and the live suite restores the real fetcher.
+REAL_MINUTES_POINTS_GRID = None
+
+
+def _stub_minutes_points_grid():
+    global REAL_MINUTES_POINTS_GRID
+    from scripts.common import season_quality
+
+    REAL_MINUTES_POINTS_GRID = season_quality.minutes_points_grid
+    season_quality.minutes_points_grid = lambda current_gw: None
+
+
+_stub_minutes_points_grid()
+
+
 # =====================================================================
 # 3. Mock data fixtures
 # =====================================================================

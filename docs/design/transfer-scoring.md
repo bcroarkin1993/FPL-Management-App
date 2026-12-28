@@ -43,6 +43,7 @@ hand-copied twin of `blend_fixture_projections()` that had drifted.
 p = season_progress_weight(current_gw)  // 0.10 at GW1 → 0.95 at GW38
 
 season_quality = p × season_pts_pctile + (1-p) × season_proj_pctile
+season_pts_pctile = pctile(shrunk pts/90 × recent minutes share)   # since GW18; totals as fallback
 
 w_mgw   = 0.40 - 0.10×p   // 40% → 30%  (multi-GW — the engine's Proj_Next3)
 w_sq    = 0.30 + 0.15×p   // 30% → 45%  (season quality — actual + projected blend)
@@ -57,6 +58,7 @@ ROS = w_mgw × multigw_pctile + w_sq × season_quality
 
 **Key design decisions**:
 - **Multi-GW at ~40%** (was 20%): FFP's 3-week window captures upcoming fixture runs and is the most actionable forward-looking signal. 3 GWs is the sweet spot — long enough to capture a fixture run, short enough to be reliable. It is percentiled as `Proj_Next3` — **expected** points over the window, converted by the engine — never as the raw `MultiGW_Proj` it is built from, which is a mixture of bases; and the reference pool is converted the same way, since a percentile is a comparison. See "The ROS score reads `Proj_Next3`".
+- **Season actuals are rate × role, not a total** (GW18): points per 90 shrunk toward the position, times a minutes share decayed over ~2 gameweeks. Ranks the next six gameweeks at 0.514 against totals' 0.445; xG-adjusted points added nothing. See "Season quality: rate x role" in `projection-accuracy.md`.
 - **Season quality grows over time**: Early season, trust preseason projections; late season, trust actual performance. The `season_progress_weight` concave curve shifts this trust faster than linear.
 - **Form is a trajectory indicator** (15→10%): A player at #10 in their position on strong form is likely heading to #8 soon. Form matters *more* for ROS than 1GW because it signals where positional ranking is heading. Dampened by starts to avoid overvaluing small-sample hot streaks.
 - **Start consistency at 10%** (constant): Uses FFP `LongStart` (long-term start %) to reward nailed-on starters. A rotation player who starts 50% of games should be worth less for ROS even if per-game stats are good. Critical for Draft where dropped players go to the waiver wire.

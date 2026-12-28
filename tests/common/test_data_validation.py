@@ -2078,19 +2078,27 @@ class TestCheckClaimLanes:
 
     def test_one_list_units_that_agree_are_clean(self):
         hold = {"lane": "hold", "drop_player": "Tel", "add_player": "Vitor",
-                "points_gain": 0.7, "gain_window": 2.1, "gain_gw": 0.9}
+                "points_gain": 2.1, "gain_window": 2.1, "gain_gw": 0.9}
         rent = self._rental(gain_window=1.02, gain_gw=1.6)
         assert check_claim_lanes([hold, rent]) == []
 
-    def test_a_hold_window_gain_left_per_gameweek_is_an_error(self):
-        """The unit mix-up that kept the lanes apart, now inside the one sort
-        key: a Hold's per-GW 0.7 sorted as if it were a 3-GW total, against a
-        rental's real 3-GW 1.02, puts the rental first."""
+    def test_a_window_gain_that_does_not_follow_is_an_error(self):
+        """Since GW18 every lane's points_gain is a window total. A Hold whose
+        gain_window is still its points_gain x 3 -- the old per-GW unit -- would
+        sort three times too high against a rental."""
         hold = {"lane": "hold", "drop_player": "Tel", "add_player": "Vitor",
-                "points_gain": 0.7, "gain_window": 0.7, "gain_gw": 0.9}
+                "points_gain": 2.1, "gain_window": 6.3, "gain_gw": 0.9}
         issues = check_claim_lanes([hold])
         assert [i.severity for i in issues] == ["error"]
         assert "does not follow" in issues[0].message
+
+    def test_a_hold_that_loses_over_its_window_is_an_error(self):
+        """The GW18 card: Tarkowski -> Thiaw, -1.13 over its window, as a Hold."""
+        hold = {"lane": "hold", "drop_player": "James Tarkowski", "add_player": "Malick Thiaw",
+                "points_gain": -1.13, "gain_window": -1.13, "gain_gw": 0.75,
+                "drop_hold_pts": 9.89, "add_hold_pts": 8.76}
+        issues = check_claim_lanes([hold])
+        assert any("gains -1.13 points over its window" in i.message for i in issues)
 
     def test_an_implausible_gain_is_an_error(self):
         hold = {"lane": "hold", "drop_player": "A", "add_player": "B",

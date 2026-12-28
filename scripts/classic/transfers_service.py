@@ -18,6 +18,7 @@ default, when no state was passed).
 from __future__ import annotations
 
 import config
+from scripts.common.hold_horizon import plan_week_weights  # noqa: F401 (re-exported)
 import numpy as np
 import pandas as pd
 from datetime import datetime, timezone
@@ -2044,11 +2045,8 @@ def _plan_view(plan: Optional[Dict], free_transfers: int, w_now: float, w_next3:
 LOOKAHEAD_WEEKS = 6
 
 
-def plan_week_weights(n: int) -> List[float]:
-    """The first ``n`` week weights (`config.PLAN_WEEK_WEIGHTS`); a window
-    longer than the configured weights repeats the last one."""
-    w = list(getattr(config, "PLAN_WEEK_WEIGHTS", None) or [1.0])
-    return [float(w[min(k, len(w) - 1)]) for k in range(n)]
+# `plan_week_weights` is shared with the Draft Hold lane and lives in
+# `scripts.common.hold_horizon` (imported at the top of this module).
 
 
 def lookahead_points(all_players: pd.DataFrame, current_gw: int,

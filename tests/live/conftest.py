@@ -90,6 +90,12 @@ def _unpin_offline_env():
     if _real_mult is not None:
         _tra.transfer_multipliers = _real_mult
 
+    from scripts.common import season_quality as _sq
+    _stubbed_grid = _sq.minutes_points_grid
+    _real_grid = getattr(root_conftest, "REAL_MINUTES_POINTS_GRID", None)
+    if _real_grid is not None:
+        _sq.minutes_points_grid = _real_grid
+
     _modules = (rotowire_lineups, sportsgambler_lineups)
     stubs = {m.__name__: m.fetch_lineup_xi for m in _modules}
     reals = getattr(root_conftest, "REAL_LINEUP_FETCHERS", None) or {}
@@ -105,6 +111,7 @@ def _unpin_offline_env():
         _dn.display_map = _stubbed_display
         _tra.transfer_multipliers = _stubbed_mult
         _ts.lookahead_points = _stubbed_look
+        _sq.minutes_points_grid = _stubbed_grid
         for key, value in saved.items():
             if value is not None:
                 os.environ[key] = value

@@ -389,8 +389,12 @@ class TestOneAddCannotBeSuggestedTwice:
     def test_a_losing_drop_still_gets_its_next_best_alternative(self):
         """Losing the contested target must not remove the drop from the list --
         it still wants replacing, just with someone else."""
+        # Exact assignment (GW18) maximises the total gain, so with a third
+        # move clearing the bar (Strongest -> Second Target) Middle takes the
+        # Third. The property is that he is not left without one.
         by_drop = {s["drop_player"]: s["add_player"] for s in self._run()}
-        assert by_drop.get("Middle") == "Second Target"
+        assert by_drop.get("Middle") in ("Second Target", "Third Target")
+        assert by_drop["Weakest"] == "Best Target"
 
     def test_compact_view_still_returns_a_single_move_per_position(self):
         out = _compute_transfer_suggestions(
@@ -516,34 +520,32 @@ class TestClaimReachabilityIsStampedInsideTheSearch:
         assert suggestion_card(known, "3GW")["outlook"] == {
             "band": BAND_LONG_SHOT, "label": "Long shot"}
 
-    def test_ranks_come_from_the_ordering_the_search_itself_walks(self):
-        """The outlook must not disagree with the list it annotates.
+    def test_ranks_come_from_the_board_order_not_the_points_walk(self):
+        """The outlook describes *rivals*: it ranks by the board's Transfer
+        Score order (what the Available table shows), while the search pairs
+        on expected points (`Hold_Pts`). Since GW18 these can differ, and the
+        badge must follow the board.
 
-        Position rank is taken from `avail_sorted` — the same injury-adjusted
-        ordering the search iterates — so the "#1 available" the badge refers to
-        is the player the search actually considered first.
+        Here the points pick is Top Mid (6.5 vs 6.0 projected), but Deep Mid is
+        #1 on the board. With ~1.2 midfielders expected gone ahead of you, the
+        board's #1 is swept and Top Mid, #2, is not a long shot.
         """
         from scripts.common.waiver_priority import BAND_LONG_SHOT
         from scripts.draft.waiver_core import _compute_transfer_suggestions
 
         avail = self._avail_pair()
-        # Make the nominally weaker player the best candidate *by the ordering
-        # the search walks*. This used to be done with a 25% chance of playing,
-        # back when availability was multiplied into `_adj_value`; that second
-        # discount is gone -- it double-charged what `Transfer Score` already
-        # prices -- so the divergence is created where it actually lives now,
-        # between the score and the raw projection.
         avail.loc[avail["Player"] == "Top Mid", "Transfer Score"] = 0.60
         avail.loc[avail["Player"] == "Deep Mid", "Transfer Score"] = 0.88
 
         suggestions, _ = _compute_transfer_suggestions(
             avail, _roster(ROSTER), top_n=3,
             one_per_position=False, roster_candidates=None, avail_candidates=None,
-            waiver_context={"n_ahead": 6, "claim_rates": {"M": 0.40},
+            waiver_context={"n_ahead": 6, "claim_rates": {"M": 0.20},
                             "rival_needs": {"M": [1]}, "expected_gone": 4.6},
         )
-        deep = next(s for s in suggestions if s["add_player"] == "Deep Mid")
-        assert deep["outlook_band"] == BAND_LONG_SHOT, "he is now the #1 adjusted target"
+        top = next(s for s in suggestions if s["add_player"] == "Top Mid")
+        assert top["drop_player"] == "Weak Mid", "points pair the best add with the weakest drop"
+        assert top["outlook_band"] != BAND_LONG_SHOT, "he is #2 on the board, not #1"
 
 
 class TestWaiverContextDegradesQuietly:

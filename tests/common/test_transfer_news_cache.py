@@ -197,6 +197,29 @@ class TestPerPlayerCache:
             get_transfer_news((("A", "X"),))
             assert m.call_count == 1
 
+    def test_an_expired_read_stands_in_until_a_fetch_succeeds(self, sqlite_cache):
+        """2026-12-28: the 6h cache expired while Google throttled the
+        refresh, Rashford's headlines vanished and his discount went
+        x0.61 -> x0.96. The last successful read now stands in."""
+        from scripts.common import scraping
+        from scripts.common.cache import purge_cache_prefix
+
+        with patch("scripts.common.transfer_feeds.fetch_player_transfer_news") as m:
+            m.side_effect = lambda n, t, timeout=15: pd.DataFrame([_news_row(n)])
+            scraping.get_transfer_news((("A", "X"),))
+        purge_cache_prefix("transfer_news:v2:")             # the 6h read expires
+        assert len(scraping.get_transfer_news((("A", "X"),), cached_only=True)) == 1
+
+        def throttled(n, t, timeout=15):
+            df = pd.DataFrame(columns=NEWS_COLUMNS)
+            df.attrs["failed"] = True
+            return df
+        with patch("scripts.common.transfer_feeds.fetch_player_transfer_news") as m:
+            m.side_effect = throttled
+            out = scraping.get_transfer_news((("A", "X"),))
+            assert m.call_count == 1, "an expired read is still due a refetch"
+        assert len(out) == 1
+
     def test_cached_only_never_hits_the_network(self, sqlite_cache):
         from scripts.common.scraping import get_transfer_news
 
@@ -289,6 +312,29 @@ class TestPerClubCache:
             get_club_transfer_news(["Arsenal"])
             get_club_transfer_news(["Arsenal"])
             assert m.call_count == 1
+
+    def test_an_expired_read_stands_in_until_a_fetch_succeeds(self, sqlite_cache):
+        """2026-12-28: the 6h cache expired while Google throttled the
+        refresh, Rashford's headlines vanished and his discount went
+        x0.61 -> x0.96. The last successful read now stands in."""
+        from scripts.common import scraping
+        from scripts.common.cache import purge_cache_prefix
+
+        with patch("scripts.common.transfer_feeds.fetch_player_transfer_news") as m:
+            m.side_effect = lambda n, t, timeout=15: pd.DataFrame([_news_row(n)])
+            scraping.get_transfer_news((("A", "X"),))
+        purge_cache_prefix("transfer_news:v2:")             # the 6h read expires
+        assert len(scraping.get_transfer_news((("A", "X"),), cached_only=True)) == 1
+
+        def throttled(n, t, timeout=15):
+            df = pd.DataFrame(columns=NEWS_COLUMNS)
+            df.attrs["failed"] = True
+            return df
+        with patch("scripts.common.transfer_feeds.fetch_player_transfer_news") as m:
+            m.side_effect = throttled
+            out = scraping.get_transfer_news((("A", "X"),))
+            assert m.call_count == 1, "an expired read is still due a refetch"
+        assert len(out) == 1
 
     def test_cached_only_never_hits_the_network(self, sqlite_cache):
         from scripts.common.scraping import get_club_transfer_news

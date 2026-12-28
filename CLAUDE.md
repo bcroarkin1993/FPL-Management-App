@@ -287,6 +287,13 @@ right.
   card's rank is its claim priority; there is no separate claim-order panel. No
   measurable floor (fewer than `MIN_FLOOR_POOL` available, or no claim history)
   means no rental advice. A rental is funded only from below the squad's median ROS.
+- **Hold decides in points** over a 6-GW `PLAN_WEEK_WEIGHTS` horizon (`hold_horizon.Hold_Pts`,
+  FFP per-GW on `Player_Code`; flat and flagged where FFP is silent), clears
+  `HOLD_MIN_GAIN`, and is paired by exact max-total-gain assignment. Never qualify or
+  pair on a percentile gap (GW18: Thiaw beat Maguire by 0.001 while losing points). A
+  Hold that loses this week but is unlikely to be taken (Poisson on the market's
+  `transfers_in_event` rank) is a **Wait** card: listed last, never a claim. Rent never
+  rents a Hold add. → `waiver-wire.md` "Hold decides in points"
 - The sanity veto (`transfer_sanity.sanity_check_suggestion`) is shared by both
   formats; both sides must resolve to the same column, and 0.0 and NaN are
   different claims.
@@ -509,9 +516,12 @@ Full tables, including everything completed: `docs/ROADMAP.md`.
   installs `requirements-snapshot.txt`, alerts Discord on failure and fails a run
   on a missing pre-file 12h out. The external `workflow_dispatch` trigger
   (cron-job.org) is set up by hand; see `projection-accuracy.md`.
-- **ROS season quality on rates, not totals**: blocked on a retrospective ROS scorer.
+- **ROS season quality**: the actuals half is rate × role (GW18); the preseason
+  half is still a pinned total. Also open: Rotowire bias in flat horizons, the cost
+  of a waiver claim (`HOLD_MIN_GAIN` is a judgement), team xG in projections.
 - **Projections Hub drill-down**: built as `/projections/player/<code>`. Still
   unbuilt from the same review: start-% histogram, club × GW heatmap,
   points-per-pound frontier, per-GW accuracy trend.
-- **Transfer risk**: ROS discount and roster alerts are wired (Dec 2026);
+- **Transfer risk**: roster alerts are wired; the ROS discount is preseason only
+  (in season a leaver is dropped the week he goes, `TRANSFER_DISCOUNT_PRESEASON_ONLY`);
   Initial Squad `ExpPts` is left for the 2027-28 preseason.

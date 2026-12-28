@@ -232,6 +232,22 @@ inside the scorer so no caller can skip it; a frame without `Player_Code`
 warns (the Draft roster frame lacked it, and was fixed to carry FPL's
 `code`), and a map that cannot be built applies nothing and says so.
 
+**Preseason only, since 2026-12-28** (`config.TRANSFER_DISCOUNT_PRESEASON_ONLY`,
+gated on `current_gw > 1`). Marcus Rashford, newly starting up front, sat at
+ROS 0.49 (0.80 x 0.61) on Barcelona headlines. The manager: in season a
+leaver is dropped or sold the week he goes, so the rumour should not hide
+what he is worth while he is here. The discount still applies to the draft
+and the initial squad, where a pick is for the whole season; in season
+`Transfer_Mult` is 1.0 (it is the multiplier ROS carries), and the risk is
+still shown on the Availability page and drives the roster alerts.
+
+**The news read no longer vanishes on expiry.** The same incident showed the
+multiplier swinging x0.61 <-> x0.96 with the 6-hour news cache: when it
+expired while Google News answered 429, the player's headlines were simply
+gone. Each successful read is now also kept as a last-known copy for 14 days
+(`scraping.TRANSFER_NEWS_LAST_KNOWN_SECONDS`), which stands in for an expired
+or failed read; the player is still refetched on the next scan.
+
 The map is `transfer_risk_app.transfer_multipliers()`: the Availability
 page's own pipeline (`_pool_transfer_risk`) over the whole bootstrap pool,
 from **cached** news and odds only -- scoring runs on page loads. Measured on

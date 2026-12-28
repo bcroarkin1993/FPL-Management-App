@@ -36,7 +36,7 @@ interface Context {
   defaults: { lookahead: number; form_weeks: number };
 }
 interface Side { player: string; team: string; proj: number | null; mgw: number | null; injury: string; value: unknown; season_pts: unknown; form?: unknown }
-type Kind = "hold" | "rent" | "both";
+type Kind = "hold" | "rent" | "both" | "wait";
 type SortKey = "window" | "gw";
 interface Card {
   lane: string; kind: Kind; gain_gw: number | null; gain_window: number | null; rank_window: number; rank_gw: number;
@@ -44,6 +44,8 @@ interface Card {
   outlook: { band: string; label: string } | null; outlook_reason: string | null;
   drop: Side; add: Side; mgw_label: string; rationale: string;
   blocker: { firm: boolean; text: string } | null; thin: string | null; release: { cost: number; text: string } | null;
+  timing: { text: string | null; p_gone: number | null; wait_value: number | null } | null;
+  weeks: { drop: number; add: number; gain: number }[] | null; horizon_flat: string | null;
 }
 type Suggestions =
   | { status: string; notes: Msg[] }
@@ -167,10 +169,10 @@ function Page({ ctx }: { ctx: Context }) {
 
 /** Deadline, your place in the queue, and how many claims are ready. */
 function WindowBand({ ctx, cards, notes }: { ctx: Context; cards: Card[] | null; notes: Note[] }) {
-  const claims = cards?.length ?? null;
+  const claims = cards ? cards.filter((c) => c.kind !== "wait").length : null;
   const mix = cards && cards.length
-    ? (["hold", "rent", "both"] as Kind[]).map((k) => [k, cards.filter((c) => c.kind === k).length] as const)
-      .filter(([, n]) => n > 0).map(([k, n]) => `${n} ${KIND[k].label.toLowerCase()}`).join(" · ")
+    ? (["hold", "rent", "both", "wait"] as Kind[]).map((k) => [k, cards.filter((c) => c.kind === k).length] as const)
+      .filter(([, n]) => n > 0).map(([k, n]) => k === "wait" ? `${n} for next round` : `${n} ${KIND[k].label.toLowerCase()}`).join(" · ")
     : null;
   const deadline = ctx.window_cards?.find((c) => c.label === "Next deadline");
   const rows = ctx.queue?.rows ?? [];
@@ -215,8 +217,9 @@ const KIND: Record<Kind, { label: string; tone: Tone; title: string }> = {
   hold: { label: "Hold", tone: "gain", title: "Keeper: worth holding past this week" },
   rent: { label: "Rent", tone: "plan", title: "One-week rental: expect to swap him next week" },
   both: { label: "Hold + Rent", tone: "both", title: "Good as a keeper and as a one-week rental" },
+  wait: { label: "Wait", tone: "later", title: "Worth making, but better next round: it loses points this week and he is unlikely to be taken meanwhile" },
 };
-const SORTS: [SortKey, string][] = [["window", "Next 3 GW"], ["gw", "This GW"]];
+const SORTS: [SortKey, string][] = [["window", "Window"], ["gw", "This GW"]];
 
 function Claims({ s, freeAgency }: { s: Suggestions; freeAgency: boolean }) {
   const [sort, setSort] = useState<SortKey>("window");
@@ -224,7 +227,9 @@ function Claims({ s, freeAgency }: { s: Suggestions; freeAgency: boolean }) {
   if (!s.cards.length)
     return <Notice kind="success" text="No claim is worth making: your roster beats everything claimable at the selected positions." />;
   const rank = sort === "window" ? "rank_window" : "rank_gw";
-  const cards = [...s.cards].sort((a, b) => a[rank] - b[rank]);
+  const sorted = [...s.cards].sort((a, b) => a[rank] - b[rank]);
+  const cards = sorted.filter((c) => c.kind !== "wait");
+  const waits = sorted.filter((c) => c.kind === "wait");
   const copyText = cards.map((c) => `${c[rank]}. Claim ${c.add.player} (${c.add.team}), drop ${c.drop.player}`).join("\n");
   return (
     <div className="space-y-3">
@@ -245,15 +250,26 @@ function Claims({ s, freeAgency }: { s: Suggestions; freeAgency: boolean }) {
             <CopyButton text={copyText} label="Copy claim order" className={QUIET_BTN + " min-h-11"} />
             </div>
           </div>
-          {cards.map((c) => <SuggestionCard key={`${c.drop.player}>${c.add.player}`} c={c} n={c[rank]} sort={sort} />)}
+          {cards.length
+            ? cards.map((c) => <SuggestionCard key={`${c.drop.player}>${c.add.player}`} c={c} n={c[rank]} sort={sort} />)
+            : <Notice kind="success" text="No claim is worth making this round." />}
           <Caption>{freeAgency
             ? "Free agency is open: each pickup processes immediately, so work down the list in this order."
             : "Enter the claims on FPL in this order. A failed claim costs nothing (only a success moves you to the back of the queue), so long shots stay near the top."}
-            {" "}Both figures are expected points gained; a rental's 3-GW figure is already charged for the player you release.</Caption>
+            {" "}Both figures are expected points gained. A keeper's window is the next six gameweeks, nearer weeks counting more; a rental's is three, already charged for the player you release.</Caption>
       </section>
+      {waits.length > 0 && (
+        <section className="flex min-w-0 flex-col gap-3">
+          <div>
+            <h2 className="font-display text-[22px] font-bold">Better next round</h2>
+            <div className="text-[13px] text-muted">Worth making, but they lose points this week and the player is unlikely to be taken meanwhile. Not part of this round's claim order.</div>
+          </div>
+          {waits.map((c) => <SuggestionCard key={`${c.drop.player}>${c.add.player}`} c={c} n={null} sort={sort} />)}
+        </section>
+      )}
       {s.debug && (
         <Details title="How each position was judged">
-          <Caption>Gap = best available adj. score − worst roster adj. score. Adj. score = raw score × injury multiplier. 🚫 = passed the score threshold but vetoed by the sanity check (the ADD is worse on raw metrics).</Caption>
+          <Caption>Gain = expected points over the next six gameweeks (nearer weeks counting more), add minus drop; a lasting claim must clear the bar. Pairs with no projection on one side fall back to the score gap (adj. score = raw score × injury multiplier). 🚫 = cleared the bar but vetoed (the add is clearly worse rest-of-season, or worse on raw metrics).</Caption>
           {s.debug.locked_excluded > 0 && <Caption>{s.debug.locked_excluded} locked player(s) were excluded: recently dropped or added, claimable only at the next waiver deadline.</Caption>}
           {s.debug.unavailable_excluded > 0 && <Caption>{s.debug.unavailable_excluded} player(s) were excluded as unable to play: injured, suspended or unavailable.</Caption>}
           <Caption><Md text="A player missing from the lists below was **never evaluated**, which is not the same as rejected." /></Caption>
@@ -274,14 +290,21 @@ function gainText(v: number | null) {
   return v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}`;
 }
 
-function SuggestionCard({ c, n, sort }: { c: Card; n: number; sort: SortKey }) {
+function weeksText(w: Card["weeks"]) {
+  if (!w || w.length < 2) return null;
+  return "Week by week, this one first: " + w.map((x) => gainText(x.gain).replace(/(\.\d)\d$/, "$1")).join(" · ");
+}
+
+function SuggestionCard({ c, n, sort }: { c: Card; n: number | null; sort: SortKey }) {
   const k = KIND[c.kind] ?? KIND.hold;
   const rent = c.kind === "rent";
+  const weeks = rent ? null : weeksText(c.weeks);
+  const windowLabel = rent ? "Next 3 GW" : "Next 6 GW";
   const fig = (on: boolean) => `text-base font-bold ${on ? "text-accent" : "text-text"}`;
   return (
     <MoveCard
       chips={<>
-        <span className="w-6 text-[13px] font-bold text-muted">#{n}</span>
+        {n != null && <span className="w-6 text-[13px] font-bold text-muted">#{n}</span>}
         <Chip tone="muted">{c.position}</Chip>
         <Chip tone={k.tone} title={k.title}>{k.label}</Chip>
         {c.urgency && <Chip tone={c.urgency === "URGENT" ? "bad" : "warn"}>{c.urgency.toLowerCase().replace(/^\w/, (x) => x.toUpperCase())}</Chip>}
@@ -289,12 +312,15 @@ function SuggestionCard({ c, n, sort }: { c: Card; n: number; sort: SortKey }) {
       right={outlookChip(c)}
       move={<MoveLine out={c.drop.player} outSub={c.drop.team} into={c.add.player} intoSub={c.add.team} />}
       figures={<>
-        <span title={c.badge_title}>Next 3 GW <b className={fig(sort === "window")}>{gainText(c.gain_window)}</b></span>
+        <span title={c.badge_title}>{windowLabel} <b className={fig(sort === "window")}>{gainText(c.gain_window)}</b></span>
         <span>This GW <b className={fig(sort === "gw")}>{gainText(c.gain_gw)}</b></span>
       </>}
       reason={c.rationale}
-      notes={(c.blocker || c.thin || c.outlook_reason || (rent && c.release)) && (
+      notes={(c.blocker || c.thin || c.outlook_reason || (rent && c.release) || c.timing?.text || weeks || c.horizon_flat) && (
         <div className="space-y-1 border-t border-border pt-2 text-xs">
+          {c.timing?.text && <div className={c.kind === "wait" ? "text-[#ffcc66]" : "text-muted"}>{c.timing.text}</div>}
+          {weeks && <div className="text-muted">{weeks}</div>}
+          {c.horizon_flat && <div className="text-[#e0a33e]">{c.horizon_flat}</div>}
           {c.blocker && <div style={{ color: c.blocker.firm ? "#8ab4f8" : "#e0a33e" }}>{c.blocker.text}</div>}
           {c.thin && <div className="text-[#e0a33e]">{c.thin}</div>}
           {rent && c.release && <div className="text-[#8ab4f8]">{c.release.text}</div>}

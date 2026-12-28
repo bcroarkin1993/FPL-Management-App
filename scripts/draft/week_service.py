@@ -627,7 +627,9 @@ def run_claim_search(league_id, team_id, current_gw) -> dict:
         from scripts.common.waiver_priority import rank_claim_plan
         # The Waiver Wire's own list and default sort: expected points over
         # the window, the one unit Hold and Rent share.
-        for row in (rank_claim_plan(suggestions) or [])[:5]:
+        # Wait cards are next round's claims, not ones to enter now.
+        claims = [s for s in suggestions if s.get("lane") != "wait"]
+        for row in (rank_claim_plan(claims) or [])[:5]:
             plan.append({
                 "Priority": row.get("claim_priority"),
                 "Add": row.get("add_player"),

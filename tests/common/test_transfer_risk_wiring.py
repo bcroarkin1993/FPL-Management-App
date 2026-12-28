@@ -70,11 +70,23 @@ class TestRosDiscount:
         })
         with patch("scripts.common.transfer_risk_app.transfer_multipliers",
                    return_value={11: {"mult": 0.5}}):
-            out = analytics.compute_player_scores(pool, pool, current_gw=15, format_context="draft")
+            out = analytics.compute_player_scores(pool, pool, current_gw=1, format_context="draft")
         a, b = out.set_index("Player_Code").loc[11], out.set_index("Player_Code").loc[22]
         assert b["ROS"] > 0.3 and a["ROS_Raw"] == pytest.approx(b["ROS_Raw"])
         assert a["ROS"] == pytest.approx(0.5 * b["ROS"])
         assert a["Transfer Score"] < b["Transfer Score"]
+
+    def test_in_season_a_rumour_does_not_discount_ros(self):
+        """2026-12-28: Rashford, starting up front, sat at ROS 0.49 on
+        Barcelona headlines (x0.61). In season he can be dropped the week he
+        leaves, so ROS shows what he is worth while he is here."""
+        df = pd.DataFrame({"Player_Code": [11], "ROS": [0.80]})
+        out = analytics._apply_transfer_discount(df, {11: {"mult": 0.61}}, current_gw=18)
+        assert out["ROS"].iloc[0] == pytest.approx(0.80)
+        assert out["Transfer_Mult"].iloc[0] == 1.0
+        pre = analytics._apply_transfer_discount(
+            pd.DataFrame({"Player_Code": [11], "ROS": [0.80]}), {11: {"mult": 0.61}}, current_gw=1)
+        assert pre["ROS"].iloc[0] == pytest.approx(0.488)
 
 
 # --- alert levels and decisions ---------------------------------------------------

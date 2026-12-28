@@ -122,6 +122,7 @@ from scripts.common.claim_value import (
     MIN_FLOOR_POOL,
     LANE_HOLD,
     LANE_RENT,
+    LANE_WAIT,
     recommended_lane,
     release_cost as _release_cost,
     rental_gain,
@@ -165,6 +166,14 @@ from scripts.common.analytics import (
     attach_reference_ids,
 )
 from scripts.common.scraping import get_ffp_feed, get_rotowire_season_rankings
+from scripts.common.hold_horizon import (
+    HOLD_SRC_FFP,
+    attach_hold_horizon,
+    code_points_grid,
+    hold_points,
+    weighted_after_first,
+    week_cols,
+)
 
 POSITION_LABEL_TO_CODE = {"GK": "G", "DEF": "D", "MID": "M", "FWD": "F"}
 
@@ -1459,9 +1468,27 @@ def _claim_points_rate(row) -> float:
             return float(val)
     return 0.0
 
+def _round_or_none(v, nd=2):
+    return None if v is None else round(float(v), nd)
+
+
+def _week_values(row) -> List[Optional[float]]:
+    out = []
+    for c in week_cols():
+        try:
+            v = float(row.get(c))
+        except (TypeError, ValueError):
+            break
+        if np.isnan(v):
+            break
+        out.append(round(v, 2))
+    return out
+
+
 def _build_suggestion(worst_roster, best_avail, pos, txn_score, depth_map, _ef,
                       outlook=None, points_gain=0.0, lane=LANE_HOLD,
-                      release_cost=None, floor=None, thin_wire=False):
+                      release_cost=None, floor=None, thin_wire=False,
+                      timing=None):
     """One suggestion card's payload.
 
     Extracted from the middle of the search loop so that loop can be read as
@@ -1538,7 +1565,22 @@ def _build_suggestion(worst_roster, best_avail, pos, txn_score, depth_map, _ef,
         # window, Rent's rental gain as it stands (already a window total,
         # charged for the release). See "One list" in waiver-wire.md.
         'gain_gw': round(_add_proj - _drop_proj, 2),
-        'gain_window': round(float(points_gain) * (_HORIZON_GWS if lane == LANE_HOLD else 1), 2),
+        # Hold and Wait: `points_gain` is already the weighted horizon total
+        # (`hold_horizon`, `PLAN_WEEK_WEIGHTS`). Rent: the rental gain, a
+        # window total charged for the release. One unit, expected points.
+        'gain_window': round(float(points_gain), 2),
+        # Week by week, this one first, for both sides: what the card's
+        # horizon is made of, so a Hold that loses now and gains later shows
+        # *where* it gains.
+        'drop_weeks': _week_values(worst_roster),
+        'add_weeks': _week_values(best_avail),
+        'drop_hold_pts': _round_or_none(hold_points(worst_roster)),
+        'add_hold_pts': _round_or_none(hold_points(best_avail)),
+        # "flat" where either side has no FFP fixture-by-fixture horizon.
+        'horizon_flat': (str(worst_roster.get('Hold_Src', '')) != HOLD_SRC_FFP
+                         or str(best_avail.get('Hold_Src', '')) != HOLD_SRC_FFP),
+        # Claim now or wait: {p_gone, wait_value, later_gain, reason}, or None.
+        'timing': timing,
         # Set on a Hold card when the rental search found the same swap.
         'also_rent': False,
         'rationale': _build_rationale(worst_roster, best_avail),
@@ -1624,12 +1666,182 @@ def _hold_lane_improves_ros(drop_row, add_row) -> bool:
     So the lane now asserts the thing it is named for. A **veto**, never a
     ranking input: it can only remove a suggestion, and no comparable data on
     either side passes.
+
+    **With a tolerance** (`config.ROS_VETO_MARGIN`). A hard ``>`` vetoed Harry
+    Maguire at GW18 on ROS 0.71 against 0.71 -- a rounding-level tie -- while
+    he out-projected both defenders it was offered against by 1-3 points over
+    three gameweeks. The veto is for a clear rest-of-season downgrade (Thiago
+    0.38 vs Wilson 0.19), not for noise in a percentile.
     """
     drop_ros = _lane_num(drop_row, "ROS")
     add_ros = _lane_num(add_row, "ROS")
     if drop_ros is None or add_ros is None:
         return True
-    return add_ros > drop_ros
+    margin = float(getattr(config, "ROS_VETO_MARGIN", 0.0) or 0.0)
+    return add_ros >= drop_ros - margin
+
+
+def _best_assignment(candidates: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The set of pairs, each drop and each add used once, with the largest
+    total ``score`` -- expected points gained over the Hold horizon.
+
+    Exact rather than greedy. Greedy on a percentile gap is how Tarkowski ->
+    Thiaw beat Tarkowski -> Maguire at GW18 by 0.001 while being worth ~4
+    points less. Without scipy this is a small search: in an optimal matching
+    every drop's partner is among its top ``n_drops`` adds (any lower one could
+    be swapped for a free better one), so each drop has at most ``n_drops + 1``
+    options, and a position has at most five or six drops.
+
+    Ties resolve to the earlier candidate, so the answer never depends on
+    dictionary order.
+    """
+    if not candidates:
+        return []
+    by_drop: Dict[Any, List[Dict[str, Any]]] = {}
+    for c in candidates:
+        by_drop.setdefault(c["drop_idx"], []).append(c)
+    drops = list(by_drop)
+    k = len(drops)
+    options = [sorted(by_drop[d], key=lambda c: -c["score"])[:k] for d in drops]
+
+    best_total, best_pick = 0.0, []
+
+    def walk(i, used, total, picked):
+        nonlocal best_total, best_pick
+        if i == len(drops):
+            if total > best_total + 1e-9:
+                best_total, best_pick = total, list(picked)
+            return
+        # Upper bound: every remaining drop takes its best option.
+        bound = total + sum(max((c["score"] for c in options[j]), default=0.0)
+                            for j in range(i, len(drops)))
+        if bound <= best_total + 1e-9:
+            return
+        for c in options[i]:
+            if c["add_idx"] in used:
+                continue
+            used.add(c["add_idx"])
+            picked.append(c)
+            walk(i + 1, used, total + c["score"], picked)
+            picked.pop()
+            used.discard(c["add_idx"])
+        walk(i + 1, used, total, picked)       # this drop makes no move
+
+    walk(0, set(), 0.0, [])
+    return sorted(best_pick, key=lambda c: -c["score"])
+
+
+def _market_rank(avail_pos: pd.DataFrame) -> Dict[Any, int]:
+    """Rank of each available player at a position in rivals' likely order of
+    desire: this round's Classic transfers-in (``transfers_in_event``), the
+    market's read on who is hot.
+
+    Not our own ``Transfer Score``: rivals do not see it. At GW18 it ranked
+    Ethan Ampadu first among available midfielders, while the market had him
+    22nd (848 transfers in) -- the "not a hot commodity" the manager saw.
+    Falls back to ``Transfer Score`` order, with a log line, when the frame
+    has no market column.
+    """
+    col = "transfers_in_event"
+    if col in avail_pos.columns and pd.to_numeric(avail_pos[col], errors="coerce").notna().any():
+        vals = pd.to_numeric(avail_pos[col], errors="coerce").fillna(0.0)
+    else:
+        _logger.warning("wait timing: no transfers_in_event on the pool -- ranking "
+                        "rivals' interest by Transfer Score instead.")
+        vals = pd.to_numeric(avail_pos.get("Transfer Score"), errors="coerce").fillna(0.0) \
+            if "Transfer Score" in avail_pos.columns else pd.Series(0.0, index=avail_pos.index)
+    order = vals.sort_values(ascending=False, kind="mergesort").index
+    return {idx: r for r, idx in enumerate(order, start=1)}
+
+
+def _p_gone_if_wait(position, market_rank, n_rivals, claim_rates) -> Optional[float]:
+    """Chance an available player is claimed by a rival before your next round.
+
+    Rivals' claims at a position in one full round are Poisson with mean
+    ``n_rivals x`` the league's measured per-manager rate there
+    (`position_claim_rates`, the figure behind the Contested / Long shot
+    bands), and they take the market's hottest first: he is gone if at least
+    ``market_rank`` go. None when the league's rate was never measured --
+    "could not check" is not "safe to wait".
+    """
+    if market_rank is None or n_rivals is None or not claim_rates:
+        return None
+    rate = claim_rates.get(position)
+    if rate is None:
+        return None
+    try:
+        lam = max(0.0, float(n_rivals) * float(rate))
+        r = int(market_rank)
+    except (TypeError, ValueError):
+        return None
+    if r < 1:
+        return 1.0
+    term, cdf = np.exp(-lam), 0.0
+    for k in range(r):
+        if k > 0:
+            term *= lam / k
+        cdf += term
+    return float(min(1.0, max(0.0, 1.0 - cdf)))
+
+
+def _claim_timing(drop_row, add_row, position, market_rank, floor_context):
+    """``(lane, timing)`` for a pair that qualified for Hold: claim it now, or
+    wait a round.
+
+    A move that **gains this gameweek** is claimed now; waiting can only cost.
+    One that **loses this gameweek** and gains later -- Rashford -> Ampadu at
+    GW18, -0.68 now and +1.18 over three -- can be made next round instead, at
+    the price of the chance he is gone by then:
+
+        wait_value = -gain_now - P(gone) x gain_from_next_week
+
+    (week weights as in ``Hold_Pts``). Positive means waiting is worth more,
+    and the card becomes ``LANE_WAIT``. ``P(gone)`` is `_p_gone_if_wait`; when
+    it cannot be measured the card stays a Hold and says so -- an extra card
+    costs a card, it does not invert a number.
+    """
+    def _wk(row, k=0):
+        try:
+            v = float(row.get(week_cols()[k]))
+        except (TypeError, ValueError):
+            return None
+        return None if np.isnan(v) else v
+
+    now_d, now_a = _wk(drop_row), _wk(add_row)
+    if now_d is None or now_a is None:
+        return LANE_HOLD, None
+    gain_now = now_a - now_d
+    if gain_now >= 0:
+        return LANE_HOLD, None
+    later_a, later_d = weighted_after_first(add_row), weighted_after_first(drop_row)
+    later = (later_a - later_d) if (later_a is not None and later_d is not None) else None
+    fc = floor_context or {}
+    p_gone = _p_gone_if_wait(position, market_rank, fc.get("n_rivals"),
+                             fc.get("claim_rates"))
+    timing = {"gain_now": round(gain_now, 2),
+              "later_gain": None if later is None else round(later, 2),
+              "p_gone": None if p_gone is None else round(p_gone, 3),
+              "market_rank": market_rank}
+    if p_gone is None or later is None:
+        timing["wait_value"] = None
+        timing["reason"] = ("Loses points this gameweek; how likely he is to be "
+                            "taken meanwhile could not be measured, so this is "
+                            "shown as a claim now.")
+        return LANE_HOLD, timing
+    wait_value = -gain_now - p_gone * later
+    timing["wait_value"] = round(wait_value, 2)
+    if wait_value > 0:
+        timing["reason"] = (
+            "Better claimed next round: he costs %.1f pts this gameweek, and there "
+            "is about a %d%% chance a rival takes him first (#%s on the market's "
+            "transfers-in at his position)." % (-gain_now, round(100 * p_gone),
+                                                market_rank))
+        return LANE_WAIT, timing
+    timing["reason"] = (
+        "Claim now despite this gameweek (%.1f pts): about a %d%% chance he is "
+        "gone by next round, which risks more than the week costs."
+        % (gain_now, round(100 * p_gone)))
+    return LANE_HOLD, timing
 
 
 def _rent_lane_keeps_the_better_asset(drop_row, add_row,
@@ -1809,6 +2021,18 @@ def _compute_transfer_suggestions(
         if unavailable_excluded:
             avail_df = avail_df.loc[~_cannot_play].copy()
 
+    # The Hold horizon. Attached at board build (`build_waiver_board`); a
+    # caller that arrives without it -- a test, an older path -- is priced
+    # flat here rather than silently falling back to percentiles for every
+    # pair, with a log line saying so.
+    if "Hold_Pts" not in avail_df.columns or "Hold_Pts" not in roster_df.columns:
+        _logger.info("hold horizon missing on the frames -- pricing flat")
+        _gw = 1     # flat pricing reads no calendar; 1 keeps the full window
+        if "Hold_Pts" not in avail_df.columns:
+            avail_df = attach_hold_horizon(avail_df, None, _gw)
+        if "Hold_Pts" not in roster_df.columns:
+            roster_df = attach_hold_horizon(roster_df, None, _gw)
+
     # What you could re-claim at each position next round. Computed **here**,
     # after the locked and unavailable filters, for two reasons: a locked player
     # is not claimable so he cannot be the floor, and -- as with those filters --
@@ -1838,6 +2062,10 @@ def _compute_transfer_suggestions(
     roster_season_pts = pd.to_numeric(
         roster_df.get('Season_Points', pd.Series(dtype=float)), errors='coerce'
     ).dropna()
+
+    # Adds the Hold lane is claiming. A rental of one of them is subsumed: if he
+    # is worth keeping, renting him and handing him back is the wrong advice.
+    hold_adds = set()
 
     for pos in (positions if positions is not None else ['G', 'D', 'M', 'F']):
         roster_pos = roster_df[roster_df['Position'] == pos].copy()
@@ -1916,30 +2144,43 @@ def _compute_transfer_suggestions(
         pos_debug_pairs = []
         roster_iter = (roster_sorted if roster_candidates is None
                        else roster_sorted.head(roster_candidates))
-        avail_iter = (avail_sorted if avail_candidates is None
-                      else avail_sorted.head(avail_candidates))
+
+        # **The Hold lane decides in expected points** over the weighted
+        # horizon (`Hold_Pts`, `hold_horizon`). It used to qualify a pair on
+        # the percentile gap against a 0.12 / 0.07 / 0.05 ladder and pair them
+        # greedily on that gap. Percentiles are not amounts: at GW18 it
+        # offered Tarkowski -> Thiaw (-1.13 over three gameweeks) over
+        # Tarkowski -> Maguire (+3.1) on a 0.001 difference, and admitted a
+        # Hold that lost points over its own window. See "Hold decides in
+        # points" in waiver-wire.md. The ladder survives only as the fallback
+        # for a pair with no points on one side, so a week without published
+        # projections degrades to the old behaviour rather than to nothing.
+        _min_gain = float(getattr(config, "HOLD_MIN_GAIN", 0.0) or 0.0)
+        avail_hold = avail_pos.assign(
+            _hold=pd.to_numeric(avail_pos.get("Hold_Pts"), errors="coerce")
+        ).sort_values(["_hold", "_adj_value"], ascending=False, na_position="last")
+        avail_iter = (avail_hold if avail_candidates is None
+                      else avail_hold.head(avail_candidates))
 
         # Pass 1 -- collect every viable (drop, add) pair.
-        #
-        # This deliberately does *not* stop at the first add that clears a drop's
-        # threshold, the way it used to. An add claimed by a better pairing has
-        # to leave its runners-up behind for the drops that lose it, or those
-        # drops vanish from the list entirely.
         candidates = []
         for drop_idx, worst_roster in (roster_iter.iterrows() if LANE_HOLD in _lanes
                                        else iter(())):
             keep_val = float(worst_roster.get('Keep Score', 0.5) or 0.5)
             if keep_val > 0.7:
-                min_threshold = 0.12   # elite: 12%+ improvement required
+                min_threshold = 0.12
             elif keep_val > 0.5:
-                min_threshold = 0.07   # above-avg: 7%+ required
+                min_threshold = 0.07
             else:
-                min_threshold = 0.05   # weak: 5% — raised from 2% to cut noise
+                min_threshold = 0.05
 
-            drop_rate = _claim_points_rate(worst_roster)
+            drop_pts = hold_points(worst_roster)
             for add_idx, best_avail in avail_iter.iterrows():
                 txn_score = best_avail['_adj_value'] - worst_roster['_adj_value']
-                points_gain = _claim_points_rate(best_avail) - drop_rate
+                add_pts = hold_points(best_avail)
+                priced = drop_pts is not None and add_pts is not None
+                gain = (add_pts - drop_pts) if priced else None
+                passed = (gain > _min_gain) if priced else (txn_score > min_threshold)
 
                 pair_info = {
                     'drop': _display_of(worst_roster),
@@ -1950,77 +2191,55 @@ def _compute_transfer_suggestions(
                     'add_adj': round(float(best_avail.get('_adj_value', 0)), 3),
                     'add_chance': best_avail.get('chance_of_playing_next_round'),
                     'gap': round(float(txn_score), 3),
-                    'points_gain': round(float(points_gain), 2),
-                    'threshold': min_threshold,
-                    'passed': txn_score > min_threshold,
+                    'points_gain': None if gain is None else round(float(gain), 2),
+                    'threshold': _min_gain if priced else min_threshold,
+                    'basis': 'points' if priced else 'percentile',
+                    'passed': bool(passed),
                     'sanity': 'n/a',
-                    # Clearing the threshold is no longer the same thing as being
-                    # recommended: an add can be claimed by a stronger pairing.
                     'assigned': False,
                 }
                 if len(pos_debug_pairs) < DEBUG_PAIR_CAP:
                     pos_debug_pairs.append(pair_info)
 
-                if txn_score > min_threshold:
-                    if not _hold_lane_improves_ros(worst_roster, best_avail):
-                        pair_info['passed'] = False
-                        pair_info['sanity'] = 'add is worse rest-of-season'
-                        continue
-                    sanity_ok, sanity_reason = _sanity_check_suggestion(worst_roster, best_avail)
-                    pair_info['sanity'] = sanity_reason
-                    if not sanity_ok:
-                        pair_info['passed'] = False
-                        continue
-                    candidates.append({
-                        'score': float(txn_score),
-                        'points': float(points_gain),
-                        'drop_idx': drop_idx,
-                        'add_idx': add_idx,
-                        'drop': worst_roster,
-                        'add': best_avail,
-                        'debug': pair_info,
-                    })
-                elif avail_candidates is None:
-                    # Available players are sorted by value descending, so once one
-                    # misses this drop's threshold no lower-ranked player can clear
-                    # it either. Only worth short-circuiting on a full-pool scan.
-                    break
+                if not passed:
+                    if priced and avail_candidates is None and drop_pts is not None:
+                        # Sorted by Hold_Pts descending: once one add misses
+                        # this drop's bar on points, every later priced one does.
+                        break
+                    continue
+                if not _hold_lane_improves_ros(worst_roster, best_avail):
+                    pair_info['passed'] = False
+                    pair_info['sanity'] = 'add is worse rest-of-season'
+                    continue
+                sanity_ok, sanity_reason = _sanity_check_suggestion(worst_roster, best_avail)
+                pair_info['sanity'] = sanity_reason
+                if not sanity_ok:
+                    pair_info['passed'] = False
+                    continue
+                candidates.append({
+                    # What the assignment maximises: points where priced, the
+                    # percentile gap (a much smaller number) where not.
+                    'score': float(gain) if priced else float(txn_score),
+                    'gap': float(txn_score),
+                    'points': float(gain) if priced else 0.0,
+                    'drop_idx': drop_idx,
+                    'add_idx': add_idx,
+                    'drop': worst_roster,
+                    'add': best_avail,
+                    'debug': pair_info,
+                })
 
-        # Pass 2 -- assign, greedily, best gain first.
-        #
-        # A player can only be added once and dropped once, so the list has to be
-        # a *set of moves you can actually make*, not a set of alternatives that
-        # all want the same target. It used to offer the single best available
-        # player against every drop that cleared a threshold.
-        #
-        # Greedy on gain gives the intuitively right answer for free: gain is
-        # add minus drop, so for a fixed add it is largest against the weakest
-        # drop. The best target lands on the player you most want to replace,
-        # and the next drop takes the next-best target.
-        #
-        # This is the assignment problem, and greedy is not provably optimal --
-        # but scipy is not a dependency here (Spearman is hand-rolled in
-        # projection_accuracy for the same reason) and at 4 positions x a handful
-        # of droppable players the difference is not worth the dependency.
-        #
-        # **This stays on the percentile gap, while the cross-position sort below
-        # moves to points.** The two currencies answer different questions here.
-        # Assignment is a within-position matching problem, and everything it
-        # depends on is calibrated on percentiles: the per-position thresholds,
-        # the `break` short-circuit -- which is only sound because `avail_sorted`
-        # is ordered by the same `_adj_value` the threshold tests -- and
-        # `_pos_rank`, which the reachability badge reads. Re-ordering only this
-        # loop on points desynchronises it from all three: a card could then be
-        # captioned "#1 available" while sitting third in the list it annotates,
-        # which is exactly the disagreement `_pos_rank` was introduced to end.
-        #
-        # Cross-position ordering has no such entanglement. It is pure
-        # presentation and submission order, and that is where the percentile
-        # gap is not a comparable quantity at all.
-        used_drops, used_adds = set(), set()
-        for cand in sorted(candidates, key=lambda c: c['score'], reverse=True):
-            if cand['drop_idx'] in used_drops or cand['add_idx'] in used_adds:
-                continue
+        # Pass 2 -- assign: each drop and each add once, the largest total
+        # points gain (`_best_assignment`). The compact view keeps only the
+        # single best pair at the position.
+        if one_per_position and candidates:
+            chosen = [max(candidates, key=lambda c: c['score'])]
+        else:
+            chosen = _best_assignment(candidates)
+
+        # Rivals' order of desire at this position, for the wait-a-round test.
+        _mrank = _market_rank(avail_pos) if chosen else {}
+        for cand in chosen:
             cand['debug']['assigned'] = True
             outlook = None
             if ctx:
@@ -2033,16 +2252,16 @@ def _compute_transfer_suggestions(
                     expected_gone=ctx.get('expected_gone'),
                     overall_rank=_overall_rank.get(cand['add_idx']),
                 )
+            lane, timing = _claim_timing(
+                cand['drop'], cand['add'], pos, _mrank.get(cand['add_idx']), _fc)
             suggestions.append(_build_suggestion(
-                cand['drop'], cand['add'], pos, cand['score'], depth_map, _ef,
-                outlook, points_gain=cand['points'], lane=LANE_HOLD,
+                cand['drop'], cand['add'], pos, cand['gap'], depth_map, _ef,
+                outlook, points_gain=cand['points'], lane=lane,
                 release_cost=_drop_release.get(cand['drop_idx']),
-                floor=floors.get(pos), thin_wire=_thin_wire,
+                floor=floors.get(pos), thin_wire=_thin_wire, timing=timing,
             ))
-            used_drops.add(cand['drop_idx'])
-            used_adds.add(cand['add_idx'])
-            if one_per_position:
-                break
+            if lane == LANE_HOLD:
+                hold_adds.add(cand['add_idx'])
         # ------------------------------------------------------------------
         # The rental lane -- "I only need him this week."
         #
@@ -2081,10 +2300,15 @@ def _compute_transfer_suggestions(
             rent_cands = []
             for drop_idx, drop_row in rent_roster.iterrows():
                 for add_idx, add_row in rent_avail.iterrows():
+                    if add_idx in hold_adds:
+                        continue
                     gain = rental_gain(drop_row, add_row, floors, horizon=horizon)
                     if gain is None or gain <= RENTAL_MIN_GAIN:
                         continue
-                    if not _rent_lane_keeps_the_better_asset(drop_row, add_row):
+                    if not _rent_lane_keeps_the_better_asset(
+                            drop_row, add_row,
+                            horizon_col=("Hold_Pts" if "Hold_Pts" in drop_row.index
+                                         else "Proj_Next3")):
                         continue
                     # The sanity veto applies here too: it compares raw
                     # observables and is just as able to catch a nonsense
@@ -2114,10 +2338,20 @@ def _compute_transfer_suggestions(
             # Keep Score first, gain as the tie-break. Every pair here has
             # already cleared `RENTAL_MIN_GAIN`, so each is worth doing on its
             # own terms; the only question left is which player to give up.
+            #
+            # **In points since GW18**: the drop whose release costs the fewest
+            # weighted horizon points from next week on (he is gone for those;
+            # this week is already in the rental gain). Keep Score -- a
+            # percentile -- picked Struijk over Tarkowski for Maguire there.
+            # Keep Score remains the fallback for an unpriced drop.
+            def _release_order(c):
+                later = weighted_after_first(c['drop'])
+                keep = float(c['drop'].get('Keep Score', 0) or 0)
+                return ((0, later, -c['gain']) if later is not None
+                        else (1, keep, -c['gain']))
+
             r_drops, r_adds = set(), set()
-            for cand in sorted(rent_cands,
-                               key=lambda c: (float(c['drop'].get('Keep Score', 0) or 0),
-                                              -c['gain'])):
+            for cand in sorted(rent_cands, key=_release_order):
                 if cand['drop_idx'] in r_drops or cand['add_idx'] in r_adds:
                     continue
                 r_outlook = None
@@ -2184,7 +2418,10 @@ def _compute_transfer_suggestions(
     # different quantities -- per gameweek for Hold, a window total for Rent --
     # so the sort is on `gain_window`, which puts both in expected points over
     # the window. See "One list" in waiver-wire.md.
-    suggestions.sort(key=lambda x: (-x['gain_window'], -x['transaction_score']))
+    # Wait cards go below every claim for this round, whatever their gain:
+    # they are next round's claims, shown so the reasoning is visible.
+    suggestions.sort(key=lambda x: (x.get('lane') == LANE_WAIT,
+                                    -x['gain_window'], -x['transaction_score']))
     suggestions = _dedupe_across_lanes(suggestions)
     if top_n is not None:
         suggestions = suggestions[:top_n]
@@ -2262,6 +2499,45 @@ def _build_waiver_context(
             pick, stats.get("participation_rate_recent")),
     }
 
+def _hold_grid(current_gw: int, notes) -> Optional[pd.DataFrame]:
+    """FFP's horizon as points per ``Player_Code`` x gameweek, or None (flat).
+
+    A failure says so on the board: "priced flat" is a degraded answer, not
+    a silent one.
+    """
+    try:
+        from scripts.common.scraping import get_ffp_horizon
+        horizon = get_ffp_horizon()
+    except Exception as e:
+        _logger.warning("hold horizon: FFP horizon fetch failed: %s", e)
+        horizon = None
+    if horizon is None or not getattr(horizon, "ok", False):
+        _note(notes, "Fantasy Football Pundit's multi-week forecasts are unavailable, "
+                     "so lasting claims are priced on a flat three-week rate.", "info")
+        return None
+    return code_points_grid(horizon.df)
+
+
+def _attach_market_interest(avail: pd.DataFrame, fpl_stats: pd.DataFrame) -> pd.DataFrame:
+    """``transfers_in_event`` on the available pool, joined on ``Player_Code``."""
+    if avail is None or avail.empty or "transfers_in_event" in avail.columns:
+        return avail
+    code_col = ("Player_Code" if "Player_Code" in fpl_stats.columns
+                else "code" if "code" in fpl_stats.columns else None)
+    if (code_col is None or "transfers_in_event" not in fpl_stats.columns
+            or "Player_Code" not in avail.columns):
+        _logger.warning("wait timing: cannot join transfers_in_event onto the pool "
+                        "(missing Player_Code or the column).")
+        return avail
+    ref = fpl_stats[[code_col, "transfers_in_event"]].copy()
+    ref[code_col] = pd.to_numeric(ref[code_col], errors="coerce")
+    ref = ref.dropna(subset=[code_col]).drop_duplicates(subset=[code_col])
+    lookup = pd.to_numeric(ref.set_index(code_col)["transfers_in_event"], errors="coerce")
+    out = avail.copy()
+    out["transfers_in_event"] = pd.to_numeric(out["Player_Code"], errors="coerce").map(lookup)
+    return out
+
+
 def _build_floor_context(waiver_order: List[Dict], my_entry_id, league_id) -> Dict:
     """What the *next* waiver round looks like, for pricing a re-claim.
 
@@ -2285,6 +2561,9 @@ def _build_floor_context(waiver_order: List[Dict], my_entry_id, league_id) -> Di
     n_ahead = len(managers_ahead(waiver_order, my_entry_id))
     stats = _waiver_claim_stats(league_id, len(waiver_order)) or {}
     return {"n_ahead": n_ahead,
+            # Everyone else gets a turn before your next round: what the
+            # wait-a-round test (`_p_gone_if_wait`) prices.
+            "n_rivals": max(0, len(waiver_order) - 1),
             "claim_rates": stats.get("position_claim_rates") or {}}
 
 def _compute_waiver_score(df: pd.DataFrame,
@@ -2796,6 +3075,14 @@ def build_waiver_board(league_id, team_id, current_gw=None, *, entry_id=None,
         except Exception as e:
             _note(notes, "Could not score the pools: %s" % e)
 
+        # The Hold horizon: six weeks of expected points, decay-weighted, once
+        # per board (never per card). After scoring, because week 1 is the
+        # engine's `Proj`, which scoring writes.
+        grid = _hold_grid(current_gw, notes)
+        avail_all = attach_hold_horizon(avail_all, grid, current_gw)
+        my_roster = attach_hold_horizon(my_roster, grid, current_gw)
+        avail_all = _attach_market_interest(avail_all, fpl_stats)
+
     return WaiverBoard(
         available=avail_all, roster=my_roster, reference=fpl_stats,
         projections=proj, ownership=ownership, element_states=element_states,
@@ -2857,6 +3144,8 @@ def best_claim(board: WaiverBoard, *, lanes=None, positions=None):
     suggestions, _, _ = search_board(
         board, positions=positions or list(POSITION_LABEL_TO_CODE.values()),
         lanes=lanes, compact=False)
+    # A Wait card is advice for next round, never this round's best claim.
+    suggestions = [s for s in suggestions if s.get("lane") != LANE_WAIT]
     return suggestions[0] if suggestions else None
 
 

@@ -22,6 +22,7 @@
 import math
 from typing import Any, Dict, List, NamedTuple, Optional, Sequence
 
+import numpy as np
 import pandas as pd
 
 # `text_helpers` is Streamlit-free, so importing it here keeps this module
@@ -3597,6 +3598,44 @@ def check_lineup_consensus(xis: Optional[dict],
     return issues
 
 
+def check_season_role_rates(rates: Optional["pd.Series"],
+                            positions: Optional["pd.Series"] = None) -> List[Issue]:
+    """Is ROS's season-quality figure (points per 90, shrunk, x recent minutes
+    share -- `season_quality.role_rates`) a possible number?
+
+    It cannot be negative by much (a red card and an own goal in a cameo is
+    about -3 per 90, then shrunk), and nobody sustains 15 points per 90 over a
+    season even before the share discounts it. A median regular at midfield
+    or defence sits around 2-4. Wide on purpose.
+    """
+    check = "season_role_rates"
+    if rates is None or len(rates) == 0:
+        return [Issue(check, "warning", "No season role rates to check.",
+                      "season_quality.minutes_points_grid could not be built; ROS "
+                      "falls back to season totals.")]
+    vals = pd.to_numeric(rates, errors="coerce")
+    issues: List[Issue] = []
+    bad = vals[~np.isfinite(vals) | (vals < -1.0) | (vals > 15.0)]
+    if len(bad):
+        issues.append(Issue(
+            check, "error",
+            "%d season role rate(s) outside [-1, 15], e.g. %s."
+            % (len(bad), ", ".join("%s=%.2f" % (k, v) for k, v in bad.head(3).items())),
+            "A per-90 rate x a 0-1 minutes share cannot leave that range; check the "
+            "minutes grid is in minutes (not matches) and the share is clipped."))
+    if positions is not None:
+        pos = positions.reindex(vals.index)
+        for p in ("D", "M"):
+            played = vals[(pos == p) & (vals > 0)]
+            if len(played) >= 20 and not 0.3 <= float(played.median()) <= 6.0:
+                issues.append(Issue(
+                    check, "error",
+                    "Median role rate at %s is %.2f." % (p, float(played.median())),
+                    "A typical regular scores 2-4 per 90; a median outside 0.3-6 "
+                    "means the points or minutes grid is misaligned."))
+    return issues
+
+
 def check_claim_lanes(suggestions: Optional[Sequence[dict]],
                       floors: Optional[Dict[str, float]] = None,
                       available_by_position: Optional[Dict[str, int]] = None,
@@ -3679,16 +3718,30 @@ def check_claim_lanes(suggestions: Optional[Sequence[dict]],
                     "over that span; a value outside it is a broken projection "
                     "or a crossed unit." % bound))
         if win is not None and pg is not None:
-            expect = float(pg) * (horizon if s.get("lane", "hold") == "hold" else 1)
+            # Since GW18 every lane's points_gain is a window total: Hold and
+            # Wait over the weighted six-week horizon, Rent the rental gain.
+            expect = float(pg)
             if abs(float(win) - expect) > 0.05:
                 issues.append(Issue(
                     check, "error",
                     "Claim %s: gain_window %.2f does not follow from its %s "
                     "points_gain %.2f (expected %.2f)."
                     % (name, float(win), s.get("lane", "hold"), float(pg), expect),
-                    "Hold's points_gain is per gameweek and must be multiplied by "
-                    "the horizon; Rent's is already a window total. Mixing them "
-                    "sorts a per-GW figure against a 3-GW one."))
+                    "Every lane's points_gain is already a window total in "
+                    "expected points; gain_window must be that figure, or the "
+                    "one list sorts two different quantities."))
+        # **A lasting claim must gain over its own window.** At GW18 a Hold
+        # (Tarkowski -> Thiaw) lost 1.13 points over three gameweeks. Only on
+        # the points basis, i.e. when both sides were priced.
+        if (s.get("lane", "hold") in ("hold", "wait") and win is not None
+                and s.get("drop_hold_pts") is not None
+                and s.get("add_hold_pts") is not None and float(win) <= 0):
+            issues.append(Issue(
+                check, "error",
+                "%s claim %s gains %.2f points over its window."
+                % (s.get("lane", "hold").title(), name, float(win)),
+                "The Hold lane qualifies a pair on its weighted horizon gain "
+                "(config.HOLD_MIN_GAIN); a non-positive one is a broken gate."))
 
     for s in rentals:
         gain = s.get("points_gain")
