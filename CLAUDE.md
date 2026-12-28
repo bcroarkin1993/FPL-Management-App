@@ -378,6 +378,10 @@ right.
 
 - **Order a bench by `Proj_Start`, never `Proj` or start probability**: a bench player
   who does not play is skipped for free, so his start probability is already priced.
+- **Start the keeper with the higher `Proj_Start`** (`optimization.pick_keeper`, via
+  `best_xi_index(..., start_col=)`): the reserve covers a no-show one-for-one, so
+  E[A] − E[B] = pA·pB·(sA − sB). Lineup totals count that cover (`xi_total`).
+  Outfield starters stay on `Proj`. → `home-pages.md` "The keeper is chosen if he starts"
 - **Auto-subs keep every formation minimum** (3 D, 2 M, 1 F); `simulate_auto_subs`
   is the one implementation. The decision ledger rebuilds each week's total with it
   and fails if that differs from FPL's recorded points (`check_decision_ledger`).

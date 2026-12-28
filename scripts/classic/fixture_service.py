@@ -479,7 +479,9 @@ def _finish_squad(squad_df: pd.DataFrame, active_chip, is_predicted: bool,
         # comes from the blend.
         squad_df["Points"] = pd.to_numeric(squad_df["Points"], errors="coerce").fillna(0.0)
         xi_col = "Proj_Blended" if "Proj_Blended" in squad_df.columns else "Points"
-        optimal_xi = find_optimal_lineup(squad_df.copy(), points_col=xi_col)
+        # The keeper on points *if he starts* (pick_keeper); outfield on xi_col.
+        optimal_xi = find_optimal_lineup(squad_df.copy(), points_col=xi_col,
+                                         start_col="Proj_Start" if xi_col == "Proj_Blended" else None)
 
         optimal_players = optimal_xi["Player"].tolist()
         squad_df["squad_position"] = squad_df["Player"].apply(

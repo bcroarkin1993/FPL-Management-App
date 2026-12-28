@@ -43,7 +43,7 @@ from scripts.common.fpl_draft_api import (
     trades_allowed,
 )
 from scripts.common.element_ids import code_maps
-from scripts.common.optimization import best_xi_index
+from scripts.common.optimization import best_xi_index, xi_total
 from scripts.common.fpl_classic_api import get_classic_bootstrap_static
 from scripts.common.memo import memo
 from scripts.common.player_pool import blended_pool
@@ -173,15 +173,27 @@ def _optimal_total(roster):
     disables them, so this is the eleven and nothing doubled."""
     if roster is None or roster.empty or "Proj" not in roster.columns:
         return None
-    points = pd.to_numeric(roster["Proj"], errors="coerce").fillna(0.0)
-    frame = pd.DataFrame({"Position": roster["Position"].map(_map_position_to_rw),
-                          "_p": points})
+    frame = _lineup_frame(roster)
     try:
-        chosen = best_xi_index(frame, "_p")
+        chosen = best_xi_index(frame, "_p", start_col="_s")
     except KeyError as exc:
         _logger.warning("Could not pick an XI: %s", exc)
         return None
-    return float(points.loc[chosen].sum()) if chosen else None
+    return xi_total(frame, chosen, "_p", "_s") if chosen else None
+
+
+def _lineup_frame(rows):
+    """``Position`` / ``_p`` (Proj) / ``_s`` (Proj_Start) for the lineup maths.
+
+    ``_s`` lets the keeper be chosen on points *if he starts*: the reserve
+    keeper covers a no-show one-for-one (`optimization.pick_keeper`). Absent
+    when the frame has no ``Proj_Start``, which `best_xi_index` warns about.
+    """
+    frame = pd.DataFrame({"Position": rows["Position"].map(_map_position_to_rw),
+                          "_p": pd.to_numeric(rows["Proj"], errors="coerce").fillna(0.0)})
+    if "Proj_Start" in rows.columns:
+        frame["_s"] = pd.to_numeric(rows["Proj_Start"], errors="coerce")
+    return frame
 
 
 def _set_lineup(team_id, gw):
@@ -228,16 +240,19 @@ def _set_lineup(team_id, gw):
     if len(starters) != 11:
         return None, None, None, None
 
-    total = float(points.loc[starters].sum())
-    positions = lineup["Position"].map(_map_position_to_rw)
+    whole = _lineup_frame(lineup)
+    # Scored with the bench keeper's cover, as the gameweek will score it: a
+    # keeper who does not play is replaced by the reserve.
+    total = xi_total(whole, starters, "_p", "_s")
+    positions = whole["Position"]
 
     best = None
     for out_idx in starters:
         for in_idx in bench:
-            delta = float(points.loc[in_idx] - points.loc[out_idx])
-            if delta <= 0 or (best is not None and delta <= best["delta"]):
-                continue
             proposed = [i for i in starters if i != out_idx] + [in_idx]
+            delta = xi_total(whole, proposed, "_p", "_s") - total
+            if delta <= 1e-9 or (best is not None and delta <= best["delta"]):
+                continue
             frame = pd.DataFrame({"Position": positions.loc[proposed],
                                   "_p": points.loc[proposed]})
             try:

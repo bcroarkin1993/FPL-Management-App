@@ -421,8 +421,10 @@ def analyze_fixture_projections(fixture, league_id, projections_df, use_actual_l
         _xi_col = ('Proj_Blended'
                    if 'Proj_Blended' in team1_df.columns and 'Proj_Blended' in team2_df.columns
                    else 'Points')
-        team1_df = find_optimal_lineup(team1_df, points_col=_xi_col)
-        team2_df = find_optimal_lineup(team2_df, points_col=_xi_col)
+        # The keeper on points *if he starts* (pick_keeper); outfield on _xi_col.
+        _start = 'Proj_Start' if _xi_col == 'Proj_Blended' else None
+        team1_df = find_optimal_lineup(team1_df, points_col=_xi_col, start_col=_start)
+        team2_df = find_optimal_lineup(team2_df, points_col=_xi_col, start_col=_start)
 
         # Bench = players not in the optimal XI, sorted by blended proj pts desc (optimal auto-sub order)
         _bench_sort = 'Proj_Blended' if 'Proj_Blended' in team1_full.columns else 'Points'

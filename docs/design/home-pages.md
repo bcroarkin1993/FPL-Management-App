@@ -520,3 +520,33 @@ sides (0 bench, 1 start, 2 captain).
   spread but costs 2.2 expected points, so P(win) goes from 37% to 35%.
 - `data_validation.check_h2h_pick` checks both P(win) values are in [0, 1], that
   the gain is not negative, and that the cost stays within the cap.
+
+### The keeper is chosen if he starts (GW18, Dec 2026)
+
+`optimization.pick_keeper`, `keeper_slot_value`, `xi_total`; `best_xi_index(...,
+start_col=)` and `find_optimal_lineup(..., start_col=)`. Used by both My Week
+lineup rows, both fixture pages' optimal XI and `decision_ledger.app_lineup`.
+`tests/common/test_keeper_choice.py`.
+
+GW18 Draft offered Caoimhín Kelleher (Brentford, back from a red, the two
+projected XIs split: Proj 1.91, 3.82 if he starts, 50%) or Robin Roefs
+(Sunderland: 3.10, 3.27, 95%). The app started Roefs, because every position
+was chosen on `Proj`. The manager's point: a keeper's start risk is nearly
+free. If Kelleher is benched he plays 0 minutes (keepers are almost never
+brought on), and FPL auto-subs the reserve keeper in, one-for-one.
+
+Starting keeper A with B in reserve is worth `pA·sA + (1−pA)·pB·sB`; the
+other way round differs by exactly `pA·pB·(sA − sB)`. So start the keeper
+with the higher points-if-he-starts whatever the odds, and on a tie (either
+keeper cannot play, p = 0) the likelier starter. Kelleher: 3.46 against 3.20.
+p is recovered as `Proj / Proj_Start`, the engine's contract, so only the two
+point columns are needed.
+
+Totals now count the reserve's cover (`xi_total`), on both sides of every
+comparison (set vs optimal, mine vs the opponent's): about +0.2 a team on
+the GW15 replay, with no keeper pick changed there.
+
+**Outfield is unchanged, on purpose.** An outfield sub comes on only in bench
+order and only where the formation allows, so a coin-flip starter's risk is
+not free the way a keeper's is. Squad valuations that are not "set a lineup"
+(chips, trade XIs, the transfer ILP, H2H P(win)) still read the plain sum.
