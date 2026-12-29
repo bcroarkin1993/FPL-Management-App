@@ -92,8 +92,64 @@ def fetch_standings_data(league_id: int) -> Optional[dict]:
     league_type = league_info.get("league_type", "x")
     scoring = league_info.get("scoring", "c")
     scoring_type = "H2H" if (league_type == "s" or scoring == "h") else "Classic"
+    if scoring_type == "H2H":
+        standings_data = _with_points_against(league_id, standings_data)
     return {"league_info": league_info, "standings": standings_data,
             "scoring_type": scoring_type}
+
+
+def h2h_points_against(league_id: int, results: List[dict]) -> Optional[Dict[int, int]]:
+    """``{entry: points against}`` from the league's finished matches, or None.
+
+    FPL's H2H standings publish ``points_for`` but no ``points_against``, so
+    the PA column read 0 for every team (found 2026-12-28). It is summed from
+    the match list over finished gameweeks -- the same matches that make
+    ``points_for`` -- and **checked against FPL's own points_for for every
+    team**: any mismatch means the match list is incomplete (a failed page)
+    or counts a gameweek FPL does not, and the answer is None, never a
+    plausible wrong number.
+    """
+    matches = get_all_h2h_league_matches(league_id)
+    boot = get_classic_bootstrap_static() or {}
+    finished = {e.get("id") for e in boot.get("events", []) if e.get("finished")}
+    if not matches or not finished:
+        _logger.warning("Points against for league %s: no %s", league_id,
+                        "matches" if not matches else "finished gameweeks")
+        return None
+    pf: Dict[int, int] = {}
+    pa: Dict[int, int] = {}
+    for m in matches:
+        if m.get("event") not in finished:
+            continue
+        a, b = m.get("entry_1_entry"), m.get("entry_2_entry")
+        x, y = m.get("entry_1_points") or 0, m.get("entry_2_points") or 0
+        if a:
+            pf[a] = pf.get(a, 0) + x
+            pa[a] = pa.get(a, 0) + y
+        if b:
+            pf[b] = pf.get(b, 0) + y
+            pa[b] = pa.get(b, 0) + x
+    off = [r.get("entry") for r in results
+           if r.get("points_for") is not None and pf.get(r.get("entry"), 0) != r.get("points_for")]
+    if off:
+        _logger.warning("Points against for league %s: the match list does not "
+                        "reproduce FPL's points_for for %d team(s) -- leaving PA unknown",
+                        league_id, len(off))
+        return None
+    return {int(e): int(v) for e, v in pa.items()}
+
+
+def _with_points_against(league_id: int, standings_data: dict) -> dict:
+    """The standings with ``points_against`` on every row: FPL's where it
+    publishes one, else `h2h_points_against`, else None (unknown, not 0)."""
+    results = list(standings_data.get("results") or [])
+    if not results or all("points_against" in r for r in results):
+        return standings_data
+    pa = h2h_points_against(league_id, results)
+    rows = [dict(r, points_against=r.get("points_against",
+                                         None if pa is None else pa.get(r.get("entry"))))
+            for r in results]
+    return dict(standings_data, results=rows)
 
 
 def format_classic_standings(standings_data: dict) -> pd.DataFrame:
@@ -124,7 +180,8 @@ def format_h2h_standings(standings_data: dict) -> pd.DataFrame:
         "D": entry.get("matches_drawn", 0),
         "L": entry.get("matches_lost", 0),
         "PF": entry.get("points_for", 0),
-        "PA": entry.get("points_against", 0),
+        # None when it could not be checked (h2h_points_against), never 0.
+        "PA": entry.get("points_against"),
         "Pts": entry.get("total", 0),
         "entry_id": entry.get("entry", 0),
     } for entry in results])

@@ -950,3 +950,22 @@ def test_season_role_rates_are_plausible():
     pos = pd.Series({e["code"]: "GDMF"[e["element_type"] - 1] for e in boot["elements"]})
     issues = check_season_role_rates(sq.role_rates(grid, pos), pos)
     assert not [i for i in issues if i.severity == "error"], issues
+
+
+def test_classic_h2h_points_against_is_plausible():
+    """PA on the Classic Home standings (FPL publishes none for H2H)."""
+    from tests.live.conftest import skip_if_unreachable
+    import config
+    from scripts.classic import home_service as hs
+    from scripts.common.data_validation import check_h2h_points_against
+
+    checked = 0
+    for lg in config.FPL_CLASSIC_LEAGUE_IDS or []:
+        data = skip_if_unreachable(lambda: hs.fetch_standings_data(lg["id"]), "FPL league standings")
+        if not data or data["scoring_type"] != "H2H":
+            continue
+        issues = check_h2h_points_against(hs.format_standings(data))
+        assert not [i for i in issues if i.severity != "ok"], issues
+        checked += 1
+    if not checked:
+        pytest.skip("no Classic H2H league configured")
