@@ -4696,3 +4696,36 @@ def check_h2h_pick(pick: Optional[dict]) -> List[Issue]:
                             "Gives up %s expected pts" % pick.get("xpts_cost"),
                             "The cost cap was not applied."))
     return issues
+
+
+def check_h2h_points_against(standings: Optional["pd.DataFrame"]) -> List[Issue]:
+    """Is the Classic H2H standings' PA column possible?
+
+    FPL publishes no ``points_against`` for H2H, and the column once read 0 for
+    every team (2026-12-28) -- a number the app displayed. In a head-to-head
+    league every point scored is conceded by someone, so the PA column sums to
+    the PF column exactly; all-zero PA beside real PF is the bug's signature.
+    Unknown (None) is allowed and warned: `h2h_points_against` refuses a match
+    list that does not reproduce FPL's points_for.
+    """
+    check = "h2h_points_against"
+    if standings is None or standings.empty or "PA" not in standings.columns:
+        return []
+    pf = pd.to_numeric(standings["PF"], errors="coerce")
+    pa = pd.to_numeric(standings["PA"], errors="coerce")
+    if pa.isna().all():
+        return [Issue(check, "warning", "Points against is unknown for every team.",
+                      "The league's match list could not reproduce FPL's points_for.")]
+    issues: List[Issue] = []
+    if (pa.fillna(0) == 0).all() and (pf.fillna(0) > 0).any():
+        issues.append(Issue(check, "error", "PA is 0 for every team while PF is not.",
+                            "FPL's H2H standings carry no points_against; it must come "
+                            "from the match list (home_service.h2h_points_against)."))
+    elif pa.notna().all() and pf.notna().all() and abs(pa.sum() - pf.sum()) > 0.5:
+        issues.append(Issue(check, "error",
+                            "PA sums to %d but PF to %d." % (pa.sum(), pf.sum()),
+                            "Every H2H point scored is conceded by the opponent, so the "
+                            "columns must total the same."))
+    if (pa.dropna() < 0).any():
+        issues.append(Issue(check, "error", "A negative points-against total.", ""))
+    return issues
