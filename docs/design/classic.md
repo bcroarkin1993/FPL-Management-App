@@ -446,6 +446,44 @@ rulebook tripwire, warning on an unreachable payload and erroring on an unknown
 chip name, a missing window, an overlap, or a chip the app knows that FPL has
 retired.
 
+#### A chip has two copies, and each number belongs to one (Dec 2026)
+
+Reported at GW18: the page opened on a grid of Bench Boost and Triple Captain,
+both spent until GW20, while the Free Hit, the only chip the manager could play,
+sat behind a "Value Free Hit and Wildcard" button. Pressed, the button advised
+**GW22** for a Free Hit that expires after GW19. `grid()`, `verdicts()` and
+`solve()` each took `best_week` over every priced gameweek, whatever the chip's
+window: a row named "Bench Boost" mixed the spent GW1–19 copy with the GW20–38
+one. The lines did say "but you cannot play it until GW20", and still named GW18
+as the best week.
+
+- **`chips.chip_copies()`** (exposed as `status["copies"]` by
+  `chip_status_from_bootstrap`) lists every window with the gameweek that spent
+  it, spent by the same `_spend()` that `chip_states()` uses.
+  `chip_service.copies_in_view()` turns these into unspent copies with the
+  priced weeks each one can reach, and every number on the page is taken over
+  those weeks only.
+- **One chip per gameweek is a plan, not a per-chip maximum.**
+  `chips.plan_chip_weeks()` assigns every copy to a distinct week by exhaustive
+  search (a handful of copies over six weeks). A copy may stay unplaced when its
+  weeks are better spent on other chips, and ties prefer earlier weeks, as
+  `best_week` does. Live at GW18 the plan is FH GW19 → BB GW20 → TC GW21 → FH
+  GW22. The Wildcard is a rate over its window, not a one-week value, so it is
+  described beside the plan and never placed in it. Its rate is now taken over
+  the weeks its copy reaches (`window_pool(ctx, weeks)`): +1.1 over GW20–23,
+  against +0.5 over GW18–23 that included two weeks it cannot be played in.
+- **An expiring copy's verdict charges nothing for spending it.** It is worth
+  zero after expiry and a fresh copy opens next window, so any gain above zero is
+  taken (no display floor). A copy whose window runs past the forecasts says
+  "hold" and names how many weeks the forecasts cannot see. An unvalued playable
+  chip is `unknown`, never "nothing to gain".
+- **The Free Hit and Wildcard solve always runs.** It takes 0.9 s on a warm
+  pool, and hiding the chip that mattered this week behind a button cost more.
+- The H2H table's chip columns became the grid's Win chance view. The "best use"
+  sentence moved into each card, limited to that copy's weeks.
+  `check_chip_plan()` errors on two chips in one week or on a week outside a
+  copy's window.
+
 ### Chips on the Transfers page, and the pending-transfer log form (Dec 2026)
 
 **The log form could not log a midfielder or a forward.** `log_options()`

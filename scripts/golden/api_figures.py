@@ -284,7 +284,6 @@ def _wildcard(a: _Api) -> None:
 
 def _chips(a: _Api) -> None:
     a("page", "/api/classic/chips/page")
-    a("solved", "/api/classic/chips/page", solve="true")
 
 
 def _initial_squad(a: _Api) -> None:

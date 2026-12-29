@@ -199,6 +199,53 @@ def _used_by_name(history_chips: Optional[Sequence[dict]]) -> Dict[str, List[int
     return used
 
 
+def _spend(windows: Sequence[ChipWindow], plays: Sequence[int]) -> Dict[int, int]:
+    """``{window index: gameweek played}``: each play spends the window it
+    falls in. A play outside every window should not be possible, and is
+    ignored rather than trusted. ``windows`` must be sorted by start."""
+    spent: Dict[int, int] = {}
+    for gw in plays:
+        for i, win in enumerate(windows):
+            if i in spent:
+                continue
+            if win.start_event <= gw <= win.stop_event:
+                spent[i] = int(gw)
+                break
+    return spent
+
+
+class ChipCopy(NamedTuple):
+    """One copy of a chip: the window it can be played in, and the gameweek it
+    was played in (None while unspent).
+
+    ``ChipState`` answers "can I play it now"; a chip has two copies a season,
+    and a page that plans ahead needs both -- the one expiring after GW19 and
+    the one opening at GW20 are different decisions.
+    """
+
+    name: str
+    start: int
+    stop: int
+    played_in: Optional[int]
+
+
+def chip_copies(definitions: Sequence[ChipWindow],
+                history_chips: Optional[Sequence[dict]]) -> Dict[str, List[ChipCopy]]:
+    """Every copy of every chip, in window order, spent the same way
+    :func:`chip_states` spends them."""
+    used = _used_by_name(history_chips)
+    by_name: Dict[str, List[ChipWindow]] = {}
+    for win in definitions or ():
+        by_name.setdefault(win.name, []).append(win)
+    out: Dict[str, List[ChipCopy]] = {}
+    for name, windows in by_name.items():
+        windows = sorted(windows, key=lambda w: (w.start_event, w.stop_event))
+        spent = _spend(windows, used.get(name, []))
+        out[name] = [ChipCopy(name, w.start_event, w.stop_event, spent.get(i))
+                     for i, w in enumerate(windows)]
+    return out
+
+
 def chip_states(definitions: Sequence[ChipWindow],
                 history_chips: Optional[Sequence[dict]],
                 current_gw: int) -> Dict[str, ChipState]:
@@ -225,16 +272,7 @@ def chip_states(definitions: Sequence[ChipWindow],
         windows = sorted(windows, key=lambda w: (w.start_event, w.stop_event))
         plays = list(used.get(name, []))
 
-        # Spend each play against the window it falls in. A play outside every
-        # window should not be possible, and is ignored rather than trusted.
-        spent = set()
-        for gw in plays:
-            for i, win in enumerate(windows):
-                if i in spent:
-                    continue
-                if win.start_event <= gw <= win.stop_event:
-                    spent.add(i)
-                    break
+        spent = set(_spend(windows, plays))
 
         here = next((i for i, w in enumerate(windows)
                      if w.start_event <= current_gw <= w.stop_event), None)
@@ -309,8 +347,11 @@ def chip_status_from_bootstrap(bootstrap: Optional[dict],
                                current_gw: int) -> dict:
     """The one call a page needs: published rules plus this entry's history."""
     definitions = parse_chip_definitions(bootstrap)
-    states = chip_states(definitions, (history or {}).get("chips"), current_gw)
-    return legacy_status_dict(states, current_gw)
+    played = (history or {}).get("chips")
+    states = chip_states(definitions, played, current_gw)
+    out = legacy_status_dict(states, current_gw)
+    out["copies"] = chip_copies(definitions, played)
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -670,6 +711,46 @@ def best_week(values: Dict[int, float],
         if best is None or float(val) > best[1] + 1e-9:
             best = (int(gw), float(val))
     return best
+
+
+def plan_chip_weeks(options: Dict[Any, Dict[int, float]]) -> Dict[Any, Tuple[int, float]]:
+    """Put each chip copy in its own gameweek, maximising total expected points.
+
+    ``options`` is ``{copy key: {gameweek: points}}``, each copy already limited
+    to the weeks its window reaches. FPL allows one chip per gameweek, so the
+    best week of each chip taken alone can clash (Bench Boost and Free Hit both
+    peaking in GW22); this is the exact answer to that, not a greedy one.
+
+    Small by construction (a handful of copies over the forecast horizon), so it
+    is an exhaustive search. A copy goes unplaced only when the weeks it can
+    reach are better used by other chips. Ties prefer the earlier weeks, the same reason as
+    :func:`best_week`: a nearer forecast is the stronger claim.
+    """
+    keys = [k for k in options if options[k]]
+    clean = {k: {int(g): float(v) for g, v in options[k].items()
+                 if v is not None and math.isfinite(float(v))} for k in keys}
+    best: Dict[str, Any] = {"score": None, "plan": {}}
+
+    def walk(i: int, taken: frozenset, plan: Dict[Any, Tuple[int, float]],
+             total: float, weeks: int) -> None:
+        if i == len(keys):
+            # Round the total so float noise cannot beat the earlier-week rule.
+            score = (round(total, 9), len(plan), -weeks)
+            if best["score"] is None or score > best["score"]:
+                best["score"], best["plan"] = score, dict(plan)
+            return
+        key = keys[i]
+        free = [g for g in sorted(clean[key]) if g not in taken]
+        for gw in free:
+            plan[key] = (gw, clean[key][gw])
+            walk(i + 1, taken | {gw}, plan, total + clean[key][gw], weeks + gw)
+            del plan[key]
+        # Always try leaving it out too: a small copy placed first could
+        # otherwise block a bigger one that can only use the same week.
+        walk(i + 1, taken, plan, total, weeks)
+
+    walk(0, frozenset(), {}, 0.0, 0)
+    return best["plan"]
 
 
 def availability_note(chip: str, team_id, current_gw: int) -> Optional[tuple]:

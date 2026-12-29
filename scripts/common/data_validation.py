@@ -59,6 +59,7 @@ __all__ = [
     "check_mini_league_ownership",
     "check_chip_timing",
     "check_chip_definitions",
+    "check_chip_plan",
     "check_week_plan",
     "check_decision_ledger",
     "check_trade_ideas",
@@ -4007,6 +4008,40 @@ def check_season_odds(sim: Optional[pd.DataFrame],
 #: four-player total: well above any real bench, and far below what a basis
 #: error or a double-counted multiplier produces.
 MAX_PLAUSIBLE_CHIP_GAIN = 60.0
+
+
+def check_chip_plan(planned: Dict[Any, Any], copies: List[Dict[str, Any]]) -> List[Issue]:
+    """A chip plan that breaks FPL's rules or its own windows.
+
+    ``planned`` is ``{copy key: (gameweek, points)}`` and ``copies`` the
+    ``chip_service.copies_in_view`` records. Both failures are impossible by
+    construction, so both are errors: two chips in one gameweek (FPL allows
+    one), and a week outside the copy's window -- the GW18 bug, where a Free
+    Hit expiring after GW19 was advised for GW22.
+    """
+    check = "chip_plan"
+    issues: List[Issue] = []
+    by_key = {c.get("key"): c for c in copies or []}
+    seen: Dict[int, Any] = {}
+    for key, hit in (planned or {}).items():
+        try:
+            gw = int(hit[0])
+        except (TypeError, ValueError, IndexError):
+            issues.append(Issue(check, "error", f"{key}: unreadable plan entry {hit!r}."))
+            continue
+        if gw in seen:
+            issues.append(Issue(check, "error", f"{key} and {seen[gw]} are both planned for GW{gw}.",
+                                "FPL allows one chip per gameweek; see chips.plan_chip_weeks()."))
+        seen[gw] = key
+        copy = by_key.get(key)
+        if copy is None:
+            issues.append(Issue(check, "warning", f"{key}: planned, but no such chip copy is live."))
+        elif not (copy.get("start", 0) <= gw <= copy.get("stop", 0)) or gw not in (copy.get("weeks") or []):
+            issues.append(Issue(check, "error",
+                                f"{key}: planned for GW{gw}, outside its window "
+                                f"GW{copy.get('start')}–GW{copy.get('stop')}.",
+                                "Each copy may only be valued over the weeks it can reach."))
+    return issues
 
 
 def check_chip_timing(values: Dict[str, Any],
