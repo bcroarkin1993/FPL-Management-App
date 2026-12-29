@@ -17,7 +17,8 @@ import config
 from scripts.common import chips, h2h
 from scripts.common.classic_squad import get_squad_budget, resolve_classic_squad
 from scripts.common.display_names import display_of
-from scripts.common.data_validation import check_chip_definitions, check_chip_timing
+from scripts.common.data_validation import (check_chip_definitions, check_chip_plan,
+                                            check_chip_timing)
 from scripts.common.error_helpers import get_logger
 from scripts.common.fixture_helpers import blank_and_double_clubs, club_fixture_counts
 from scripts.common.fpl_classic_api import get_classic_bootstrap_static, get_classic_team_history
@@ -201,50 +202,20 @@ CANCEL_NOTE = ("Bench Boost and Triple Captain can be cancelled up to the deadli
 # The grid
 # ---------------------------------------------------------------------------
 GRID_CAPTION = ("Expected points, so start probability is already inside each number. "
-                "The first column is the projection engine's own blend; later columns "
-                "are Fantasy Football Pundit's forecasts. Coloured on one scale across "
-                "all weeks so a row reads left to right.")
-
-
-def grid(values, gameweeks) -> Tuple[Optional[pd.DataFrame], Optional[Tuple[float, float]]]:
-    """The chip x gameweek grid in expected points, and the one colour range
-    across all its gameweek columns (None when nothing could be valued)."""
-    rows = []
-    for chip in GRID_ORDER:
-        per_gw = values.get(chip) or {}
-        if not per_gw:
-            continue
-        best = chips.best_week(per_gw)
-        row = {"Chip": chips.CHIP_LABELS[chip]}
-        for gw in gameweeks:
-            val = per_gw.get(gw)
-            row[f"GW{gw}"] = float(val) if val is not None else float("nan")
-        row["Best"] = (f"GW{best[0]}" if best else "—")
-        rows.append(row)
-    if not rows:
-        return None, None
-    frame = pd.DataFrame(rows)
-    gw_cols = [f"GW{gw}" for gw in gameweeks]
-    # One colour range across every gameweek column, taken over the whole grid.
-    # Per-column ranges would make each week self-normalising, so a 16-point
-    # Bench Boost week and a 9-point one would render the same green and the
-    # only thing the grid is for -- reading across a row -- would be destroyed.
-    finite = pd.concat([pd.to_numeric(frame[c], errors="coerce") for c in gw_cols])
-    finite = finite[finite.notna()]
-    span = (float(finite.min()), float(finite.max())) if not finite.empty else None
-    return frame, span
+                "This week is the projection engine's own blend; later weeks are Fantasy "
+                "Football Pundit's forecasts. A hatched cell is a week no unspent copy of the "
+                "chip can reach. Coloured on one scale across the grid so a row reads left "
+                "to right.")
 
 
 # ---------------------------------------------------------------------------
 # Free Hit and Wildcard
 # ---------------------------------------------------------------------------
-SOLVE_CAPTION = ("Both need a squad to be re-solved against the whole player pool, so "
-                 "they are computed on demand.")
-
-
-def window_pool(ctx) -> pd.DataFrame:
-    """The pool scored on its mean expected points a gameweek over the window
-    the page shows -- the rate a Wildcard squad is bought to earn.
+def window_pool(ctx, weeks=None) -> pd.DataFrame:
+    """The pool scored on its mean expected points a gameweek over ``weeks``
+    (default: the window the page shows) -- the rate a Wildcard squad is
+    bought to earn. The page passes the weeks the Wildcard can reach: a copy
+    that opens at GW20 is not bought to score GW18.
 
     The Wildcard was scored on this week's projection alone and reported as a
     rate "per gameweek": a rebuild judged on one week's fixtures. Live at GW14
@@ -254,7 +225,7 @@ def window_pool(ctx) -> pd.DataFrame:
     pool = ctx["pool"].copy()
     if pool.empty or "Proj" not in pool.columns:
         return pool  # `chips.wildcard_value` answers None for an empty pool
-    points, gws = ctx["points"], ctx["gameweeks"]
+    points, gws = ctx["points"], (weeks or ctx["gameweeks"])
     cols = [g for g in gws if points is not None and g in points.columns]
     if cols:
         rate = points[cols].apply(pd.to_numeric, errors="coerce").mean(axis=1)
@@ -265,8 +236,7 @@ def window_pool(ctx) -> pd.DataFrame:
     return pool
 
 
-def _window_label(ctx) -> str:
-    gws = ctx["gameweeks"]
+def _window_label(gws) -> str:
     return f"GW{min(gws)}" if len(gws) == 1 else f"GW{min(gws)}–GW{max(gws)}"
 
 
@@ -279,44 +249,35 @@ def _not_playable(chip, status) -> Optional[str]:
     return f"you cannot play it until **GW{opens}**" if opens else "you have none left"
 
 
+def wildcard_weeks(ctx) -> List[int]:
+    """The priced weeks the Wildcard you hold can reach: this copy's, or the
+    next one's if this one is spent."""
+    live = [c for c in copies_in_view(ctx["chip_status"], ctx["gameweeks"], ctx["current_gw"])
+            if c["chip"] == chips.CHIP_WILDCARD and c["weeks"]]
+    return live[0]["weeks"] if live else list(ctx["gameweeks"])
+
+
 def solve(ctx) -> Dict[str, Any]:
-    """Free Hit and Wildcard values, each an ILP solve: ``values`` (possibly
-    empty), ``budget_label`` and the page's lines about them."""
+    """Free Hit and Wildcard values, each an ILP solve (under a second once the
+    pool is warm, so the page always runs it): ``values`` (possibly empty),
+    the budget caption, and a ``message`` when neither could be solved --
+    unknown, never a zero."""
     budget, budget_label = get_squad_budget(ctx["team_id"], ctx["bootstrap"], ctx["current_gw"])
     out = {}
     fh = chips.free_hit_value(ctx["squad_df"], ctx["matrix"], ctx["pool"], ctx["points"], budget)
     if fh:
         out[chips.CHIP_FREEHIT] = fh
-    wc = chips.wildcard_value(ctx["squad_df"], window_pool(ctx), score_col="_window_rate",
+    weeks = wildcard_weeks(ctx)
+    wc = chips.wildcard_value(ctx["squad_df"], window_pool(ctx, weeks), score_col="_window_rate",
                               budget=budget, free_transfers=ctx["free_transfers"])
     if wc is not None:
         out[chips.CHIP_WILDCARD] = wc
     if not out:
-        return {"values": {}, "message": "Neither could be solved — the player pool or the "
-                                          "budget could not be resolved. The chips above are "
-                                          "unaffected."}
-    lines = []
-    status = ctx["chip_status"]
-    if chips.CHIP_FREEHIT in out:
-        best = chips.best_week(out[chips.CHIP_FREEHIT], minimum=MIN_INTERESTING_GAIN)
-        if best:
-            line = (f"**Free Hit** — best week in view is **GW{best[0]}**, worth "
-                    f"**{best[1]:.1f} pts** over your own best XI that week")
-        else:
-            line = ("**Free Hit** — your own squad is close enough to the "
-                    "best available XI in every week here to not be worth it")
-        why = _not_playable(chips.CHIP_FREEHIT, status)
-        lines.append(line + (f"; but {why}." if why else "."))
-    if chips.CHIP_WILDCARD in out:
-        ft = ctx["free_transfers"]
-        why = _not_playable(chips.CHIP_WILDCARD, status)
-        lines.append(f"**Wildcard** — a full rebuild is worth about "
-                     f"**{out[chips.CHIP_WILDCARD]:+.1f} pts per gameweek** over "
-                     f"{_window_label(ctx)} more than your {ft} free "
-                     f"transfer{'s' if ft != 1 else ''} can already buy"
-                     + (f"; but {why}." if why else "."))
+        return {"values": {}, "message": "Free Hit and Wildcard could not be valued — the "
+                                          "player pool or the budget could not be resolved. "
+                                          "Bench Boost and Triple Captain are unaffected."}
     return {"values": out, "budget_caption": f"Budget £{budget:.1f}m — {budget_label}.",
-            "lines": lines}
+            "wildcard_weeks": weeks}
 
 
 # ---------------------------------------------------------------------------
@@ -434,60 +395,301 @@ def h2h_view(deltas, context_, values, status=None) -> Optional[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# What to do
+# Copies, the plan, and what to do
 # ---------------------------------------------------------------------------
-def verdicts(values, status, gameweeks, horizon_end, dead, deltas) -> List[str]:
-    """One honest line per chip: the number, and what it does not know."""
-    states = status.get("states") or {}
-    avail = status.get("available", [])
-    lines = []
+#
+# Every chip has two copies a season (GW1/2-19 and GW20-38), and the page was
+# valuing a chip, not a copy: at GW18 it named GW22 as the best week for a Free
+# Hit that expires after GW19, and GW18 for a Bench Boost that could not be
+# played until GW20. Each number on the page now belongs to one copy and is
+# taken only over the weeks that copy can reach.
+
+#: Chips placed on the calendar. The Wildcard is a rate over its window, not a
+#: one-week value, so it is described beside the plan rather than placed in it.
+PLANNED_CHIPS = GRID_ORDER
+
+
+def copies_in_view(status, gameweeks, current_gw) -> List[Dict[str, Any]]:
+    """Every unspent chip copy still to come: its window, whether it is the
+    one you can play now, and the priced weeks it can reach.
+
+    Read from ``status["copies"]`` (``chips.chip_status_from_bootstrap``). A
+    status without it (an older caller) falls back to the clock's own view:
+    the copy playable now, and the next window to open, closing at GW38.
+    """
+    gws = sorted(int(g) for g in (gameweeks or []))
+    horizon = max(gws) if gws else None
+    raw = status.get("copies")
+    found = []
+    if raw:
+        for chip in chips.KNOWN_CHIPS:
+            for c in raw.get(chip, []):
+                if c.played_in is None and c.stop >= current_gw:
+                    found.append((chip, c.start, c.stop))
+    else:
+        for chip, cs in (status.get("states") or {}).items():
+            if getattr(cs, "playable_now", False) and getattr(cs, "expires_after", None):
+                found.append((chip, current_gw, cs.expires_after))
+            if getattr(cs, "next_window_opens", None):
+                found.append((chip, cs.next_window_opens, chips.LAST_GAMEWEEK))
+    out = []
+    for chip, start, stop in found:
+        lo = max(start, current_gw)
+        weeks = [g for g in gws if lo <= g <= stop]
+        out.append({"key": f"{chip}:{start}", "chip": chip, "label": chips.CHIP_LABELS.get(chip, chip),
+                    "color": chips.CHIP_COLORS.get(chip), "start": start, "stop": stop,
+                    "playable_now": start <= current_gw <= stop, "weeks": weeks,
+                    # weeks of the window the forecasts cannot see
+                    "unseen": max(0, stop - horizon) if horizon is not None else stop - lo + 1})
+    return out
+
+
+def plan(values, copies) -> Dict[str, Tuple[int, float]]:
+    """``{copy key: (gameweek, points)}``, one chip per gameweek
+    (``chips.plan_chip_weeks``)."""
+    options = {}
+    for c in copies:
+        if c["chip"] not in PLANNED_CHIPS:
+            continue
+        per_gw = values.get(c["chip"]) or {}
+        opts = {g: per_gw[g] for g in c["weeks"] if per_gw.get(g) is not None}
+        if opts:
+            options[c["key"]] = opts
+    return chips.plan_chip_weeks(options)
+
+
+def _weeks_of(copy, values, deltas, planned) -> List[Dict[str, Any]]:
+    per_gw = values.get(copy["chip"]) or {}
+    dp = (deltas or {}).get(copy["chip"]) or {}
+    hit = planned.get(copy["key"])
+    return [{"gw": g, "points": per_gw.get(g), "win": dp.get(g),
+             "planned": bool(hit and hit[0] == g)} for g in copy["weeks"]]
+
+
+def _taken_by(gw, planned, copies, own_key) -> Optional[str]:
+    for c in copies:
+        hit = planned.get(c["key"])
+        if c["key"] != own_key and hit and hit[0] == gw:
+            return c["label"]
+    return None
+
+
+def _card(copy, values, deltas, planned, copies, current_gw, next_copy) -> Dict[str, Any]:
+    """The decision on one copy you can play now."""
+    label, chip = copy["label"], copy["chip"]
+    weeks = _weeks_of(copy, values, deltas, planned)
+    base = {"key": copy["key"], "chip": chip, "label": label, "color": copy["color"],
+            "window": [copy["start"], copy["stop"]], "weeks": weeks}
+    priced = {w["gw"]: w["points"] for w in weeks if w["points"] is not None}
+    if not priced:
+        return {**base, "state": "unknown",
+                "verdict": f"**{label}** could not be valued for "
+                           f"{_window_label(copy['weeks']) if copy['weeks'] else 'its window'}, "
+                           f"so there is no advice on it. That is not a reason to let it expire."}
+    hit = planned.get(copy["key"])
+    now = priced.get(current_gw)
+    own_best = chips.best_week(priced)
+    expires = copy["stop"]
+    tail = []
+    if copy["unseen"] == 0:
+        tail.append(f"It expires after GW{expires}; unplayed, it is lost.")
+        if next_copy:
+            tail.append(f"A fresh one opens GW{next_copy}, so spending this one costs "
+                        f"nothing later.")
+    if hit is None:
+        other = _taken_by(own_best[0], planned, copies, copy["key"]) if own_best else None
+        state, lead = "hold", "No free week."
+        text = (f"Every week it can reach is better used by another chip"
+                + (f" ({other} in GW{own_best[0]})" if other else "") + ".")
+    else:
+        gw, pts = hit
+        if pts < 0.05:
+            state, lead = "skip", "Nothing to gain."
+            text = (f"Your own XI is as good as {label} makes it in every week it can "
+                    f"reach ({_window_label(copy['weeks'])}).")
+        elif copy["unseen"] > 0:
+            state = "hold"
+            lead = "Hold." if gw != current_gw else "Best week in view is this one."
+            text = (f"Best in view is **GW{gw}** at **{pts:.1f} pts**, but the window runs to "
+                    f"GW{expires}, {copy['unseen']} week{'s' if copy['unseen'] != 1 else ''} "
+                    f"past what the forecasts can see.")
+        elif gw == current_gw:
+            state, lead = "play", "Play it this week."
+            text = f"Worth **{pts:.1f} pts** in GW{gw}, its best week before it expires."
+        else:
+            state, lead = "wait", f"Wait for GW{gw}."
+            text = (f"Worth **{pts:.1f} pts** in GW{gw}"
+                    + (f", against {now:.1f} this week." if now is not None else "."))
+        if own_best and own_best[0] != gw:
+            other = _taken_by(own_best[0], planned, copies, copy["key"])
+            if other:
+                text += (f" Its own best week, GW{own_best[0]} ({own_best[1]:.1f}), goes to "
+                         f"{other}, which gains more there.")
+        dp = (deltas or {}).get(chip) or {}
+        if dp.get(gw) is not None:
+            text += f" Against that week's opponent it moves your win chance by **{dp[gw] * 100:+.0f}** points."
+            reach = {g: dp[g] for g in copy["weeks"] if dp.get(g) is not None}
+            best_dp = chips.best_week(reach, minimum=0.0)
+            if best_dp and best_dp[0] != gw and best_dp[1] - dp[gw] >= 0.02:
+                text += (f" Head-to-head, **GW{best_dp[0]}** is the better bet "
+                         f"({best_dp[1] * 100:+.0f}): a closer match, so the chip is likelier "
+                         f"to decide it.")
+        if chip == chips.CHIP_FREEHIT and gw != current_gw:
+            text += (f" Transfers you make before GW{gw} improve your own XI and shrink "
+                     f"this gain.")
+    verdict = f"**{lead}** {text}" + (" " + " ".join(tail) if tail else "")
+    return {**base, "state": state, "planned": hit[0] if hit else None, "verdict": verdict}
+
+
+def decide_now(values, status, gameweeks, current_gw, deltas, planned) -> Dict[str, Any]:
+    """One card per chip copy you can play this gameweek, valued only inside
+    its window. ``empty`` says when the next one opens when there are none."""
+    copies = copies_in_view(status, gameweeks, current_gw)
+    cards = []
+    for c in copies:
+        if not c["playable_now"] or c["chip"] not in PLANNED_CHIPS:
+            continue
+        nxt = min((o["start"] for o in copies
+                   if o["chip"] == c["chip"] and o["start"] > c["stop"]), default=None)
+        cards.append(_card(c, values, deltas, planned, copies, current_gw, nxt))
+    empty = None
+    if not cards:
+        opens = min((c["start"] for c in copies if c["start"] > current_gw), default=None)
+        playable_wc = any(c["playable_now"] for c in copies if c["chip"] == chips.CHIP_WILDCARD)
+        if playable_wc:
+            empty = "Only your Wildcard can be played this gameweek; see the plan below."
+        else:
+            empty = (f"Nothing to play this gameweek. Your next chip opens **GW{opens}**."
+                     if opens else "No chip left to play this season.")
+    return {"cards": cards, "empty": empty}
+
+
+def calendar(values, status, gameweeks, current_gw, deltas, planned, dead,
+             free_transfers=None, wildcard_weeks_=None) -> Dict[str, Any]:
+    """The plan for every copy still to come: which week each chip goes in
+    (one a week), the runner-up week, and how much of its window the forecasts
+    cannot see. The Wildcard is described beside it."""
+    copies = copies_in_view(status, gameweeks, current_gw)
+    weeks = []
+    for g in sorted(gameweeks or []):
+        hit = next((c for c in copies if (planned.get(c["key"]) or (None,))[0] == g), None)
+        weeks.append({"gw": g, "chip": hit["chip"] if hit else None,
+                      "label": hit["label"] if hit else None,
+                      "color": hit["color"] if hit else None,
+                      "points": planned[hit["key"]][1] if hit else None,
+                      "now": bool(hit and hit["playable_now"])})
+    rows = []
+    for c in copies:
+        if c["chip"] not in PLANNED_CHIPS or c["playable_now"]:
+            continue
+        per_gw = {g: v for g, v in (values.get(c["chip"]) or {}).items() if g in c["weeks"]}
+        hit = planned.get(c["key"])
+        row = {"key": c["key"], "chip": c["chip"], "label": c["label"], "color": c["color"],
+               "window": [c["start"], c["stop"]], "planned": hit[0] if hit else None,
+               "points": hit[1] if hit else None, "runner_up": None, "note": None}
+        if not per_gw:
+            row["note"] = (f"Opens GW{c['start']}, beyond the forecasts." if not c["weeks"]
+                           else "Could not be valued.")
+            rows.append(row)
+            continue
+        if hit is None:
+            own = chips.best_week(per_gw)
+            other = _taken_by(own[0], planned, copies, c["key"]) if own else None
+            row["note"] = (f"Not placed: every week in view is better used by another chip"
+                           + (f" ({other} in GW{own[0]})" if other else "") + "."
+                           + (f" Its window runs to GW{c['stop']}, {c['unseen']} weeks past "
+                              f"the forecasts. Hold — no urgency." if c["unseen"] > 0 else ""))
+            rows.append(row)
+            continue
+        rest = {g: v for g, v in per_gw.items() if g != hit[0]}
+        ru = chips.best_week(rest)
+        if ru:
+            row["runner_up"] = {"gw": ru[0], "points": ru[1]}
+        if c["unseen"] > 0:
+            row["note"] = (f"Pencilled in only: its window runs to GW{c['stop']}, "
+                           f"{c['unseen']} weeks past the forecasts. Hold — no urgency.")
+        rows.append(row)
+    wc_line = None
+    wc = values.get(chips.CHIP_WILDCARD)
+    wc_copy = next((c for c in copies if c["chip"] == chips.CHIP_WILDCARD), None)
+    bits = []
+    if wc is not None and wildcard_weeks_:
+        ft = free_transfers
+        bits.append(f"a full rebuild is worth about **{wc:+.1f} pts per gameweek** over "
+                    f"{_window_label(wildcard_weeks_)} beyond what your"
+                    + (f" {ft} free transfer{'s' if ft != 1 else ''}" if ft is not None else
+                       " free transfers") + " can already buy")
+    if dead:
+        bits.append(f"**{dead}** of your fifteen cannot contribute at all (injured, suspended, "
+                    f"or not expected to start)")
+    if bits:
+        when = ("you can play it now" if wc_copy and wc_copy["playable_now"] else
+                f"it opens GW{wc_copy['start']}" if wc_copy else "you have none left")
+        wc_line = (f"**Wildcard** ({when}) — " + "; ".join(bits)
+                   + ". It cannot share a gameweek with another chip.")
+    return {"weeks": weeks, "rows": rows, "wildcard": wc_line}
+
+
+def grid_rows(values, status, gameweeks, current_gw, deltas) -> Dict[str, Any]:
+    """The chip x gameweek grid, cell by cell: a value only where an unspent
+    copy can be played that week, otherwise the reason it cannot (``used
+    GW16``, ``opens GW20``). One colour range over the reachable cells, for
+    points and for win chance."""
+    raw = status.get("copies") or {}
+    live = copies_in_view(status, gameweeks, current_gw)
+    rows, pts_all, win_all = [], [], []
     for chip in GRID_ORDER:
         per_gw = values.get(chip) or {}
-        if not per_gw:
+        dp = (deltas or {}).get(chip) or {}
+        cells = {}
+        for g in gameweeks:
+            copy = next((c for c in raw.get(chip, []) if c.start <= g <= c.stop), None)
+            if copy is None and raw:
+                cells[g] = {"state": "closed", "tip": "no copy covers this week"}
+            elif copy is not None and copy.played_in is not None:
+                nxt = next((c.start for c in raw.get(chip, [])
+                            if c.start > copy.stop and c.played_in is None), None)
+                cells[g] = {"state": "used",
+                            "tip": f"played GW{copy.played_in}"
+                                   + (f"; next opens GW{nxt}" if nxt else "")}
+            else:
+                v = per_gw.get(g)
+                cells[g] = {"state": "ok", "points": v, "win": dp.get(g)}
+                if v is not None:
+                    pts_all.append(float(v))
+                if dp.get(g) is not None:
+                    win_all.append(float(dp[g]))
+        best = []
+        for c in live:
+            if c["chip"] != chip:
+                continue
+            hit = chips.best_week({g: per_gw[g] for g in c["weeks"] if per_gw.get(g) is not None})
+            if hit:
+                best.append(f"GW{hit[0]}")
+        if not per_gw and chip != chips.CHIP_FREEHIT:
             continue
-        label = chips.CHIP_LABELS[chip]
-        best = chips.best_week(per_gw, minimum=MIN_INTERESTING_GAIN)
-        state = states.get(chip)
-        expires = getattr(state, "expires_after", None)
-        if best is None:
-            lines.append(f"**{label}** — nothing in this window is worth playing it for "
-                         f"(every week under {MIN_INTERESTING_GAIN:.0f} points).")
-            continue
-        gw, val = best
-        bits = [f"best week in view is **GW{gw}** at **{val:.1f} pts**"]
-        # An H2H chip is worth what it changes, not what it scores.
-        delta = (deltas or {}).get(chip, {}).get(gw)
-        if delta is not None:
-            bits.append(f"worth **{delta * 100:+.0f} pts of win probability** "
-                        f"in that fixture")
-        if chip not in avail:
-            opens = getattr(state, "next_window_opens", None)
-            bits.append(f"but you cannot play it until **GW{opens}**"
-                        if opens else "but you have none left")
-        elif expires is not None and horizon_end is not None and expires > horizon_end:
-            bits.append(f"and your window runs to GW{expires}, "
-                        f"{expires - horizon_end} week"
-                        f"{'s' if expires - horizon_end != 1 else ''} past what "
-                        f"these projections can see")
-        lines.append(f"**{label}** — " + "; ".join(bits) + ".")
+        rows.append({"chip": chip, "label": chips.CHIP_LABELS[chip], "color": chips.CHIP_COLORS[chip],
+                     "cells": {f"GW{g}": cell for g, cell in cells.items()},
+                     "best": " · ".join(best) or "—", "valued": bool(per_gw)})
+    span = lambda xs: [min(xs), max(xs)] if xs else None
+    return {"rows": rows, "span": span(pts_all), "win_span": span(win_all)}
 
-    wc = values.get(chips.CHIP_WILDCARD)
-    if wc is not None or dead:
-        bits = []
-        if wc is not None:
-            bits.append(f"a rebuild buys about **{wc:+.1f} pts per gameweek** "
-                        f"beyond what your free transfers already can")
-        if dead:
-            bits.append(f"**{dead}** of your fifteen cannot contribute at all "
-                        f"(injured, suspended, or not expected to start)")
-        # The other three chips say when they cannot be played; this line
-        # never did, so a spent Wildcard read as a live recommendation.
-        why = _not_playable(chips.CHIP_WILDCARD, status)
-        if bits and why:
-            bits.append(f"but {why}")
-        if bits:
-            lines.append(f"**{chips.CHIP_LABELS[chips.CHIP_WILDCARD]}** — " + "; ".join(bits) + ".")
-    return lines
+
+def schedule_badges(gameweeks, squad_df, bootstrap) -> Dict[str, Dict[str, Any]]:
+    """``{"GW22": {"blank": [...], "double": [...], "mine_blank": n, "mine_double": n}}``
+    for the grid's column headers; only weeks with something to say."""
+    counts = club_fixture_counts(gameweeks)
+    if counts is None or counts.empty:
+        return {}
+    found = blank_and_double_clubs(counts, pd.DataFrame(bootstrap.get("teams", [])))
+    mine = set(squad_df["Team"].dropna().astype(str)) if "Team" in squad_df else set()
+    out = {}
+    for gw, kinds in found.items():
+        b, d = kinds.get("blank") or [], kinds.get("double") or []
+        out[f"GW{gw}"] = {"blank": b, "double": d,
+                          "mine_blank": sum(int((squad_df["Team"] == c).sum()) for c in b if c in mine),
+                          "mine_double": sum(int((squad_df["Team"] == c).sum()) for c in d if c in mine)}
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -524,7 +726,7 @@ def schedule_view(gameweeks, squad_df, bootstrap) -> Dict[str, Any]:
     return {"lines": lines}
 
 
-def validate(values, squad_df, matrix, bootstrap) -> None:
+def validate(values, squad_df, matrix, bootstrap, copies=None, planned=None) -> None:
     """Logged rather than raised: a page that renders a suspect number with a
     warning in the log beats a page that will not render at all. The two
     checks that matter here are negative values, which are impossible by
@@ -534,6 +736,9 @@ def validate(values, squad_df, matrix, bootstrap) -> None:
             _logger.error("chip timing: %s", issue)
         else:
             _logger.info("chip timing: %s", issue)
+    if copies is not None and planned is not None:
+        for issue in check_chip_plan(planned, copies):
+            _logger.log(40 if issue.severity == "error" else 20, "chip plan: %s", issue)
     for issue in check_chip_definitions(bootstrap, known_chips=chips.KNOWN_CHIPS):
         _logger.log(40 if issue.severity == "error" else 20, "chip definitions: %s", issue)
 
